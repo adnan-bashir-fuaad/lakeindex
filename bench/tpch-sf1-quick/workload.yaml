@@ -1,0 +1,33 @@
+# Flat YAML (one key: value per line). Consumed by lakeindex.workload.WorkloadLoader.
+name: tpch-sf1-quick
+queries: q01,q03,q06,q12,q14,q19
+
+q01.file: queries/q01.sql
+q01.has_limit: false
+q01.order_is_total: true
+q01.note: l_shipdate <= DATE '1998-09-02' (1998-12-01 minus 90 days)
+
+q03.file: queries/q03.sql
+q03.has_limit: true
+q03.order_is_total: true
+q03.note: BUILDING, 1995-03-15; l_orderkey tiebreaker added for a deterministic LIMIT
+
+q06.file: queries/q06.sql
+q06.has_limit: false
+q06.order_is_total: true
+q06.note: YEAR 1994, discount 0.06, quantity 24
+
+q12.file: queries/q12.sql
+q12.has_limit: false
+q12.order_is_total: true
+q12.note: MAIL/SHIP, YEAR 1994
+
+q14.file: queries/q14.sql
+q14.has_limit: false
+q14.order_is_total: true
+q14.note: MONTH 1995-09
+
+q19.file: queries/q19.sql
+q19.has_limit: false
+q19.order_is_total: true
+q19.note: Brand#12/23/34, quantities 1/10/20, sizes 1/10/15

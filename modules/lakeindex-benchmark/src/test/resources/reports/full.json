@@ -1,0 +1,264 @@
+{
+  "generatedAt": "2026-01-15T10:00:00Z",
+  "status": "completed",
+  "build": {
+    "gitCommit": "abc1234",
+    "dependencyVersions": {
+      "calcite": "1.38.0",
+      "scala": "2.13.16"
+    }
+  },
+  "host": {
+    "os": "macOS 15.3",
+    "chip": "Apple M5",
+    "memoryBytes": {
+      "status": "measured",
+      "value": 25769803776,
+      "unit": "bytes"
+    },
+    "containerVmMemoryBytes": {
+      "status": "measured",
+      "value": 12884901888,
+      "unit": "bytes"
+    },
+    "powerSourceAtStart": "AC Power",
+    "powerSourceAtEnd": "AC Power",
+    "thermalStateAtStart": "nominal",
+    "thermalStateAtEnd": "nominal"
+  },
+  "dataset": {
+    "identity": "tpch-sf1",
+    "tableUuids": {
+      "lineitem": "11111111-1111-1111-1111-111111111111",
+      "orders": "22222222-2222-2222-2222-222222222222"
+    },
+    "baselineSnapshotIds": {
+      "lineitem": "1001",
+      "orders": "2001"
+    },
+    "optimizedSnapshotIds": {
+      "lineitem": "1002",
+      "orders": "2002"
+    }
+  },
+  "policy": {
+    "name": "bench/tpch-sf1-quick/policy.yaml",
+    "targetFileSizeBytes": 16777216
+  },
+  "equivalence": {
+    "status": "equivalent",
+    "tolerance": 0.000000001,
+    "digest": "9f2c1d3e4b5a69788796a5b4c3d2e1f0",
+    "details": [
+      "row counts match",
+      "all non-floating columns match exactly",
+      "floating columns match within 1e-9"
+    ]
+  },
+  "queries": [
+    {
+      "query": "q01",
+      "variant": "base",
+      "repetition": 1,
+      "elapsedMs": {
+        "status": "measured",
+        "value": 1234.5,
+        "unit": "ms"
+      },
+      "cpuMs": {
+        "status": "measured",
+        "value": 1100,
+        "unit": "ms"
+      },
+      "physicalInputBytes": {
+        "status": "measured",
+        "value": 157286400,
+        "unit": "bytes"
+      },
+      "processedInputBytes": {
+        "status": "measured",
+        "value": 157286400,
+        "unit": "bytes"
+      },
+      "physicalInputRows": {
+        "status": "measured",
+        "value": 6001215,
+        "unit": "rows"
+      },
+      "processedInputRows": {
+        "status": "measured",
+        "value": 6001215,
+        "unit": "rows"
+      },
+      "planningMs": {
+        "status": "measured",
+        "value": 12,
+        "unit": "ms"
+      },
+      "queueMs": {
+        "status": "measured",
+        "value": 3,
+        "unit": "ms"
+      }
+    },
+    {
+      "query": "q01",
+      "variant": "opt",
+      "repetition": 1,
+      "elapsedMs": {
+        "status": "measured",
+        "value": 1000,
+        "unit": "ms"
+      },
+      "cpuMs": {
+        "status": "unavailable",
+        "reason": "engine did not report CPU time"
+      },
+      "physicalInputBytes": {
+        "status": "measured",
+        "value": 120000000,
+        "unit": "bytes"
+      },
+      "processedInputBytes": {
+        "status": "measured",
+        "value": 120000000,
+        "unit": "bytes"
+      },
+      "physicalInputRows": {
+        "status": "measured",
+        "value": 4500000,
+        "unit": "rows"
+      },
+      "processedInputRows": {
+        "status": "measured",
+        "value": 4500000,
+        "unit": "rows"
+      },
+      "planningMs": {
+        "status": "measured",
+        "value": 10,
+        "unit": "ms"
+      },
+      "queueMs": {
+        "status": "unavailable",
+        "reason": "planning/queue split unavailable"
+      }
+    },
+    {
+      "query": "q06",
+      "variant": "base",
+      "repetition": 1,
+      "elapsedMs": {
+        "status": "measured",
+        "value": 400,
+        "unit": "ms"
+      },
+      "cpuMs": {
+        "status": "measured",
+        "value": 380,
+        "unit": "ms"
+      },
+      "physicalInputBytes": {
+        "status": "unavailable",
+        "reason": "connector did not expose physical bytes"
+      },
+      "processedInputBytes": {
+        "status": "measured",
+        "value": 50000000,
+        "unit": "bytes"
+      },
+      "physicalInputRows": {
+        "status": "unavailable",
+        "reason": "connector did not expose physical rows"
+      },
+      "processedInputRows": {
+        "status": "measured",
+        "value": 2000000,
+        "unit": "rows"
+      },
+      "planningMs": {
+        "status": "measured",
+        "value": 8,
+        "unit": "ms"
+      },
+      "queueMs": {
+        "status": "measured",
+        "value": 2,
+        "unit": "ms"
+      }
+    }
+  ],
+  "tables": [
+    {
+      "table": "lineitem",
+      "beforeFileCount": {
+        "status": "measured",
+        "value": 48,
+        "unit": "files"
+      },
+      "afterFileCount": {
+        "status": "measured",
+        "value": 24,
+        "unit": "files"
+      },
+      "beforeBytes": {
+        "status": "measured",
+        "value": 157286400,
+        "unit": "bytes"
+      },
+      "afterBytes": {
+        "status": "measured",
+        "value": 150000000,
+        "unit": "bytes"
+      },
+      "beforeRowGroups": {
+        "status": "measured",
+        "value": 96,
+        "unit": "rowGroups"
+      },
+      "afterRowGroups": {
+        "status": "measured",
+        "value": 48,
+        "unit": "rowGroups"
+      }
+    }
+  ],
+  "rewrites": [
+    {
+      "table": "lineitem",
+      "bytes": {
+        "status": "measured",
+        "value": 150000000,
+        "unit": "bytes"
+      },
+      "durationMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "outputFileCount": {
+        "status": "measured",
+        "value": 24,
+        "unit": "files"
+      }
+    }
+  ],
+  "aggregates": {
+    "bytesReadReduction": {
+      "status": "measured",
+      "value": 0.24,
+      "unit": "ratio"
+    },
+    "latencyRatio": {
+      "status": "measured",
+      "value": 0.81,
+      "unit": "ratio"
+    }
+  },
+  "warnings": {
+    "reducedRepetitions": false,
+    "suspectThermalState": false,
+    "timeout": false,
+    "notes": []
+  }
+}

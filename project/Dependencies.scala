@@ -1,0 +1,55 @@
+import java.io.File
+
+import scala.io.Source
+
+import sbt._
+
+/** Dependency coordinates. Every version literal lives in `versions.env`. */
+object Dependencies {
+
+  private val versionsFile = new File("versions.env")
+
+  private lazy val versions: Map[String, String] = {
+    require(
+      versionsFile.isFile,
+      s"versions.env not found at ${versionsFile.getAbsolutePath}; run sbt from the repository root"
+    )
+    Source
+      .fromFile(versionsFile)
+      .getLines()
+      .map(_.trim)
+      .filter(line => line.nonEmpty && !line.startsWith("#"))
+      .map { line =>
+        line.split("=", 2) match {
+          case Array(key, value) => key.trim -> value.trim
+          case _                 => sys.error(s"Malformed line in versions.env: $line")
+        }
+      }
+      .toMap
+  }
+
+  private def version(key: String): String =
+    versions.getOrElse(key, sys.error(s"Missing $key in versions.env"))
+
+  object Versions {
+    val lakeIndex: String = version("LAKEINDEX_VERSION")
+    val scala: String = version("SCALA_VERSION")
+    val scalaTest: String = version("SCALATEST_VERSION")
+    val jdkRelease: String = version("JDK_RELEASE")
+
+    // Phase 0b pins; declared here so no version literal enters build.sbt.
+    val iceberg: String = version("ICEBERG_VERSION")
+    val spark: String = version("SPARK_VERSION")
+    val trinoJdbc: String = version("TRINO_JDBC_VERSION")
+    val parquet: String = version("PARQUET_VERSION")
+    val calcite: String = version("CALCITE_VERSION")
+    val postgresJdbc: String = version("POSTGRES_JDBC_VERSION")
+  }
+
+  object Deps {
+    val scalaTest: ModuleID = "org.scalatest" %% "scalatest" % Versions.scalaTest % Test
+
+    /** SQL parsing only; no Calcite execution or schema dependency. */
+    val calciteCore: ModuleID = "org.apache.calcite" % "calcite-core" % Versions.calcite
+  }
+}

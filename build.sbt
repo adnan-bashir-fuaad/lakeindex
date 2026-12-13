@@ -1,0 +1,147 @@
+import Dependencies.{Deps, Versions}
+
+ThisBuild / organization := "io.lakeindex"
+ThisBuild / scalaVersion := Versions.scala
+ThisBuild / version := Versions.lakeIndex
+
+lazy val IntegrationTagName = "lakeindex.tags.Integration"
+
+lazy val itestOnly = taskKey[Unit]("Run only tests tagged lakeindex.tags.Integration")
+lazy val stage = taskKey[File]("Stage the ./lakeindex launcher")
+
+lazy val commonSettings = Seq(
+  scalacOptions ++= Seq(
+    "-encoding",
+    "UTF-8",
+    "-release",
+    Versions.jdkRelease,
+    "-deprecation",
+    "-feature",
+    "-unchecked",
+    "-Xlint"
+  ),
+  javacOptions ++= Seq("--release", Versions.jdkRelease),
+  exportJars := true,
+  libraryDependencies += Deps.scalaTest,
+  // `test` excludes integration-tagged tests; `testOnly` stays unfiltered so `itestOnly`
+  // can select the tag explicitly with -n.
+  Test / test := (Test / testOnly).toTask(s" -- -l $IntegrationTagName").value,
+  itestOnly := (Test / testOnly).toTask(s" -- -n $IntegrationTagName").value
+)
+
+lazy val model = (project in file("modules/lakeindex-model"))
+  .settings(commonSettings, name := "lakeindex-model")
+
+lazy val catalogIceberg = (project in file("modules/lakeindex-catalog-iceberg"))
+  .dependsOn(model)
+  .settings(commonSettings, name := "lakeindex-catalog-iceberg")
+
+lazy val parquet = (project in file("modules/lakeindex-parquet"))
+  .dependsOn(model)
+  .settings(commonSettings, name := "lakeindex-parquet")
+
+lazy val workload = (project in file("modules/lakeindex-workload"))
+  .dependsOn(model)
+  .settings(
+    commonSettings,
+    name := "lakeindex-workload",
+    libraryDependencies += Deps.calciteCore
+  )
+
+lazy val metadata = (project in file("modules/lakeindex-metadata"))
+  .dependsOn(model, catalogIceberg, parquet, workload)
+  .settings(commonSettings, name := "lakeindex-metadata")
+
+lazy val advisor = (project in file("modules/lakeindex-advisor"))
+  .dependsOn(metadata)
+  .settings(commonSettings, name := "lakeindex-advisor")
+
+lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spark"))
+  .dependsOn(advisor)
+  .settings(commonSettings, name := "lakeindex-maintenance-spark")
+
+lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
+  .dependsOn(advisor, maintenanceSpark)
+  .settings(
+    commonSettings,
+    name := "lakeindex-control-plane",
+    Compile / sourceGenerators += Def.task {
+      val output =
+        (Compile / sourceManaged).value / "lakeindex" / "controlplane" / "BuildInfo.scala"
+      IO.write(
+        output,
+        s"""package lakeindex.controlplane
+           |
+           |object BuildInfo {
+           |  val version: String = "${Versions.lakeIndex}"
+           |  val scalaVersion: String = "${Versions.scala}"
+           |  val jdkRelease: String = "${Versions.jdkRelease}"
+           |}
+           |""".stripMargin
+      )
+      Seq(output)
+    }.taskValue,
+    stage := {
+      val log = streams.value.log
+      val root = (ThisBuild / baseDirectory).value
+      val moduleJar = (Compile / packageBin).value
+      val dependencyJars = (Compile / dependencyClasspath).value.files.filter(_.isFile)
+      val libDir = root / "target" / "stage" / "lib"
+      IO.delete(libDir)
+      IO.createDirectory(libDir)
+      (dependencyJars :+ moduleJar).foreach { jar =>
+        IO.copyFile(jar, libDir / jar.getName)
+      }
+      val launcher = root / "lakeindex"
+      IO.write(
+        launcher,
+        """#!/bin/sh
+          |set -eu
+          |SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          |if [ -n "${JAVA_HOME:-}" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
+          |exec "$JAVA" -cp "$SELF_DIR/target/stage/lib/*" lakeindex.controlplane.Main "$@"
+          |""".stripMargin
+      )
+      launcher.setExecutable(true)
+      log.info(s"Staged launcher at $launcher")
+      launcher
+    }
+  )
+
+lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
+  .dependsOn(controlPlane)
+  .settings(commonSettings, name := "lakeindex-benchmark")
+
+lazy val root = (project in file("."))
+  .aggregate(
+    model,
+    catalogIceberg,
+    parquet,
+    workload,
+    metadata,
+    advisor,
+    maintenanceSpark,
+    controlPlane,
+    benchmark
+  )
+  .settings(
+    name := "lakeindex",
+    publish / skip := true
+  )
+
+addCommandAlias("fmtCheck", ";scalafmtCheckAll;scalafmtSbtCheck")
+addCommandAlias("ci", ";fmtCheck;compile;test")
+addCommandAlias(
+  "itest",
+  Seq(
+    model,
+    catalogIceberg,
+    parquet,
+    workload,
+    metadata,
+    advisor,
+    maintenanceSpark,
+    controlPlane,
+    benchmark
+  ).map(project => s";${project.id}/itestOnly").mkString
+)

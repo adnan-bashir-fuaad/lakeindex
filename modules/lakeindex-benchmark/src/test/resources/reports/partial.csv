@@ -1,0 +1,52 @@
+section,group,field,value,unit,status,reason
+run,run,status,timedOut,,measured,
+run,run,generated_at,2026-01-15T10:27:00Z,,measured,
+build,git,commit,abc1234,,measured,
+build,dependency,calcite,1.38.0,,measured,
+build,dependency,scala,2.13.16,,measured,
+host,host,os,macOS 15.3,,measured,
+host,host,chip,Apple M5,,measured,
+host,host,memory_bytes,25769803776,bytes,measured,
+host,host,container_vm_memory_bytes,12884901888,bytes,measured,
+host,host,power_source_at_start,AC Power,,measured,
+host,host,power_source_at_end,Battery Power,,measured,
+host,host,thermal_state_at_start,nominal,,measured,
+host,host,thermal_state_at_end,throttled,,measured,
+dataset,dataset,identity,tpch-sf1,,measured,
+dataset,lineitem,table_uuid,11111111-1111-1111-1111-111111111111,,measured,
+dataset,lineitem,baseline_snapshot_id,1001,,measured,
+dataset,lineitem,optimized_snapshot_id,1002,,measured,
+dataset,orders,table_uuid,22222222-2222-2222-2222-222222222222,,measured,
+dataset,orders,baseline_snapshot_id,2001,,measured,
+dataset,orders,optimized_snapshot_id,2002,,measured,
+policy,bench/tpch-sf1-quick/policy.yaml,name,bench/tpch-sf1-quick/policy.yaml,,measured,
+policy,bench/tpch-sf1-quick/policy.yaml,target_file_size_bytes,16777216,bytes,measured,
+equivalence,all,status,notRun,,measured,
+equivalence,all,tolerance,0.000000001,ratio,measured,
+equivalence,all,digest,unavailable,,measured,
+equivalence,all,detail_1,equivalence verification did not run before the hard deadline,,measured,
+query,q01/base/1,elapsed_ms,1234.5,ms,measured,
+query,q01/base/1,cpu_ms,1100,ms,measured,
+query,q01/base/1,physical_input_bytes,,,unavailable,profiling pass did not complete
+query,q01/base/1,processed_input_bytes,,,unavailable,profiling pass did not complete
+query,q01/base/1,physical_input_rows,6001215,rows,measured,
+query,q01/base/1,processed_input_rows,6001215,rows,measured,
+query,q01/base/1,planning_ms,12,ms,measured,
+query,q01/base/1,queue_ms,3,ms,measured,
+table,lineitem,before_file_count,48,files,measured,
+table,lineitem,after_file_count,,,unavailable,rewrite did not complete
+table,lineitem,before_bytes,157286400,bytes,measured,
+table,lineitem,after_bytes,,,unavailable,rewrite did not complete
+table,lineitem,before_row_groups,96,rowGroups,measured,
+table,lineitem,after_row_groups,,,unavailable,rewrite did not complete
+rewrite,lineitem,bytes,,,unavailable,rewrite cancelled at the hard deadline
+rewrite,lineitem,duration_ms,,,unavailable,rewrite cancelled at the hard deadline
+rewrite,lineitem,output_file_count,,,unavailable,rewrite cancelled at the hard deadline
+aggregate,all,bytes_read_reduction,,,unavailable,requires completed baseline and optimized measurements
+aggregate,all,latency_ratio,,,unavailable,requires completed baseline and optimized measurements
+warning,warnings,reduced_repetitions,true,,measured,
+warning,warnings,suspect_thermal_state,true,,measured,
+warning,warnings,timeout,true,,measured,
+warning,warnings,note_1,hard deadline reached,,measured,
+warning,warnings,note_2,active Trino statements were cancelled,,measured,
+warning,warnings,note_3,partial report written from completed stages,,measured,

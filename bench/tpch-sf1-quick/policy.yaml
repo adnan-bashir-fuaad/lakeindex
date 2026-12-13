@@ -1,0 +1,8 @@
+# Benchmark profile: scaled-down thresholds so SF1 tables are eligible.
+# Initial values; calibrated in Phase 1/5. Target file size follows PLAN D3.
+min_table_bytes: 1048576                # 1 MiB
+min_expected_file_prune_fraction: 0.05
+target_file_size_bytes: 16777216        # 16 MiB (PLAN D3)
+rewrite_byte_budget: 4294967296         # 4 GiB
+rewrite_wall_clock_budget: 6m
+max_tables_per_run: 4

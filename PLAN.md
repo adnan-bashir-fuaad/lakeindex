@@ -1,0 +1,306 @@
+# LakeIndex Implementation Plan
+
+Version 0.3 — storage-optimization pipeline + 30-minute quick evaluation on a MacBook Air M5 (24 GB)
+
+Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet · Trino · TPC-H SF1 quick suite
+
+## How to use this file (for Claude Code)
+
+- Work top to bottom. Phases are ordered **low risk first**; inside each phase, pure/unit-testable work
+  comes before anything that needs infrastructure.
+- Tick `[x]` only after the item's `Verify:` command (or stated check) has actually passed.
+  Use `[!]` with a one-line reason when blocked. Never tick on the basis of reasoning alone.
+- Tags: `(agent)` can be completed without Docker or human input · `(human)` needs a human
+  decision or hands-on hardware step · `(risk)` known high uncertainty.
+- Update **Current focus** whenever you finish an item. Record decisions in the **Decision log** and
+  measured numbers in the **Measurements log**. Mark unmeasured values `unavailable`, never guess.
+- If this file and `ARCHITECTURE.md` disagree, flag it and fix both in the same change.
+
+## Current focus
+
+- Phase: **0b — compatibility and machine-profile spike**
+- Next item: (human) choose the container runtime and set the VM memory to the §11.1 plan
+- Blockers: human decision on container runtime (D8); no container runtime reachable yet; run on AC power
+
+---
+
+## Evaluation contract (non-negotiable)
+
+- `make bench-quick` finishes — start to report written — in **≤ 30 minutes** on the MacBook Air M5
+  profile (ARCHITECTURE §11). The runner enforces a **27-minute hard deadline** and writes a partial
+  report on timeout.
+- Image pulls, container-runtime setup and SF1 seeding are one-time bootstrap, outside the budget, and
+  are timed and documented separately.
+- No fixed speedup is promised; the benchmark proves or disproves the hypothesis. Correctness
+  (result equivalence) is a hard gate; latency is a trend signal.
+
+| # | Stage | Budget (allocation, not prediction) |
+|---|---|---|
+| 1 | Preflight (`doctor`, health checks, run init) | 1.5 min |
+| 2 | Profiling pass on `bench_base` (6 queries, events ingested) | 1.5 min |
+| 3 | Sync + workload analysis + advisor plan | 2.0 min |
+| 4 | Reset + physical copy of 4 tables into `bench_opt` | 3.0 min |
+| 5 | Sorted rewrite (Spark) | 6.0 min |
+| 6 | `bench_opt` warm-up + measured repetitions (initial 3 × 2 × 6 = 36) | 8.0 min |
+| 7 | Equivalence verification + report | 2.0 min |
+| | Planned total | 24.0 min |
+| | Contingency → hard deadline | 27.0 min |
+| | Process margin → ceiling | 30.0 min |
+
+---
+
+## Phase 0a — Skeleton and pure foundations `(agent)` — low risk
+
+Goal: a compiling, tested core with no infrastructure needed.
+
+- [x] SBT multi-project build with the nine modules under `modules/`, compiling on JDK 21.
+  Verify: `sbt compile`
+- [x] `project/Dependencies.scala` and `versions.env` as the only version sources (placeholders now; exact pins in 0b).
+  Verify: grep finds no version literals outside these two files and build metadata.
+- [x] scalafmt config; compiler warnings enabled; sbt aliases `fmtCheck`, `ci`, `itest`; ScalaTest tag
+  `lakeindex.tags.Integration` excluded from `sbt test`.
+  Verify: `sbt ci` and `sbt itest` both run (itest may find zero tests)
+- [x] `controlPlane/stage` produces a `./lakeindex` launcher that prints version and effective configuration.
+  Verify: `./lakeindex --version`
+- [x] `lakeindex-model`: typed IDs (`TableUuid`, `SnapshotId`, `FieldId`, `DataFileId`,
+  `QueryFingerprint`, `OptimizationPlanId`), snapshot/file records, error ADTs; zero infra dependencies.
+  Verify: `sbt model/test`
+- [x] Monotonic `Clock`, `Deadline` and `StageBudget` with injectable time: stage overrun consumes
+  contingency; hard-deadline status; reduced-repetition rule.
+  Verify: `sbt benchmark/testOnly *DeadlineSpec`
+- [x] `ResultComparator`: row count; deterministic ordering; exact non-floating match; relative-tolerance
+  floating match; invalid-comparison flag for `LIMIT` without total order. Includes a test where two
+  summation orders differ in the last bits and still compare equal.
+  Verify: `sbt benchmark/testOnly *ResultComparatorSpec`
+- [x] Report model and JSON/CSV/Markdown writers with an explicit `unavailable` metric value; golden-file
+  tests, including a partial-report case.
+  Verify: `sbt benchmark/testOnly *ReportSpec`
+- [x] `policy.yaml` schema + loader + validation, with `policy.default.yaml` and
+  `bench/tpch-sf1-quick/policy.yaml` (thresholds per ARCHITECTURE §6.2).
+  Verify: `sbt advisor/testOnly *PolicySpec`
+- [x] Six query files `bench/tpch-sf1-quick/queries/q01 q03 q06 q12 q14 q19 .sql` with fixed validation
+  parameters and **unqualified** table names; `workload.yaml`.
+  Verify: files exist; `grep -r "bench_" bench/tpch-sf1-quick/queries` finds nothing
+- [x] Calcite parse spike: every query parses into the workload model, or is recorded as
+  *unclassified* with a reason (do not invent references).
+  Verify: `sbt workload/testOnly *TpchParseSpec`
+- [x] `Makefile` with all targets from CLAUDE.md (stubs print "not implemented") and a real `make doctor`
+  (JDK 21, arch, container runtime, VM memory, power source, free disk).
+  Verify: `make doctor` runs and reports each check
+
+Exit gate:
+- [x] `sbt ci` green; every ticked item above was verified.
+
+---
+
+## Phase 0b — Compatibility and machine-profile spike `(human)` `(risk)`
+
+Goal: prove the stack runs on this laptop within the memory plan before any real feature depends on it.
+
+- [ ] (human) Choose the container runtime (Docker Desktop / OrbStack / Colima) and set the VM memory to
+  the §11.1 plan. Record in D8.
+- [ ] All images are arm64-native — Trino, Polaris, RustFS, PostgreSQL — with no emulation.
+  Verify: `docker image inspect` architecture for each
+- [ ] `docker-compose.yml` with pinned tags, memory limits, named volumes; digests pinned after the first green run.
+- [ ] Idempotent bootstrap script: Polaris catalog + RustFS bucket. Decide credential-vending / endpoint
+  handling for host (Spark, LakeIndex) vs container (Trino) access (D10).
+  Verify: script runs twice with the same result
+- [ ] Trino creates and reads a small Iceberg table through Polaris.
+- [ ] Spark 4.1 local-mode (host JDK 21) reads and rewrites the same table through Polaris; Trino reads
+  the rewrite. Confirm the pinned Spark-only Iceberg runtime loads with no missing-class errors.
+- [ ] LakeIndex loads the table through the Iceberg Java `RESTCatalog`.
+- [ ] Measure peak memory per service during a seed-like load (`docker stats`, host RSS). Compare with
+  ARCHITECTURE §11.1 and update it if wrong. Log in Measurements.
+- [ ] Capture power source and thermal state (`pmset`) from the run script and confirm they land in the report.
+- [ ] Pin exact versions in `versions.env`; run `sbt evicted`; resolve or justify every eviction.
+  Verify: `sbt evicted` output reviewed
+
+Exit gate:
+- [ ] A table written by Trino is visible to Spark; a Spark rewrite is visible to Trino; peak memory fits
+  the profile with headroom.
+
+---
+
+## Phase 1 — Benchmark bootstrap and calibration
+
+Goal: a deterministic baseline dataset and **measured** timings that replace the budget guesses.
+
+- [ ] `make bench-seed`: materialize the eight TPC-H SF1 tables as Iceberg v2/Parquet in `bench_base`
+  through Trino CTAS, with the small-file profile (D3) and metrics mode `full` for filter columns.
+  Time it and log it separately (outside the budget).
+- [ ] Check materialized column types (floating vs decimal) and settle D5.
+- [ ] Capture inventory per table: table UUID, snapshot ID, file count/sizes, row-group count.
+  Confirm `lineitem` has enough files for file-level pruning to be observable (assumption in D3).
+  If not, adjust D3 before continuing.
+- [ ] Run all six queries on `bench_base` repeatedly: stable row counts and `ResultComparator`
+  equivalence across ≥ 3 runs. Confirm Q3's `LIMIT` is deterministic.
+- [ ] Calibrate: record per-query elapsed times; set warm-up/repetition counts (D7) so stage 6 fits its
+  8-minute allocation at the measured p95.
+- [ ] Fill the Measurements log and update the budget table if reality differs.
+
+Exit gate:
+- [ ] All six queries return stable results on `bench_base`; calibration numbers are recorded.
+
+---
+
+## Phase 2 — Iceberg catalog and snapshot inventory
+
+- [ ] `CatalogAdapter` interface + `PolarisIcebergCatalogAdapter` (Iceberg Java REST abstractions).
+- [ ] PostgreSQL migrations and persistence for tables, snapshots, files, memberships, scan checkpoints.
+- [ ] Walk current-snapshot manifests; persist table UUID, snapshot/schema/spec/sort-order IDs.
+- [ ] Store data and delete files separately; link one physical file to many snapshot memberships.
+- [ ] Detect added/removed files between snapshots; incremental scan checkpoint.
+- [ ] Bounded concurrency, timeouts, retry/backoff for throttling and transient errors (reads only).
+- [ ] Record scan duration and metadata bytes read.
+  Verify: `sbt itest` (inventory suite)
+
+Exit gate:
+- [ ] Inventory for a seeded table equals Iceberg's current snapshot membership; no directory listing is used.
+
+---
+
+## Phase 3 — Parquet physical inspector
+
+- [ ] Decide the independent metadata oracle for tests (D9) — parquet-mr checking itself is circular.
+- [ ] Footer reader, only after checking whether manifest metrics already suffice.
+- [ ] Row-group/column-chunk inventory keyed by field ID: sizes, offsets, encodings, min/max/null counts.
+- [ ] Detect column-index/offset-index presence; never assume it.
+- [ ] Per-file and per-row-group range-overlap and locality metrics; small-file indicators.
+- [ ] Cache keyed by table UUID + file identity + inspector version; invalidate on version change.
+- [ ] Fixture tests with known statistics, including nulls, truncated stats, missing stats.
+  Verify: `sbt parquet/test`
+
+Exit gate:
+- [ ] Output for sampled files matches the oracle; a repeated scan reuses the cache.
+
+---
+
+## Phase 4 — Workload telemetry and SQL analysis
+
+- [ ] HTTP endpoint for Trino query events: quick ack, bounded queue, idempotent on duplicates,
+  malformed events rejected without blocking Trino.
+- [ ] Redact literals **before** persistence; retention setting.
+- [ ] Query fingerprinting and normalization.
+- [ ] Workload model from Calcite parse: tables, predicate/projection/join/aggregate fields; unparsable →
+  *unclassified*.
+- [ ] Aggregate frequency and observed bytes/CPU/elapsed per fingerprint (from engine stats only).
+- [ ] Configure the Trino HTTP event listener in the compose profile.
+  Verify: `sbt itest` (telemetry suite), `sbt workload/test`
+
+Exit gate:
+- [ ] The workload summary shows `l_shipdate` and `o_orderdate` as high-use filter columns.
+
+---
+
+## Phase 5 — Layout advisor and explainable cost model
+
+- [ ] Candidate generation from workload + metadata evidence (no table/column names in advisor code).
+- [ ] Locality scoring from range overlap; pruning-potential estimate.
+- [ ] Rewrite-bytes, target-file-count, storage-amplification and maintenance-cost estimates.
+- [ ] Penalties for sort-order conflicts and large rewrite cost; budgets per run from policy.
+- [ ] Versioned JSON plan with rationale, evidence, confidence, unknowns, safety constraints.
+- [ ] No-op path ("no optimization recommended") with explanation.
+- [ ] Test: `policy.default.yaml` on SF1 evidence returns no-op (tables below `min_table_bytes`).
+- [ ] Test: benchmark policy selects `lineitem` and `orders` sort candidates from evidence — not hard-coded.
+- [ ] Deterministic output for fixed workload + metadata snapshot.
+  Verify: `sbt advisor/test`; `./lakeindex advisor plan --dry-run` on the seeded dataset
+
+Exit gate:
+- [ ] An explainable plan for the quick workload, and a justified no-op under the default policy.
+
+---
+
+## Phase 6 — Iceberg maintenance worker (Spark)
+
+- [ ] `MaintenanceBackend` interface; Spark implementation in `lakeindex-maintenance-spark`.
+- [ ] Plan validation: table UUID, source snapshot ID, schema ID.
+- [ ] Field ID → current column name resolution; fail closed if missing or unsupported type.
+  Verify: rename test passes
+- [ ] Sort rewrite via the Iceberg-supported rewrite action/procedure; target file size from policy;
+  bin-pack option; manifest rewrite only when metrics justify it.
+- [ ] Conflict policy implemented as in ARCHITECTURE §7.3, with an integration test per row.
+- [ ] Verify new snapshot, record counts, file counts; record before/after snapshot IDs, rewritten
+  bytes, duration. A failed rewrite never leaves the table pointing at incomplete output.
+- [ ] Delete-file fixture: position and equality deletes remain correct after rewrite.
+- [ ] Spark settings for the laptop: `local[4]`, 3 GiB driver heap, small shuffle partition count, UI off,
+  scratch dir on internal SSD.
+- [ ] Cooperative cancellation; never kill a commit in flight.
+  Verify: `sbt itest` (maintenance suite)
+
+Exit gate:
+- [ ] A sorted rewrite yields a valid new snapshot readable by Spark and Trino with identical results.
+
+---
+
+## Phase 7 — Quick benchmark pipeline and report
+
+- [ ] `make bench-quick` implements stages 1–7 of the contract with the shared deadline.
+- [ ] Stage 4: drop/recreate `bench_opt` and copy `lineitem`, `orders`, `customer`, `part` by CTAS; no views;
+  safe on re-run (idempotent).
+- [ ] Stage 2: profiling pass whose events feed the advisor and serve as the baseline warm-up.
+- [ ] Stage 6: `bench_opt` warm-up, then alternating-order repetitions; every repetition recorded.
+- [ ] Equivalence check before any performance comparison; invalid comparisons are flagged, not ignored.
+- [ ] Reduced-repetition rule and deadline cancellation behave as in ARCHITECTURE §10.7.
+- [ ] Report includes everything in ARCHITECTURE §10.8, including power source and thermal state, with
+  `unavailable` for missing metrics.
+- [ ] `caffeinate` wrapper; AC-power and thermal checks; suspect flag.
+- [ ] (optional, off by default) `bench_ctrl` bin-pack-only control variant (D11).
+  Verify: `sbt benchmark/test`; `make bench-quick` executed and its report inspected
+
+Exit gate (all must be true, measured on the target laptop):
+- [ ] Wall clock ≤ 30 minutes from `make bench-quick` start to report written.
+- [ ] All six queries are equivalent between variants.
+- [ ] Report generation is repeatable; a forced-timeout run produces a valid partial report.
+- [ ] Results recorded in the Measurements log (honest numbers, including regressions).
+
+---
+
+## Phase 8 — Standard-compatible index registry (deferred until a benchmark-backed need)
+
+- [ ] Versioned registry keyed by table UUID, source snapshot context, file identity, field ID, index type, format version.
+- [ ] Immutable artifacts; lifecycle and orphan detection; sidecars never authoritative.
+- [ ] Puffin only for blob types supported by the relevant spec; otherwise a clearly versioned sidecar namespace.
+- [ ] Stale/missing/unreadable index → normal scan fallback, tested.
+- [ ] No engine-integration claim until tested end to end.
+
+## Phase 9 — Engine integration roadmap (no commitments)
+
+- [ ] Keep stock-Trino support as the baseline.
+- [ ] Define a language-neutral scan/index lookup protocol.
+- [ ] Evaluate a Trino extension only after the stock-reader gap is measured.
+- [ ] Velox native adapter stays deferred (needs C++ glue).
+
+---
+
+## Decision log
+
+| ID | Decision | Status |
+|---|---|---|
+| D1 | Spark maintenance and LakeIndex run on host JVMs, not in the container VM | proposed — validate in 0b |
+| D2 | `bench_opt` = physical CTAS copy of `lineitem`, `orders`, `customer`, `part`; no views, no shallow clone | decided |
+| D3 | Small-file profile: initial target file size 16 MiB for both variants (set via the Trino Iceberg catalog's max-file-size property for seeding — check the exact property name in the pinned docs — and `write.target-file-size-bytes` for rewrites); goal: `lineitem` has enough files to observe pruning | proposed — calibrate in Phase 1 |
+| D4 | Advisor thresholds come from policy files; default policy may return no-op on SF1; benchmark policy selects from evidence | decided |
+| D5 | Floating-point columns compare with relative tolerance (initial 1e-9); other columns exact | proposed — confirm after type check |
+| D6 | Whether to set table write order after a rewrite | open — MVP does not change it |
+| D7 | 1 discarded warm-up per variant + 3 measured repetitions; may only be reduced under deadline pressure, flagged | proposed — calibrate in Phase 1 |
+| D8 | Container runtime (Docker Desktop / OrbStack / Colima) | open — human |
+| D9 | Independent Parquet-metadata oracle for Phase 3 tests, compatible with the no-Python rule | open |
+| D10 | RustFS ↔ Polaris endpoint/credential handling; fallback S3-compatible store if incompatible | open — Phase 0b |
+| D11 | `bench_ctrl` (bin-pack-only) control variant: off by default to protect the time budget | proposed |
+| D12 | Polaris persistence backend; share the PostgreSQL container if it needs one | open — Phase 0b |
+
+## Measurements log
+
+Only measured values go here. Include date, git commit, container runtime and power/thermal state.
+
+| Metric | Value | Date | Commit |
+|---|---|---|---|
+| One-time image pulls + runtime setup | unavailable | | |
+| One-time SF1 seed duration | unavailable | | |
+| `lineitem` file count / total bytes (base) | unavailable | | |
+| Per-query elapsed on base (Q1/Q3/Q6/Q12/Q14/Q19) | unavailable | | |
+| Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
+| Peak memory: Spark job / LakeIndex JVM | unavailable | | |
+| Stage durations 1–7 (full run) | unavailable | | |
+| End-to-end `make bench-quick` wall clock | unavailable | | |
+| Per-query bytes-read and latency ratio, opt vs base | unavailable | | |
