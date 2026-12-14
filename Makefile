@@ -20,8 +20,10 @@ wait-for-services:
 bootstrap:
 	@bash scripts/bootstrap.sh
 
+# One-time SF1 materialization + inventory; outside the 30-minute budget.
+# Re-running skips tables that already match the profile. RESEED=yes drops and recreates.
 bench-seed:
-	@echo "not implemented: bench-seed (Phase 1)"
+	@bash scripts/bench-seed.sh
 
 bench-quick:
 	@echo "not implemented: bench-quick (Phase 7)"

@@ -316,9 +316,11 @@ These are hypotheses to confirm or refute, never promises. Q1 and Q19 guard agai
   catalog/schema.
 - **Small-file profile:** SF1 tables are small, so with default file sizes they would be one or
   two files and file-level pruning could not show. Both variants are created with the same small
-  target file size (initial value in PLAN D3) so that `lineitem` has enough files for pruning to be
-  observable. Lowering the size changes the benchmark scale, not the product logic; it is
-  documented in every report.
+  target file size (initial value in PLAN D3) through Trino's `target_max_file_size` table property,
+  which is stored as Iceberg `write.target-file-size-bytes`; the catalog-level equivalent is
+  `iceberg.target-max-file-size`. The target must be small enough that `lineitem` has enough files
+  for pruning to be observable. Lowering the size changes the benchmark scale, not the product
+  logic; it is documented in every report.
 - **Confound:** a rewrite also changes file counts and sizes. An optional control variant
   `bench_ctrl` (bin-pack only, same target size) separates compaction effects from sorting
   effects. It is off by default because of the time budget (PLAN D11).
@@ -326,7 +328,13 @@ These are hypotheses to confirm or refute, never promises. Q1 and Q19 guard agai
 ### 10.3 Dataset rules
 - Trino's deterministic `tpch.sf1` connector is the generator; materialize into Iceberg v2/Parquet
   tables through Polaris. Never measure against the on-the-fly connector.
-- Set metrics mode so filter columns have usable bounds (`full` on benchmark tables where supported).
+- Set metrics mode so filter columns have usable bounds. Trino 484 does not expose Iceberg's
+  `write.metadata.metrics.*` table properties: its `extra_properties` whitelist rejects them, so
+  `full` metrics cannot be requested through the pinned connector. The seeded tables keep Trino's
+  writer defaults — full min/max for numeric and date columns, string bounds truncated to 16
+  characters with upper bounds raised conservatively — and `make bench-seed` verifies that every
+  workload filter column has non-null lower and upper bounds, recording the result in the inventory
+  (PLAN D13).
 - Check the materialized column types (the generator may produce floating-point instead of
   decimal columns); this decides the equivalence rule below.
 - Seeding is persistent and outside the evaluation budget; keep seeded volumes and images.

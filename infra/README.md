@@ -62,6 +62,24 @@ Polaris currently uses its default in-memory persistence. PostgreSQL is provisio
 the volume. Restarting Polaris therefore requires re-running `make bootstrap` (the script is
 idempotent).
 
+## Benchmark seeding and catalog settings
+
+`make bench-seed` materializes the eight TPC-H SF1 tables into `iceberg.bench_base` through Trino
+CTAS and writes an inventory to `bench/results/bench-seed-<UTC>.json` and `.md` (gitignored).
+It is a one-time bootstrap outside the 30-minute evaluation budget. Re-running it skips tables
+that already match the profile; `RESEED=yes make bench-seed` drops and recreates all eight.
+
+The small-file profile (PLAN D3) is a per-table `target_max_file_size` property, which Trino
+persists as Iceberg `write.target-file-size-bytes`. It is read from
+`bench/tpch-sf1-quick/policy.yaml` so the seed and the rewrite target stay aligned. The
+catalog-level equivalent, if a deployment needs a global default, is `iceberg.target-max-file-size`.
+
+Trino `DROP TABLE` purges data through Polaris. Polaris 1.9 denies purge unless the catalog opts
+in, so `make bootstrap` idempotently sets
+`polaris.config.drop-with-purge.enabled=true` on the local catalog. This is required by
+`RESEED=yes`, the Phase 7 reset of `bench_opt`, and `make bench-clean`; it applies to the whole
+local catalog, which is benchmark-only.
+
 ## Files
 
 - `docker-compose.yml` — services, limits, volumes, configs.
@@ -81,8 +99,10 @@ cp .env.example .env
 chmod 600 .env
 make doctor
 make infra-up          # starts core services, bootstraps, then starts Trino
-make bootstrap         # idempotent re-run
+make bootstrap         # idempotent re-run; also enables catalog drop-with-purge
 make wait-for-services
+make bench-seed        # one-time SF1 seed + inventory (outside the 30-minute budget)
+RESEED=yes make bench-seed  # drop and recreate the eight benchmark tables
 bash scripts/measure-memory.sh  # peak container + host JVM memory during the seed-like load
 make infra-down        # keeps named volumes
 ```

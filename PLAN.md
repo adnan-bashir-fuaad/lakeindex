@@ -18,9 +18,12 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **0b — compatibility and machine-profile spike**
-- Next item: run `scripts/measure-memory.sh` and compare peak memory with ARCHITECTURE §11.1
-- Blockers: Spark/Iceberg read/rewrite still pending; run on AC power; image digests pinned
+- Phase: **1 — benchmark bootstrap and calibration** (Phase 0b Spark/LakeIndex/memory items remain
+  open)
+- Next item: run all six queries on `bench_base` ≥ 3 times and verify stable results with
+  `ResultComparator`; then calibrate stage 6 repetitions
+- Blockers: seed timing was captured on battery power (suspect; re-run on AC for a clean number);
+  per-query calibration is not measured yet
 
 ---
 
@@ -125,15 +128,21 @@ Exit gate:
 
 Goal: a deterministic baseline dataset and **measured** timings that replace the budget guesses.
 
-- [ ] `make bench-seed`: materialize the eight TPC-H SF1 tables as Iceberg v2/Parquet in `bench_base`
-  through Trino CTAS, with the small-file profile (D3) and metrics mode `full` for filter columns.
-  Time it and log it separately (outside the budget).
-- [ ] Check materialized column types (floating vs decimal) and settle D5.
-- [ ] Capture inventory per table: table UUID, snapshot ID, file count/sizes, row-group count.
+- [x] `make bench-seed`: materialize the eight TPC-H SF1 tables as Iceberg v2/Parquet in `bench_base`
+  through Trino CTAS, with the small-file profile (`target_max_file_size` → Iceberg
+  `write.target-file-size-bytes`, D3) and verified filter-column bounds (Trino 484 cannot set
+  `write.metadata.metrics.*`; D13). Time it and log it separately (outside the budget).
+  Verify: `make bench-seed` inventoried eight tables with `settings_ok: true` for each and 0 files
+  missing bounds on any filter column (local inventory under `bench/results/`).
+- [x] Check materialized column types (floating vs decimal) and settle D5.
+  Verify: inventory shows nine `double` columns and no decimal columns; D5 decided.
+- [x] Capture inventory per table: table UUID, snapshot ID, file count/sizes, row-group count.
   Confirm `lineitem` has enough files for file-level pruning to be observable (assumption in D3).
   If not, adjust D3 before continuing.
+  Verify: `lineitem` 15 files / 151,869,591 B / 15 row groups at 16 MiB; D3 stands.
 - [ ] Run all six queries on `bench_base` repeatedly: stable row counts and `ResultComparator`
   equivalence across ≥ 3 runs. Confirm Q3's `LIMIT` is deterministic.
+  (All six executed once on the seeded base; the repeated-run equivalence check is still pending.)
 - [ ] Calibrate: record per-query elapsed times; set warm-up/repetition counts (D7) so stage 6 fits its
   8-minute allocation at the measured p95.
 - [ ] Fill the Measurements log and update the budget table if reality differs.
@@ -235,8 +244,8 @@ Exit gate:
 ## Phase 7 — Quick benchmark pipeline and report
 
 - [ ] `make bench-quick` implements stages 1–7 of the contract with the shared deadline.
-- [ ] Stage 4: drop/recreate `bench_opt` and copy `lineitem`, `orders`, `customer`, `part` by CTAS; no views;
-  safe on re-run (idempotent).
+- [ ] Stage 4: drop/recreate `bench_opt` and copy `lineitem`, `orders`, `customer`, `part` by CTAS with
+  the same `target_max_file_size` as the seed (D3); no views; safe on re-run (idempotent).
 - [ ] Stage 2: profiling pass whose events feed the advisor and serve as the baseline warm-up.
 - [ ] Stage 6: `bench_opt` warm-up, then alternating-order repetitions; every repetition recorded.
 - [ ] Equivalence check before any performance comparison; invalid comparisons are flagged, not ignored.
@@ -278,9 +287,9 @@ Exit gate (all must be true, measured on the target laptop):
 |---|---|---|
 | D1 | Spark maintenance and LakeIndex run on host JVMs, not in the container VM | proposed — validate in 0b |
 | D2 | `bench_opt` = physical CTAS copy of `lineitem`, `orders`, `customer`, `part`; no views, no shallow clone | decided |
-| D3 | Small-file profile: initial target file size 16 MiB for both variants (set via the Trino Iceberg catalog's max-file-size property for seeding — check the exact property name in the pinned docs — and `write.target-file-size-bytes` for rewrites); goal: `lineitem` has enough files to observe pruning | proposed — calibrate in Phase 1 |
+| D3 | Small-file profile: 16 MiB (16,777,216 B) for both variants, set per table as Trino `target_max_file_size` (persisted as Iceberg `write.target-file-size-bytes`); catalog-level equivalent is `iceberg.target-max-file-size`. Measured `lineitem` at 16 MiB: 15 files / 151,869,591 B / 15 row groups, so file-level pruning is observable (a one-year predicate sees about 1/7 of files). Applies to the stage-4 `bench_opt` copy; Spark rewrites use the policy's `target_file_size_bytes` | decided 2026-12-15 |
 | D4 | Advisor thresholds come from policy files; default policy may return no-op on SF1; benchmark policy selects from evidence | decided |
-| D5 | Floating-point columns compare with relative tolerance (initial 1e-9); other columns exact | proposed — confirm after type check |
+| D5 | Floating-point columns compare with relative tolerance 1e-9; other columns exact. Trino's `tpch` connector materializes every money/quantity column as `double` (`lineitem` quantity, extendedprice, discount, tax; `orders.totalprice`; `customer`/`supplier` acctbal; `part.retailprice`; `partsupp.supplycost`); no decimal columns | decided 2026-12-15 |
 | D6 | Whether to set table write order after a rewrite | open — MVP does not change it |
 | D7 | 1 discarded warm-up per variant + 3 measured repetitions; may only be reduced under deadline pressure, flagged | proposed — calibrate in Phase 1 |
 | D8 | Container runtime: Colima (macOS Virtualization.framework, `vz`), 4 CPU / 12 GiB / 100 GiB | decided 2026-12-15 |
@@ -288,6 +297,7 @@ Exit gate (all must be true, measured on the target laptop):
 | D10 | Local spike: host uses `localhost` endpoints, containers use service names; root gets a `lakeindex_admin`/`lakeindex_admin_role` `CATALOG_MANAGE_CONTENT` grant (required for write delegation); vended credentials enabled; dedicated principals deferred | decided for local spike 2026-12-15 |
 | D11 | `bench_ctrl` (bin-pack-only) control variant: off by default to protect the time budget | proposed |
 | D12 | Polaris persistence: in-memory for the local spike; PostgreSQL container provisioned with `lakeindex` and `polaris` databases for a later switch | decided for local spike 2026-12-15 |
+| D13 | Trino 484 does not expose Iceberg `write.metadata.metrics.*` (its `extra_properties` whitelist rejects them). Seeding keeps Trino's writer defaults and verifies non-null lower/upper bounds on every workload filter column (0 files missing); no metrics override | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -298,8 +308,12 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Container VM memory (Colima/vz configured / guest-visible) | 12.00 GiB / 11.65 GiB; ~354 MiB VM overhead | 2026-12-15 | b1200ae (working tree) |
 | One-time image pulls + first stack start | >10 min (600 s foreground timeout; exact total not captured; Trino image was the long pole) | 2026-12-15 | b1200ae (working tree) |
 | One-time image pulls + runtime setup | unavailable | | |
-| One-time SF1 seed duration | unavailable | | |
-| `lineitem` file count / total bytes (base) | unavailable | | |
+| One-time SF1 seed duration | 25.905 s wall, no drops (CTAS total 15.125 s; Trino 484, Colima 12 GiB, battery power → suspect) | 2026-12-15 | fabd380 (working tree) |
+| `lineitem` file count / total bytes (base) | 15 files / 151,869,591 B (144.8 MiB); 15 row groups; UUID 4094ef1b-aa19-44ce-9948-3a6df71d5242; snapshot 2753728320247444265 | 2026-12-15 | fabd380 (working tree) |
+| `bench_base` file counts by table | region 1, nation 1, supplier 1, customer 1, part 1, partsupp 3, orders 3, lineitem 15 | 2026-12-15 | fabd380 (working tree) |
+| Materialized column types (D5) | 9 `double` columns, 0 decimal columns | 2026-12-15 | fabd380 (working tree) |
+| Filter-column bounds (`bench_base`) | 0 files missing lower or upper bounds across all workload filter columns | 2026-12-15 | fabd380 (working tree) |
+| Trino 484 metrics property support | `write.metadata.metrics.*` rejected by `extra_properties`; writer default: numeric/date bounds full, string bounds truncated to 16 chars | 2026-12-15 | fabd380 (working tree) |
 | Per-query elapsed on base (Q1/Q3/Q6/Q12/Q14/Q19) | unavailable | | |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
