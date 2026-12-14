@@ -18,12 +18,12 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **1 — benchmark bootstrap and calibration** (Phase 0b Spark/LakeIndex/memory items remain
-  open)
-- Next item: run all six queries on `bench_base` ≥ 3 times and verify stable results with
-  `ResultComparator`; then calibrate stage 6 repetitions
-- Blockers: seed timing was captured on battery power (suspect; re-run on AC for a clean number);
-  per-query calibration is not measured yet
+- Phase: **0b — residual compatibility checks** (Phase 1 bootstrap and calibration are complete and
+  the exit gate is ticked)
+- Next item: Spark 4.1 local-mode reads and rewrites a Trino-written table through Polaris; then
+  LakeIndex loads it through the Iceberg Java `RESTCatalog`; then measure peak memory against §11.1
+- Blockers: Phase 0b exit gate not met; calibration timings were battery-suspect (stage 6 still
+  fits with large headroom)
 
 ---
 
@@ -140,15 +140,24 @@ Goal: a deterministic baseline dataset and **measured** timings that replace the
   Confirm `lineitem` has enough files for file-level pruning to be observable (assumption in D3).
   If not, adjust D3 before continuing.
   Verify: `lineitem` 15 files / 151,869,591 B / 15 row groups at 16 MiB; D3 stands.
-- [ ] Run all six queries on `bench_base` repeatedly: stable row counts and `ResultComparator`
+- [x] Run all six queries on `bench_base` repeatedly: stable row counts and `ResultComparator`
   equivalence across ≥ 3 runs. Confirm Q3's `LIMIT` is deterministic.
-  (All six executed once on the seeded base; the repeated-run equivalence check is still pending.)
-- [ ] Calibrate: record per-query elapsed times; set warm-up/repetition counts (D7) so stage 6 fits its
+  Verify: JDBC runner, 5 measured repetitions per query; every subsequent run was 4/4 equivalent at
+  1e-9; Q3's 4 ordered comparisons were identical (`hasLimit=true`, `orderIsTotal=true`).
+- [x] Calibrate: record per-query elapsed times; set warm-up/repetition counts (D7) so stage 6 fits its
   8-minute allocation at the measured p95.
-- [ ] Fill the Measurements log and update the budget table if reality differs.
+  Verify: per-query p95 recorded; D7 stays at 1 warm-up + 3 measured; estimated stage 6 is 9.7 s of
+  480 s.
+- [x] Fill the Measurements log and update the budget table if reality differs.
+  Verify: six per-query rows and the stage-6 estimate are logged; no budget change is warranted.
 
 Exit gate:
-- [ ] All six queries return stable results on `bench_base`; calibration numbers are recorded.
+- [x] All six queries return stable results on `bench_base`; calibration numbers are recorded.
+  Evidence: `bench/results/calibration-20261214T191523Z.md` (local, gitignored); per-query rows in the
+  Measurements log.
+
+Calibration runner: `sbt "benchmark/runMain lakeindex.benchmark.jdbc.TrinoJdbcCalibration --repetitions 5 --warmups 1"`
+(JDK 21); it writes Markdown + raw CSV to `bench/results/`.
 
 ---
 
@@ -291,7 +300,7 @@ Exit gate (all must be true, measured on the target laptop):
 | D4 | Advisor thresholds come from policy files; default policy may return no-op on SF1; benchmark policy selects from evidence | decided |
 | D5 | Floating-point columns compare with relative tolerance 1e-9; other columns exact. Trino's `tpch` connector materializes every money/quantity column as `double` (`lineitem` quantity, extendedprice, discount, tax; `orders.totalprice`; `customer`/`supplier` acctbal; `part.retailprice`; `partsupp.supplycost`); no decimal columns | decided 2026-12-15 |
 | D6 | Whether to set table write order after a rewrite | open — MVP does not change it |
-| D7 | 1 discarded warm-up per variant + 3 measured repetitions; may only be reduced under deadline pressure, flagged | proposed — calibrate in Phase 1 |
+| D7 | 1 discarded warm-up per variant + 3 measured repetitions; may only be reduced under deadline pressure, flagged. Stage 6 has one `bench_opt` warm-up pass (the base warm-up is the stage-2 profiling pass). Calibration used 5 measured repetitions on base: sum p95 1384.8 ms, so 1 warm-up pass + 3 measured repetitions × 2 variants × 6 queries (42 executions) estimates 9.7 s of the 480 s stage-6 allocation; up to 172 measured repetitions fit at this p95 | decided 2026-12-15 |
 | D8 | Container runtime: Colima (macOS Virtualization.framework, `vz`), 4 CPU / 12 GiB / 100 GiB | decided 2026-12-15 |
 | D9 | Independent Parquet-metadata oracle for Phase 3 tests, compatible with the no-Python rule | open |
 | D10 | Local spike: host uses `localhost` endpoints, containers use service names; root gets a `lakeindex_admin`/`lakeindex_admin_role` `CATALOG_MANAGE_CONTENT` grant (required for write delegation); vended credentials enabled; dedicated principals deferred | decided for local spike 2026-12-15 |
@@ -314,7 +323,15 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Materialized column types (D5) | 9 `double` columns, 0 decimal columns | 2026-12-15 | fabd380 (working tree) |
 | Filter-column bounds (`bench_base`) | 0 files missing lower or upper bounds across all workload filter columns | 2026-12-15 | fabd380 (working tree) |
 | Trino 484 metrics property support | `write.metadata.metrics.*` rejected by `extra_properties`; writer default: numeric/date bounds full, string bounds truncated to 16 chars | 2026-12-15 | fabd380 (working tree) |
-| Per-query elapsed on base (Q1/Q3/Q6/Q12/Q14/Q19) | unavailable | | |
+| Calibration run context | JDBC runner `TrinoJdbcCalibration`; 1 warm-up + 5 measured reps per query; Trino 484; JDK 21.0.13.1; Colima 12 GiB; battery power, no thermal warnings → timings suspect; report `bench/results/calibration-20261214T191523Z.md` | 2026-12-15 | 80ff057 (working tree) |
+| Per-query elapsed on base — Q1 | rows 4; reps 217.9/244.1/204.0/199.5/193.1 ms; median 204.0; p95 244.1; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Per-query elapsed on base — Q3 | rows 10; reps 308.9/347.7/317.9/287.8/335.0 ms; median 317.9; p95 347.7; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Per-query elapsed on base — Q6 | rows 1; reps 75.8/81.2/68.1/85.6/91.2 ms; median 81.2; p95 91.2; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Per-query elapsed on base — Q12 | rows 2; reps 134.8/124.1/135.2/125.2/148.7 ms; median 134.8; p95 148.7; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Per-query elapsed on base — Q14 | rows 1; reps 171.8/186.6/164.0/195.1/160.1 ms; median 171.8; p95 195.1; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Per-query elapsed on base — Q19 | rows 1; reps 348.2/333.8/308.7/358.0/324.1 ms; median 333.8; p95 358.0; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Q3 LIMIT determinism | 5 measured runs; 4/4 ordered comparisons identical; total order `revenue desc, o_orderdate, l_orderkey`; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
+| Stage 6 estimate at measured p95 | sum p95 1384.8 ms; 1 `bench_opt` warm-up pass + 3 measured reps × 2 variants × 6 queries = 42 executions ≈ 9.7 s of 480 s; max 172 measured reps fit; D7 unchanged | 2026-12-15 | 80ff057 (working tree) |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

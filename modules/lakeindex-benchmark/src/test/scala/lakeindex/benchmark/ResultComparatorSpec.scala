@@ -153,6 +153,43 @@ final class ResultComparatorSpec extends AnyFunSuite {
     )
   }
 
+  test("ordered comparison detects a row-order change that multiset comparison accepts") {
+    val columns = Vector(idColumn)
+    val expected = result(columns, Vector(Vector(Integral(1L)), Vector(Integral(2L))))
+    val actual = result(columns, Vector(Vector(Integral(2L)), Vector(Integral(1L))))
+
+    assert(ResultComparator.compare(expected, actual).isInstanceOf[ComparisonResult.Equivalent])
+    ResultComparator.compareInOrder(expected, actual) match {
+      case ComparisonResult.ValueMismatch(row, "id", Integral(1L), Integral(2L), _) =>
+        assert(row == 0)
+      case other => fail(s"expected an ordered value mismatch, got $other")
+    }
+  }
+
+  test("ordered comparison accepts identical rows with floating tolerance") {
+    val left = (0.1 + 0.2) + 0.3
+    val right = (0.3 + 0.2) + 0.1
+    val expected = result(Vector(sumColumn), Vector(Vector(Floating(left))))
+    val actual = result(Vector(sumColumn), Vector(Vector(Floating(right))))
+
+    assert(
+      ResultComparator.compareInOrder(expected, actual).isInstanceOf[ComparisonResult.Equivalent]
+    )
+  }
+
+  test("ordered comparison rejects LIMIT without a total order") {
+    val columns = Vector(idColumn)
+    val rows = Vector(Vector(Integral(1L)))
+
+    assert(
+      ResultComparator.compareInOrder(
+        result(columns, rows),
+        result(columns, rows),
+        ComparisonConfig(hasLimit = true, orderIsTotal = false)
+      ) == ComparisonResult.Invalid(InvalidReason.LimitWithoutTotalOrder)
+    )
+  }
+
   test("a schema mismatch is reported") {
     val expected = result(Vector(idColumn), Vector(Vector(Integral(1L))))
     val actual =

@@ -110,7 +110,11 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
 
 lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
   .dependsOn(controlPlane)
-  .settings(commonSettings, name := "lakeindex-benchmark")
+  .settings(
+    commonSettings,
+    name := "lakeindex-benchmark",
+    libraryDependencies += Deps.trinoJdbc
+  )
 
 lazy val root = (project in file("."))
   .aggregate(

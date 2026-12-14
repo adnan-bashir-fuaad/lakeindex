@@ -82,23 +82,45 @@ object ResultComparator {
       expected: ResultSet,
       actual: ResultSet,
       config: ComparisonConfig = ComparisonConfig()
-  ): ComparisonResult = {
+  ): ComparisonResult =
+    validate(expected, actual, config)
+      .getOrElse(compareRows(expected, actual, config, sortRows = true))
+
+  /** Compare rows in the order the engine returned them.
+    *
+    * This is the determinism check for a `LIMIT` query whose total order has been verified by
+    * inspection: [[compare]] sorts rows and therefore cannot notice ties resolving differently
+    * between runs.
+    */
+  def compareInOrder(
+      expected: ResultSet,
+      actual: ResultSet,
+      config: ComparisonConfig = ComparisonConfig()
+  ): ComparisonResult =
+    validate(expected, actual, config)
+      .getOrElse(compareRows(expected, actual, config, sortRows = false))
+
+  private def validate(
+      expected: ResultSet,
+      actual: ResultSet,
+      config: ComparisonConfig
+  ): Option[ComparisonResult] = {
     if (config.hasLimit && !config.orderIsTotal)
-      ComparisonResult.Invalid(InvalidReason.LimitWithoutTotalOrder)
+      Some(ComparisonResult.Invalid(InvalidReason.LimitWithoutTotalOrder))
     else if (!java.lang.Double.isFinite(config.relativeTolerance) || config.relativeTolerance < 0.0)
-      ComparisonResult.Invalid(InvalidReason.InvalidTolerance(config.relativeTolerance))
+      Some(ComparisonResult.Invalid(InvalidReason.InvalidTolerance(config.relativeTolerance)))
     else
       validateShape(expected, "expected") match {
-        case Some(message) => ComparisonResult.MalformedResult("expected", message)
+        case Some(message) => Some(ComparisonResult.MalformedResult("expected", message))
         case None =>
           validateShape(actual, "actual") match {
-            case Some(message) => ComparisonResult.MalformedResult("actual", message)
+            case Some(message) => Some(ComparisonResult.MalformedResult("actual", message))
             case None =>
               if (expected.rows.size != actual.rows.size)
-                ComparisonResult.RowCountMismatch(expected.rows.size, actual.rows.size)
+                Some(ComparisonResult.RowCountMismatch(expected.rows.size, actual.rows.size))
               else if (expected.columns != actual.columns)
-                ComparisonResult.SchemaMismatch(expected.columns, actual.columns)
-              else compareOrdered(expected, actual, config)
+                Some(ComparisonResult.SchemaMismatch(expected.columns, actual.columns))
+              else None
           }
       }
   }
@@ -109,18 +131,19 @@ object ResultComparator {
         s"$side row $index has ${row.size} values but ${result.columns.size} columns were declared"
     }
 
-  private def compareOrdered(
+  private def compareRows(
       expected: ResultSet,
       actual: ResultSet,
-      config: ComparisonConfig
+      config: ComparisonConfig,
+      sortRows: Boolean
   ): ComparisonResult = {
-    val sortedExpected = expected.rows.sorted(rowOrdering)
-    val sortedActual = actual.rows.sorted(rowOrdering)
+    val comparedExpected = if (sortRows) expected.rows.sorted(rowOrdering) else expected.rows
+    val comparedActual = if (sortRows) actual.rows.sorted(rowOrdering) else actual.rows
 
     var rowIndex = 0
-    while (rowIndex < sortedExpected.size) {
-      val expectedRow = sortedExpected(rowIndex)
-      val actualRow = sortedActual(rowIndex)
+    while (rowIndex < comparedExpected.size) {
+      val expectedRow = comparedExpected(rowIndex)
+      val actualRow = comparedActual(rowIndex)
 
       var columnIndex = 0
       while (columnIndex < expected.columns.size) {
@@ -147,8 +170,8 @@ object ResultComparator {
     }
 
     ComparisonResult.Equivalent(
-      rowCount = sortedExpected.size,
-      digest = digest(sortedExpected, expected.columns, config.relativeTolerance)
+      rowCount = comparedExpected.size,
+      digest = digest(comparedExpected, expected.columns, config.relativeTolerance)
     )
   }
 

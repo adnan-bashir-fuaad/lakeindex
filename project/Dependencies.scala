@@ -51,5 +51,8 @@ object Dependencies {
 
     /** SQL parsing only; no Calcite execution or schema dependency. */
     val calciteCore: ModuleID = "org.apache.calcite" % "calcite-core" % Versions.calcite
+
+    /** Trino JDBC driver only; never the server or Trino classes. */
+    val trinoJdbc: ModuleID = "io.trino" % "trino-jdbc" % Versions.trinoJdbc
   }
 }
