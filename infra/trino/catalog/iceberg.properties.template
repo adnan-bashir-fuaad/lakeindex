@@ -1,0 +1,16 @@
+# Rendered by scripts/render-configs.sh into infra/generated/trino/iceberg.properties.
+# The generated file contains local-only credentials and is gitignored.
+connector.name=iceberg
+iceberg.catalog.type=rest
+iceberg.rest-catalog.uri=http://polaris:8181/api/catalog
+iceberg.rest-catalog.warehouse=${POLARIS_CATALOG}
+iceberg.rest-catalog.security=OAUTH2
+iceberg.rest-catalog.oauth2.credential=${POLARIS_CLIENT_ID}:${POLARIS_CLIENT_SECRET}
+iceberg.rest-catalog.oauth2.scope=PRINCIPAL_ROLE:ALL
+iceberg.rest-catalog.oauth2.server-uri=http://polaris:8181/api/catalog/v1/oauth/tokens
+iceberg.rest-catalog.http-headers=Polaris-Realm: ${POLARIS_REALM}
+iceberg.rest-catalog.vended-credentials-enabled=true
+fs.s3.enabled=true
+s3.endpoint=http://rustfs:9000
+s3.region=${S3_REGION}
+s3.path-style-access=true

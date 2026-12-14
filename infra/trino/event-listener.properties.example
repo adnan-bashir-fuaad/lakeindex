@@ -1,0 +1,17 @@
+# Placeholder for the LakeIndex Trino event receiver (Phase 4).
+# This file is NOT mounted by docker-compose.yml yet. Enable it only when the
+# receiver endpoint exists; otherwise Trino will log delivery failures.
+#
+# Copy to /etc/trino/event-listener.properties (or add a Compose config) after
+# confirming the receiver path and the host alias for your container runtime:
+#   Docker Desktop / OrbStack: host.docker.internal
+#   Colima / Lima:             host.lima.internal (verify in the runtime docs)
+event-listener.name=http
+http-event-listener.log-created=true
+http-event-listener.log-completed=true
+http-event-listener.connect-ingest-uri=http://host.docker.internal:8080/api/events
+http-event-listener.connect-http-method=POST
+http-event-listener.connect-retry-count=3
+http-event-listener.connect-retry-delay=2s
+http-event-listener.connect-backoff-base=2
+http-event-listener.connect-max-delay=30s

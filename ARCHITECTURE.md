@@ -421,6 +421,12 @@ Heap numbers exclude JVM off-heap overhead (allow roughly 10–25% more). Expect
 only a few GiB, so Spark and the paired query phase never run at the same time, and no other
 heavy application should run during a measured evaluation.
 
+`docker info` reports memory visible inside the guest, not the configured allocation. On the
+reference machine, Colima with `vz` configured at 12 GiB reports about 11.65 GiB guest-visible;
+roughly 354 MiB is reserved by the VM/kernel. `make doctor` checks the configured allocation when
+Colima exposes it and otherwise allows a documented 0.5 GiB overhead tolerance. The 12 GiB cap
+refers to the configured allocation.
+
 ### 11.2 Disk and I/O
 1 TB is ample for SF1 (the dataset is well under a few GiB). Use named volumes inside the VM for
 object-store and PostgreSQL data. Keep Spark's local scratch directory on the internal SSD.

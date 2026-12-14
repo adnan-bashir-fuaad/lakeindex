@@ -19,8 +19,8 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 ## Current focus
 
 - Phase: **0b — compatibility and machine-profile spike**
-- Next item: (human) choose the container runtime and set the VM memory to the §11.1 plan
-- Blockers: human decision on container runtime (D8); no container runtime reachable yet; run on AC power
+- Next item: run `scripts/measure-memory.sh` and compare peak memory with ARCHITECTURE §11.1
+- Blockers: Spark/Iceberg read/rewrite still pending; run on AC power; image digests pinned
 
 ---
 
@@ -97,22 +97,22 @@ Exit gate:
 
 Goal: prove the stack runs on this laptop within the memory plan before any real feature depends on it.
 
-- [ ] (human) Choose the container runtime (Docker Desktop / OrbStack / Colima) and set the VM memory to
+- [x] (human) Choose the container runtime (Docker Desktop / OrbStack / Colima) and set the VM memory to
   the §11.1 plan. Record in D8.
-- [ ] All images are arm64-native — Trino, Polaris, RustFS, PostgreSQL — with no emulation.
+- [x] All images are arm64-native — Trino, Polaris, RustFS, PostgreSQL — with no emulation.
   Verify: `docker image inspect` architecture for each
-- [ ] `docker-compose.yml` with pinned tags, memory limits, named volumes; digests pinned after the first green run.
-- [ ] Idempotent bootstrap script: Polaris catalog + RustFS bucket. Decide credential-vending / endpoint
+- [x] `docker-compose.yml` with pinned tags, memory limits, named volumes; digests pinned after the first green run.
+- [x] Idempotent bootstrap script: Polaris catalog + RustFS bucket. Decide credential-vending / endpoint
   handling for host (Spark, LakeIndex) vs container (Trino) access (D10).
   Verify: script runs twice with the same result
-- [ ] Trino creates and reads a small Iceberg table through Polaris.
+- [x] Trino creates and reads a small Iceberg table through Polaris.
 - [ ] Spark 4.1 local-mode (host JDK 21) reads and rewrites the same table through Polaris; Trino reads
   the rewrite. Confirm the pinned Spark-only Iceberg runtime loads with no missing-class errors.
 - [ ] LakeIndex loads the table through the Iceberg Java `RESTCatalog`.
 - [ ] Measure peak memory per service during a seed-like load (`docker stats`, host RSS). Compare with
   ARCHITECTURE §11.1 and update it if wrong. Log in Measurements.
 - [ ] Capture power source and thermal state (`pmset`) from the run script and confirm they land in the report.
-- [ ] Pin exact versions in `versions.env`; run `sbt evicted`; resolve or justify every eviction.
+- [x] Pin exact versions in `versions.env`; run `sbt evicted`; resolve or justify every eviction.
   Verify: `sbt evicted` output reviewed
 
 Exit gate:
@@ -283,11 +283,11 @@ Exit gate (all must be true, measured on the target laptop):
 | D5 | Floating-point columns compare with relative tolerance (initial 1e-9); other columns exact | proposed — confirm after type check |
 | D6 | Whether to set table write order after a rewrite | open — MVP does not change it |
 | D7 | 1 discarded warm-up per variant + 3 measured repetitions; may only be reduced under deadline pressure, flagged | proposed — calibrate in Phase 1 |
-| D8 | Container runtime (Docker Desktop / OrbStack / Colima) | open — human |
+| D8 | Container runtime: Colima (macOS Virtualization.framework, `vz`), 4 CPU / 12 GiB / 100 GiB | decided 2026-12-15 |
 | D9 | Independent Parquet-metadata oracle for Phase 3 tests, compatible with the no-Python rule | open |
-| D10 | RustFS ↔ Polaris endpoint/credential handling; fallback S3-compatible store if incompatible | open — Phase 0b |
+| D10 | Local spike: host uses `localhost` endpoints, containers use service names; root gets a `lakeindex_admin`/`lakeindex_admin_role` `CATALOG_MANAGE_CONTENT` grant (required for write delegation); vended credentials enabled; dedicated principals deferred | decided for local spike 2026-12-15 |
 | D11 | `bench_ctrl` (bin-pack-only) control variant: off by default to protect the time budget | proposed |
-| D12 | Polaris persistence backend; share the PostgreSQL container if it needs one | open — Phase 0b |
+| D12 | Polaris persistence: in-memory for the local spike; PostgreSQL container provisioned with `lakeindex` and `polaris` databases for a later switch | decided for local spike 2026-12-15 |
 
 ## Measurements log
 
@@ -295,6 +295,8 @@ Only measured values go here. Include date, git commit, container runtime and po
 
 | Metric | Value | Date | Commit |
 |---|---|---|---|
+| Container VM memory (Colima/vz configured / guest-visible) | 12.00 GiB / 11.65 GiB; ~354 MiB VM overhead | 2026-12-15 | b1200ae (working tree) |
+| One-time image pulls + first stack start | >10 min (600 s foreground timeout; exact total not captured; Trino image was the long pole) | 2026-12-15 | b1200ae (working tree) |
 | One-time image pulls + runtime setup | unavailable | | |
 | One-time SF1 seed duration | unavailable | | |
 | `lineitem` file count / total bytes (base) | unavailable | | |

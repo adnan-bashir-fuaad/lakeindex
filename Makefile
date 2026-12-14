@@ -1,15 +1,24 @@
 SHELL := /bin/bash
 
-.PHONY: doctor infra-up infra-down bench-seed bench-quick bench-clean
+include versions.env
+export
+
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean
 
 doctor:
 	@bash scripts/doctor.sh
 
 infra-up:
-	@echo "not implemented: infra-up (Phase 0b)"
+	@bash scripts/infra-up.sh
 
 infra-down:
-	@echo "not implemented: infra-down (Phase 0b)"
+	@bash scripts/infra-down.sh
+
+wait-for-services:
+	@bash scripts/wait-for-services.sh
+
+bootstrap:
+	@bash scripts/bootstrap.sh
 
 bench-seed:
 	@echo "not implemented: bench-seed (Phase 1)"

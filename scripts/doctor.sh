@@ -55,7 +55,7 @@ find_java() {
   return 1
 }
 
-printf 'LakeIndex doctor (Phase 0a)\n'
+printf 'LakeIndex doctor (Phase 0b)\n'
 printf '%s\n' '---------------------------'
 
 java_bin=""
@@ -96,20 +96,65 @@ else
 fi
 
 planned_vm_memory=12884901888 # 12 GiB, ARCHITECTURE §11.1
+vm_overhead_tolerance=536870912 # 0.5 GiB guest/kernel reserve
+
+# `docker info` reports memory visible inside the guest, not the configured
+# allocation. Colima exposes the configured value; use it when Colima is the
+# active Docker context. Other runtimes fall back to a documented 0.5 GiB
+# overhead tolerance around the plan.
+configured_vm_memory_bytes=""
+if command -v colima >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  docker_host=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
+  case "$docker_host" in
+    *".colima/"*)
+      configured_vm_memory_bytes=$(
+        colima list --json 2>/dev/null \
+          | jq -r 'if type == "array" then (.[] | select(.status == "Running") | .memory) else (if .status == "Running" then .memory else empty end) end' 2>/dev/null \
+          | head -n 1
+      )
+      ;;
+  esac
+fi
+
+vm_memory_gib=""
 case "$vm_memory_bytes" in
+  '' | *[!0-9]*) ;;
+  *) vm_memory_gib=$(awk -v bytes="$vm_memory_bytes" 'BEGIN { printf "%.1f", bytes / 1073741824 }') ;;
+esac
+
+case "$configured_vm_memory_bytes" in
   '' | *[!0-9]*)
-    if [ -z "$runtime" ]; then
-      report WARN "Container VM memory" "unavailable without a container runtime"
-    else
-      report WARN "Container VM memory" "runtime did not report memory"
-    fi
+    case "$vm_memory_bytes" in
+      '' | *[!0-9]*)
+        if [ -z "$runtime" ]; then
+          report WARN "Container VM memory" "unavailable without a container runtime"
+        else
+          report WARN "Container VM memory" "runtime did not report memory"
+        fi
+        ;;
+      *)
+        minimum_guest=$((planned_vm_memory - vm_overhead_tolerance))
+        if [ "$vm_memory_bytes" -ge "$planned_vm_memory" ]; then
+          report PASS "Container VM memory" "${vm_memory_gib} GiB guest-visible (plan: 12 GiB)"
+        elif [ "$vm_memory_bytes" -ge "$minimum_guest" ]; then
+          report PASS "Container VM memory" "${vm_memory_gib} GiB guest-visible (within 0.5 GiB of the 12 GiB plan; runtime did not expose the configured cap)"
+        else
+          report FAIL "Container VM memory" "${vm_memory_gib} GiB guest-visible (plan: 12 GiB)"
+        fi
+        ;;
+    esac
     ;;
   *)
-    vm_memory_gib=$(awk -v bytes="$vm_memory_bytes" 'BEGIN { printf "%.1f", bytes / 1073741824 }')
-    if [ "$vm_memory_bytes" -ge "$planned_vm_memory" ]; then
-      report PASS "Container VM memory" "${vm_memory_gib} GiB (plan: 12 GiB)"
+    configured_vm_memory_gib=$(awk -v bytes="$configured_vm_memory_bytes" 'BEGIN { printf "%.1f", bytes / 1073741824 }')
+    if [ -n "$vm_memory_gib" ]; then
+      guest_detail="${vm_memory_gib} GiB guest-visible"
     else
-      report FAIL "Container VM memory" "${vm_memory_gib} GiB (plan: 12 GiB)"
+      guest_detail="guest-visible memory unavailable"
+    fi
+    if [ "$configured_vm_memory_bytes" -ge "$planned_vm_memory" ]; then
+      report PASS "Container VM memory" "${configured_vm_memory_gib} GiB configured (${guest_detail})"
+    else
+      report FAIL "Container VM memory" "${configured_vm_memory_gib} GiB configured (plan: 12 GiB)"
     fi
     ;;
 esac

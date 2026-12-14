@@ -1,0 +1,140 @@
+# LakeIndex local infrastructure (Phase 0b).
+# Images are pinned in versions.env and forced to linux/arm64. Do not start this
+# stack until the container runtime and VM memory (12 GiB) are chosen (PLAN D8).
+# Named volumes are used for state; no macOS bind mounts for data.
+
+name: lakeindex
+
+x-arm64: &arm64
+  platform: linux/arm64
+
+services:
+  postgres:
+    <<: *arm64
+    image: ${POSTGRES_IMAGE:?set POSTGRES_IMAGE via versions.env and make}
+    restart: unless-stopped
+    mem_limit: 512m
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    configs:
+      - source: postgres-init
+        target: /docker-entrypoint-initdb.d/01-create-databases.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  rustfs:
+    <<: *arm64
+    image: ${RUSTFS_IMAGE:?set RUSTFS_IMAGE via versions.env and make}
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_OBS_LOG_DIRECTORY: /data/logs
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:9000/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  polaris:
+    <<: *arm64
+    image: ${POLARIS_IMAGE:?set POLARIS_IMAGE via versions.env and make}
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    environment:
+      POLARIS_BOOTSTRAP_CREDENTIALS: "POLARIS,${POLARIS_ROOT_CLIENT_ID:?set in .env},${POLARIS_ROOT_CLIENT_SECRET:?set in .env}"
+      polaris.realm-context.realms: ${POLARIS_REALM:-POLARIS}
+      quarkus.otel.sdk.disabled: "true"
+      AWS_REGION: ${S3_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+    ports:
+      - "8181:8181"
+      - "8182:8182"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:8182/q/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  trino:
+    <<: *arm64
+    image: ${TRINO_IMAGE:?set TRINO_IMAGE via versions.env and make}
+    restart: unless-stopped
+    mem_limit: 5632m
+    depends_on:
+      polaris:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    configs:
+      - source: trino-config
+        target: /etc/trino/config.properties
+      - source: trino-jvm
+        target: /etc/trino/jvm.config
+      - source: trino-node
+        target: /etc/trino/node.properties
+      - source: trino-iceberg-catalog
+        target: /etc/trino/catalog/iceberg.properties
+
+  # One-shot helper for idempotent bucket creation. Only run via
+  # `docker compose --profile tools run --rm --no-deps bootstrap-bucket ...`.
+  bootstrap-bucket:
+    <<: *arm64
+    image: ${AWS_CLI_IMAGE:?set AWS_CLI_IMAGE via versions.env and make}
+    profiles: ["tools"]
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["true"]
+
+volumes:
+  postgres-data:
+  rustfs-data:
+
+configs:
+  postgres-init:
+    file: infra/postgres/init/01-create-databases.sql
+  trino-config:
+    file: infra/trino/config.properties
+  trino-jvm:
+    file: infra/trino/jvm.config
+  trino-node:
+    file: infra/trino/node.properties
+  trino-iceberg-catalog:
+    file: infra/generated/trino/iceberg.properties
