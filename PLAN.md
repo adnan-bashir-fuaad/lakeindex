@@ -18,12 +18,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 2 complete** — catalog adapter, PostgreSQL inventory and incremental scan are
-  verified against the live Polaris/RustFS/PostgreSQL/Trino stack
-- Next item: Phase 3 — first propose the independent Parquet-metadata oracle for D9 and wait for
-  the choice, then implement the footer/row-group inspector
+- Phase: **Phase 3 complete** — the Parquet footer/row-group/column-chunk inspector, field-ID
+  keying, page-index detection, locality metrics and versioned cache are verified against the
+  independent oracle on sampled `bench_base` files
+- Next item: Phase 4 — Trino query-event receiver, redaction before persistence, fingerprinting and
+  the workload model
 - Blockers: Phase 0b residuals are still open (Spark 4.1 rewrite visibility through Polaris, peak
-  memory measurement, power/thermal capture in the run script); they do not block Phase 3
+  memory measurement, power/thermal capture in the run script); they do not block Phase 4
 
 ---
 
@@ -193,17 +194,34 @@ Exit gate:
 
 ## Phase 3 — Parquet physical inspector
 
-- [ ] Decide the independent metadata oracle for tests (D9) — parquet-mr checking itself is circular.
-- [ ] Footer reader, only after checking whether manifest metrics already suffice.
-- [ ] Row-group/column-chunk inventory keyed by field ID: sizes, offsets, encodings, min/max/null counts.
-- [ ] Detect column-index/offset-index presence; never assume it.
-- [ ] Per-file and per-row-group range-overlap and locality metrics; small-file indicators.
-- [ ] Cache keyed by table UUID + file identity + inspector version; invalidate on version change.
-- [ ] Fixture tests with known statistics, including nulls, truncated stats, missing stats.
-  Verify: `sbt parquet/test`
+- [x] Decide the independent metadata oracle for tests (D9) — parquet-mr checking itself is circular.
+  D9 selects a test-only Scala decoder that frames the footer itself and decodes `FileMetaData` with
+  the generated Thrift structs plus a compact protocol, bypassing the production `Util` path.
+- [x] Footer reader, only after checking whether manifest metrics already suffice.
+  Manifest metrics answer file-level pruning but carry no row-group/column-chunk offsets, encodings
+  or page-index references. Production reads the trailer and footer bytes only (never data pages)
+  with `parquet-format-structures`; no Hadoop client is needed at runtime.
+- [x] Row-group/column-chunk inventory keyed by field ID: sizes, offsets, encodings, min/max/null counts.
+  Every fact is keyed by the Parquet `field_id`; a missing or non-positive ID is reported as unmapped
+  and never resolved by name. Missing statistics, empty statistics and zero nulls stay distinct.
+- [x] Detect column-index/offset-index presence; never assume it.
+  Presence is per column chunk and validated against the data region; malformed or partial references
+  are reported as issues and are not treated as present.
+- [x] Per-file and per-row-group range-overlap and locality metrics; small-file indicators.
+  Overlap-pair ratio, peak concurrent overlap, adjacent-disjoint ratio and raw file/row-group size
+  indicators; unusable bounds are counted, never silently treated as no overlap.
+- [x] Cache keyed by table UUID + file identity + inspector version; invalidate on version change.
+  Immutable successful results only; a version change is a cache miss, with an explicit purge API.
+- [x] Fixture tests with known statistics, including nulls, truncated stats, missing stats.
+  Verify: `sbt parquet/test` — 50 tests, 6 suites, passed 2026-12-15.
 
 Exit gate:
-- [ ] Output for sampled files matches the oracle; a repeated scan reuses the cache.
+- [x] Output for sampled files matches the oracle; a repeated scan reuses the cache.
+  Evidence (2026-12-15): 7 sampled `bench_base` files (lineitem 3, orders 3, customer 1) read
+  through `S3FileIO`; inspector facts equal the independent oracle for footer, row groups, column
+  chunks, statistics and page-index references; the repeat pass hit the cache 7/7;
+  `l_shipdate` and `o_orderdate` have usable row-group bounds on every sampled file;
+  `metadata/itestOnly` 8 tests in 3.86–4.49 s; AC power, no thermal warnings.
 
 ---
 
@@ -316,7 +334,7 @@ Exit gate (all must be true, measured on the target laptop):
 | D6 | Whether to set table write order after a rewrite | open — MVP does not change it |
 | D7 | 1 discarded warm-up per variant + 3 measured repetitions; may only be reduced under deadline pressure, flagged. Stage 6 has one `bench_opt` warm-up pass (the base warm-up is the stage-2 profiling pass). Calibration used 5 measured repetitions on base: sum p95 1384.8 ms, so 1 warm-up pass + 3 measured repetitions × 2 variants × 6 queries (42 executions) estimates 9.7 s of the 480 s stage-6 allocation; up to 172 measured repetitions fit at this p95 | decided 2026-12-15 |
 | D8 | Container runtime: Colima (macOS Virtualization.framework, `vz`), 4 CPU / 12 GiB / 100 GiB | decided 2026-12-15 |
-| D9 | Independent Parquet-metadata oracle for Phase 3 tests, compatible with the no-Python rule | open |
+| D9 | Independent Parquet-metadata oracle: a test-only Scala decoder that reads the footer trailer itself and decodes `FileMetaData` with the generated Thrift structs plus a compact protocol, bypassing the production `Util.readFileMetaData` path. It exposes raw statistics fields, exactness flags and page-index offsets. No Python or native runtime; checked against known fixture values. The production inspector uses the format utility, so the oracle is a genuinely separate decoder | decided 2026-12-15 |
 | D10 | Local spike: host uses `localhost` endpoints, containers use service names; root gets a `lakeindex_admin`/`lakeindex_admin_role` `CATALOG_MANAGE_CONTENT` grant (required for write delegation); vended credentials enabled; dedicated principals deferred | decided for local spike 2026-12-15 |
 | D11 | `bench_ctrl` (bin-pack-only) control variant: off by default to protect the time budget | proposed |
 | D12 | Polaris persistence: in-memory for the local spike; PostgreSQL container provisioned with `lakeindex` and `polaris` databases for a later switch | decided for local spike 2026-12-15 |
@@ -325,6 +343,7 @@ Exit gate (all must be true, measured on the target laptop):
 | D15 | Column bounds persist as hex-encoded raw Iceberg bytes (lossless). `NULL` means "not reported" and is never turned into an empty range or zero. Typed decoding needs the persisted schema and belongs to the advisor | decided 2026-12-15 |
 | D16 | Migrations use a hand-rolled runner (versioned SQL resources, SHA-256 checksum, `pg_advisory_xact_lock`) instead of Flyway, keeping the dependency surface unchanged | decided 2026-12-15 |
 | D17 | "Data and delete files separately" is an `iceberg_files.content` discriminator (0 data / 1 position delete / 2 equality delete) plus a separate `iceberg_snapshot_files` membership table. A snapshot's partition-spec ID is derived from its manifest list (Iceberg stores no per-snapshot spec ID; mixed specs record the highest). Its sort-order ID is the table-level sort order at scan time, because Iceberg records sort order per data file, not per snapshot | decided 2026-12-15 |
+| D18 | Phase 3 production inspection reads the last 8 bytes and footer with `parquet-format-structures` (`Util.readFileMetaData`); the Hadoop client is test-only for fixture writing (`parquet-hadoop` + `hadoop-client-api`). Bounds are used only when decodable and exact; `BYTE_ARRAY` bounds require the footer's `is_*_value_exact` flag, which parquet-mr 1.18.2 leaves unset, so string bounds are recorded but excluded from locality. Row-group locality compares intervals only within one value kind; page-index presence is detected but its structures are not parsed | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -353,6 +372,9 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Inventory sync, cold (8 `bench_base` tables) | 435 ms wall; per-table manifest-list+manifest bytes 11,663–15,194 B; `lineitem` 15 files / 151,869,591 B, snapshot 2753728320247444265; AC power, no thermal warnings | 2026-12-15 | working tree |
 | Inventory sync, checkpoint no-op (8 tables) | 80 ms wall; 0 object bytes read; 8/8 `Unchanged`; AC power, no thermal warnings | 2026-12-15 | working tree |
 | Metadata integration suite (`metadata/itestOnly`) | 7 tests in 3.3 s against Polaris + RustFS + PostgreSQL + Trino, including a four-snapshot incremental scan | 2026-12-15 | working tree |
+| Parquet fixture suite (`sbt parquet/test`) | 50 tests in 6 suites, 0.35–0.54 s across runs; oracle comparison, nulls, truncated/missing statistics, exactness rules, page-index presence/absence/corruption, malformed footers, cache semantics | 2026-12-15 | 6ca7133 (working tree) |
+| Phase 3 exit gate (`ParquetInspectorItSpec`) | 7 sampled `bench_base` files (lineitem 3 / orders 3 / customer 1); inspector == oracle on footer version/rows/created_by, row groups, chunk sizes/offsets/encodings, raw statistics, page-index offsets; repeat pass 7/7 cache hits; `l_shipdate` and `o_orderdate` usable on every file; 1.384 s; AC power, no thermal warnings | 2026-12-15 | 6ca7133 (working tree) |
+| Metadata integration suite after Phase 3 | 8 tests in 3.86–4.49 s across runs (includes the Phase 3 exit gate) | 2026-12-15 | 6ca7133 (working tree) |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

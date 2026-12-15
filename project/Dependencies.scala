@@ -42,6 +42,7 @@ object Dependencies {
     val spark: String = version("SPARK_VERSION")
     val trinoJdbc: String = version("TRINO_JDBC_VERSION")
     val parquet: String = version("PARQUET_VERSION")
+    val hadoopClient: String = version("HADOOP_CLIENT_VERSION")
     val calcite: String = version("CALCITE_VERSION")
     val postgresJdbc: String = version("POSTGRES_JDBC_VERSION")
   }
@@ -67,5 +68,20 @@ object Dependencies {
 
     /** PostgreSQL driver for LakeIndex operational state only; never the catalog authority. */
     val postgresJdbc: ModuleID = "org.postgresql" % "postgresql" % Versions.postgresJdbc
+
+    /** Parquet format structs and the footer reader used by the physical inspector. */
+    val parquetFormatStructures: ModuleID =
+      "org.apache.parquet" % "parquet-format-structures" % Versions.parquet
+
+    /** Parquet InputFile/SeekableInputStream abstractions; no Hadoop client is required. */
+    val parquetCommon: ModuleID = "org.apache.parquet" % "parquet-common" % Versions.parquet
+
+    /** Writer used only to build test fixtures with known statistics. */
+    val parquetHadoop: ModuleID =
+      "org.apache.parquet" % "parquet-hadoop" % Versions.parquet % Test
+
+    /** Hadoop API types parquet-mr's writer signatures reference; test fixtures only. */
+    val hadoopClientApi: ModuleID =
+      "org.apache.hadoop" % "hadoop-client-api" % Versions.hadoopClient % Test
   }
 }

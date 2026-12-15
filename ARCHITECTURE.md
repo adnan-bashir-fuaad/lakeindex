@@ -155,6 +155,19 @@ signedness, decimal scale, timestamp semantics and null ordering; treat truncate
 conservatively. Cache only immutable results, keyed by table UUID + file identity + inspector
 version.
 
+Phase 3 implementation: manifest metrics answer file-level pruning but carry no row-group or
+column-chunk offsets, encodings or page-index references, so the inspector reads the trailer and
+footer only (never data pages). It inventories row groups and column chunks by Parquet `field_id`;
+a missing or non-positive field ID is reported as unmapped rather than resolved by name. Sizes,
+offsets, codecs, encodings, null/NaN/distinct counts and raw bounds are preserved; missing
+statistics, empty statistics and zero nulls remain distinct. Bounds are usable only when
+decodable and exact. `BYTE_ARRAY` bounds require the footer's `is_*_value_exact` flag; parquet-mr
+1.18.2 leaves it unset, so string bounds are recorded but excluded from locality. Column-index and
+offset-index presence is detected per chunk and never assumed; their structures are not parsed in
+the MVP. Locality compares row-group intervals only within one value kind and counts unusable
+bounds instead of treating them as non-overlapping. Only successful inspections are cached; a
+change of inspector version is a cache miss.
+
 ### 5.3 Workload observations
 Per completed query: engine and version; query ID and normalized fingerprint; query text or
 redacted form; referenced tables/columns if parsable; predicate columns/operators/literal

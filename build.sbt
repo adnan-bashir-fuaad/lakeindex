@@ -42,7 +42,18 @@ lazy val catalogIceberg = (project in file("modules/lakeindex-catalog-iceberg"))
 
 lazy val parquet = (project in file("modules/lakeindex-parquet"))
   .dependsOn(model)
-  .settings(commonSettings, name := "lakeindex-parquet")
+  .settings(
+    commonSettings,
+    name := "lakeindex-parquet",
+    libraryDependencies ++= Seq(
+      Deps.parquetCommon,
+      Deps.parquetFormatStructures,
+      Deps.parquetHadoop,
+      Deps.hadoopClientApi
+    ),
+    // Fixture writers and temp files are shared per suite; run suites serially.
+    Test / parallelExecution := false
+  )
 
 lazy val workload = (project in file("modules/lakeindex-workload"))
   .dependsOn(model)
@@ -53,7 +64,8 @@ lazy val workload = (project in file("modules/lakeindex-workload"))
   )
 
 lazy val metadata = (project in file("modules/lakeindex-metadata"))
-  .dependsOn(model, catalogIceberg, parquet, workload)
+  // `test->test` exposes the independent Parquet oracle to the Phase 3 exit-gate suite.
+  .dependsOn(model, catalogIceberg, workload, parquet % "compile->compile;test->test")
   .settings(
     commonSettings,
     name := "lakeindex-metadata",
