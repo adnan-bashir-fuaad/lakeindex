@@ -289,7 +289,8 @@ reproduce Firebolt internals.
 ### 7.1 Flow
 1. Read and pin the current snapshot.
 2. Build an immutable plan: source snapshot ID, selected files/actions, sort order by **field ID**, budgets.
-3. Run the rewrite to new Parquet files.
+3. Run the rewrite through Iceberg's `RewriteDataFiles` action (sort or bin-pack) to new Parquet
+   files. Partial progress is disabled, so the action produces one atomic replacement commit.
 4. Commit through Iceberg's optimistic concurrency protocol.
 5. On incompatible change, fail or replan — never apply a plan against a different state.
 6. Verify the committed snapshot, record counts and file membership; mark unchanged files'
@@ -323,15 +324,39 @@ reads the current snapshot's operation/summary to distinguish append from replac
 The source schema must still be present; the selected field ID must resolve in the **current**
 schema with the same type. A rename therefore proceeds using the current name (the mandatory rename
 test), while a removed or retyped field fails closed. No change and append-only changes (with every
-selected file still live and no new delete files) proceed; delete files, replace/optimize,
+selected file still live and no new delete files) pass validation; rewrite execution is stricter
+(below) and requires the source snapshot to still be current. Delete files, replace/optimize,
 overwrite, selected-file loss, spec/sort changes, diverged history and unrecognized operations abort.
 Every conflict-policy row is exercised against real Polaris/Iceberg/Trino snapshots; no transaction
-is mocked. Rewrite execution remains a separate step behind `MaintenanceBackend`.
+is mocked. Rewrite execution is a separate step behind `MaintenanceBackend`.
+
+Rewrite execution (Phase 6): `SparkMaintenanceBackend` wraps the catalog validation. It re-runs
+validation immediately before executing and requires the live snapshot and data/delete file sets to
+equal the validated plan; otherwise it returns `RewriteScopeChanged`. This guard exists because
+Iceberg's rewrite action scans the current snapshot and has no file-path filter, so an append after
+validation would widen the rewrite beyond the plan. The action uses
+`partial-progress.enabled=false`, `rewrite-all=true`, the plan's target file size,
+`use-starting-sequence-number=false` and `remove-dangling-deletes=true`. Sort order is built from the
+validated field ID resolved against the Spark table's current schema. The commit carries
+`lakeindex.plan-id`; after the action the backend verifies through the catalog adapter that the new
+snapshot descends from the source, carries the marker, removed every selected data file, produced no
+new delete files, and that the action's rewritten file/byte counts match the plan. Applied position
+and equality delete files become dangling at the new sequence number and are removed in the same
+action.
 
 ### 7.4 Lifecycle after a rewrite
 New appends erode locality. LakeIndex recomputes the locality score on new snapshots and flags
 *drift* when it exceeds a policy threshold (it never rewrites automatically). Whether to set the
 table's write order after a rewrite is an open decision (PLAN D6); the MVP does not change it.
+
+### 7.5 Cooperative cancellation
+Cancellation is cooperative. The backend records a unique Spark job group and tag and registers a
+listener that cancels active Iceberg `REWRITE-DATA-FILES-*` jobs with `SparkContext.cancelJob`. It
+never interrupts a thread, stops the Spark context or kills a commit. Because partial progress is
+off, a cancelled or failed rewrite leaves the table on its old complete snapshot. If cancellation
+arrives after the commit started, the commit is allowed to finish; the result is verified and records
+`cancellationRequested`. The plan's `beforeSnapshotId` is the source snapshot and `afterSnapshotId`
+is the committed current snapshot (which may include a follow-up dangling-delete commit).
 
 ## 8. Correctness invariants
 
@@ -515,9 +540,15 @@ start from a cool machine; record power source and thermal state (e.g. via `pmse
 end; if a thermal warning or battery power is detected, the report marks timings *suspect*. Runs
 are compared only against runs of the same profile.
 
+Iceberg rejects a commit whose update timestamp is more than one minute before the last snapshot-log
+timestamp. Host-side Spark commits go through Polaris, so the host and container clocks must agree
+inside that tolerance. A lid-closed battery sleep can drift the Colima VM clock by many minutes and
+makes every commit fail; run maintenance and benchmark phases on AC power with the lid open.
+
 ### 11.5 `make doctor` checks
-JDK 21 for host JVMs; native arm64; container runtime reachable and VM memory ≥ the plan; image
-tags pinned and arm64; free disk; AC power; no stale benchmark containers; seeded dataset present.
+JDK 21 for host JVMs; native arm64; container runtime reachable and VM memory ≥ the plan; host/Trino
+clock skew ≤ 60 s; image tags pinned and arm64; free disk; AC power; no stale benchmark containers;
+seeded dataset present.
 
 ## 12. Security and tenancy
 

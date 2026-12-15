@@ -69,6 +69,11 @@ final class MaintenancePlanSpec extends AnyFunSuite {
     )
   }
 
+  test("the default rewrite mode is sort and bin-pack plans validate structurally") {
+    assert(plan().rewriteMode == RewriteMode.Sort)
+    assert(plan().copy(rewriteMode = RewriteMode.BinPack).validate == Right(()))
+  }
+
   test("primitive sort types are supported and complex types are not") {
     Vector(
       "boolean",

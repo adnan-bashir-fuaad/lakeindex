@@ -19,7 +19,8 @@ final case class MaintenancePlan(
     sortFieldId: FieldId,
     selectedDataFiles: Vector[DataFileId],
     selectedDeleteFiles: Vector[DataFileId],
-    targetFileSizeBytes: Long
+    targetFileSizeBytes: Long,
+    rewriteMode: RewriteMode = RewriteMode.Sort
 ) {
 
   def selectedDataFileSet: Set[DataFileId] = selectedDataFiles.toSet
@@ -55,7 +56,8 @@ object MaintenancePlan {
       info: TableInfo,
       source: CurrentSnapshot,
       sortFieldId: FieldId,
-      targetFileSizeBytes: Long
+      targetFileSizeBytes: Long,
+      rewriteMode: RewriteMode = RewriteMode.Sort
   ): MaintenancePlan =
     MaintenancePlan(
       planId = planId,
@@ -68,7 +70,8 @@ object MaintenancePlan {
       sortFieldId = sortFieldId,
       selectedDataFiles = source.membership.dataFiles.map(_.fileId).sortBy(_.value),
       selectedDeleteFiles = source.membership.deleteFiles.map(_.fileId).sortBy(_.value),
-      targetFileSizeBytes = targetFileSizeBytes
+      targetFileSizeBytes = targetFileSizeBytes,
+      rewriteMode = rewriteMode
     )
 }
 
@@ -88,8 +91,11 @@ final case class ValidatedPlan(
     notes: Vector[String]
 )
 
-/** Result of a future rewrite. Deliberately complete enough that the Spark backend can fill it
-  * without changing the interface.
+/** Outcome of a committed rewrite.
+  *
+  * `beforeSnapshotId` is the plan's pinned source snapshot; `afterSnapshotId` is the table's
+  * current snapshot after the Iceberg commit (or after a follow-up dangling-delete removal). Counts
+  * come from the rewrite action and are cross-checked against fresh catalog membership.
   */
 final case class MaintenanceResult(
     planId: OptimizationPlanId,
@@ -98,7 +104,16 @@ final case class MaintenanceResult(
     afterSnapshotId: SnapshotId,
     rewrittenDataBytes: Long,
     rewrittenFileCount: Long,
-    durationMillis: Long
+    durationMillis: Long,
+    addedDataFileCount: Int = 0,
+    removedDeleteFileCount: Int = 0,
+    beforeDataFileCount: Int = 0,
+    afterDataFileCount: Int = 0,
+    beforeRecordCount: Long = 0L,
+    afterRecordCount: Long = 0L,
+    rewriteMode: RewriteMode = RewriteMode.Sort,
+    cancellationRequested: Boolean = false,
+    notes: Vector[String] = Vector.empty
 )
 
 /** Expected validation and conflict failures. Infrastructure exceptions remain exceptions. */
@@ -238,9 +253,45 @@ object MaintenanceError {
         s"(operation ${operation.getOrElse("<unknown>")})"
   }
 
-  /** Rewrite execution is added in the next Phase 6 step. The validation backend refuses rather
-    * than silently pretending to rewrite.
+  /** A cooperative cancellation was observed before an Iceberg commit completed. The table still
+    * points at the pre-rewrite snapshot, which is always a complete snapshot.
     */
+  final case class RewriteCancelled(reason: String, sourceSnapshotId: SnapshotId)
+      extends MaintenanceError {
+    override def detail: String =
+      s"rewrite of snapshot ${sourceSnapshotId.value} was cancelled: $reason"
+  }
+
+  /** The live table changed between validation and execution, so the rewrite action's
+    * current-snapshot scan would no longer match the plan's selected files. Replan and rerun.
+    */
+  final case class RewriteScopeChanged(reason: String) extends MaintenanceError {
+    override def detail: String = s"rewrite scope changed since validation: $reason"
+  }
+
+  /** The rewrite action produced no new snapshot. A plan that selected files should change
+    * something; a silent no-op would be reported as success by mistake.
+    */
+  final case class RewriteProducedNoChange(sourceSnapshotId: SnapshotId) extends MaintenanceError {
+    override def detail: String =
+      s"rewrite produced no new snapshot; table is still at ${sourceSnapshotId.value}"
+  }
+
+  /** The committed snapshot failed the post-commit structural checks. */
+  final case class RewriteVerificationFailed(sourceSnapshotId: SnapshotId, reason: String)
+      extends MaintenanceError {
+    override def detail: String =
+      s"rewrite from snapshot ${sourceSnapshotId.value} failed verification: $reason"
+  }
+
+  /** The rewrite action failed before committing. Expected Spark/Iceberg failures are typed;
+    * unexpected exceptions still escape this boundary.
+    */
+  final case class RewriteFailed(reason: String) extends MaintenanceError {
+    override def detail: String = s"rewrite failed: $reason"
+  }
+
+  /** The validation-only backend refuses execution rather than silently pretending to rewrite. */
   final case class RewriteNotImplemented(backend: String) extends MaintenanceError {
     override def detail: String = s"rewrite execution is not implemented by backend '$backend'"
   }
@@ -248,10 +299,9 @@ object MaintenanceError {
 
 /** Backend boundary for maintenance.
   *
-  * The interface includes execution so the Spark backend can be added without changing callers.
-  * This phase's catalog-backed implementation validates and refuses execution with
-  * [[MaintenanceError.RewriteNotImplemented]]. A rewrite must use the validated snapshot/schema and
-  * must never bypass this boundary by calling the catalog directly.
+  * The catalog-backed implementation validates and refuses execution. The Spark implementation
+  * validates and executes through Iceberg's rewrite action; both must use the validated
+  * snapshot/schema and must never bypass this boundary by editing table metadata directly.
   */
 trait MaintenanceBackend {
 
@@ -260,6 +310,26 @@ trait MaintenanceBackend {
   /** Validate a pinned plan against live catalog state. Conflict-policy violations are `Left`. */
   def validate(plan: MaintenancePlan): Either[MaintenanceError, ValidatedPlan]
 
-  /** Execute an already-validated rewrite. Not implemented in the validation phase. */
+  /** Execute an already-validated rewrite. */
   def rewrite(validated: ValidatedPlan): Either[MaintenanceError, MaintenanceResult]
+
+  /** Execute with cooperative cancellation. Backends that cannot observe the token fall back to the
+    * one-argument method after a pre-flight checkpoint.
+    */
+  def rewrite(
+      validated: ValidatedPlan,
+      cancellation: CancellationToken
+  ): Either[MaintenanceError, MaintenanceResult] =
+    try {
+      cancellation.checkpoint("rewrite")
+      rewrite(validated)
+    } catch {
+      case cancelled: RewriteCancelled =>
+        Left(
+          MaintenanceError.RewriteCancelled(
+            cancelled.reason,
+            validated.plan.sourceSnapshotId
+          )
+        )
+    }
 }

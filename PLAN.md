@@ -18,14 +18,16 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 6 in progress** — the `MaintenanceBackend` boundary, catalog-backed plan validation,
-  field-ID → current-name resolution and the full §7.3 conflict policy are implemented and verified
-  against real Iceberg snapshots. No rewrite has been executed.
-- Next item: Phase 6 rewrite execution — the Spark sort rewrite, target file size, before/after
-  snapshot verification, delete-file fixture and cooperative cancellation.
-- Blockers: Phase 0b residuals are still open (Spark 4.1 rewrite visibility through Polaris, peak
-  memory measurement, power/thermal capture in the run script); they do not block the validation
-  layer but must be resolved before the rewrite exit gate
+- Phase: **Phase 6 complete** — Spark sort/bin-pack rewrite execution through Iceberg's
+  `RewriteDataFiles` action, policy target file size, before/after snapshot verification,
+  cooperative cancellation and position/equality delete fixtures pass against the live stack.
+- Next item: Phase 7 — the quick benchmark pipeline and report (stages 1–7, shared deadline,
+  partial report).
+- Blockers: Phase 0b residuals remain (peak memory measurement, power/thermal capture in the run
+  script, and the new clock-skew preflight). Spark 4.1 rewrite visibility through Polaris is
+  resolved. The Phase 6 gate ran on battery and its timings are marked suspect; maintenance and
+  benchmark runs need AC power and an open lid so the Colima VM clock stays inside Iceberg's
+  one-minute commit tolerance (D31).
 
 ---
 
@@ -111,8 +113,11 @@ Goal: prove the stack runs on this laptop within the memory plan before any real
   handling for host (Spark, LakeIndex) vs container (Trino) access (D10).
   Verify: script runs twice with the same result
 - [x] Trino creates and reads a small Iceberg table through Polaris.
-- [ ] Spark 4.1 local-mode (host JDK 21) reads and rewrites the same table through Polaris; Trino reads
+- [x] Spark 4.1 local-mode (host JDK 21) reads and rewrites the same table through Polaris; Trino reads
   the rewrite. Confirm the pinned Spark-only Iceberg runtime loads with no missing-class errors.
+  Verify: `sbt maintenanceSpark/itestOnly` — the rewrite suite rewrites Spark-written tables and reads
+  them in Trino, and a Trino-written table is read by Spark. The in-process backend uses the
+  `iceberg-spark-4.1_2.13` module artifact with explicit Spark dependencies (D30).
 - [x] LakeIndex loads the table through the Iceberg Java `RESTCatalog`.
   Verify: `sbt "metadata/itestOnly"` — `PolarisInventoryItSpec` loads all eight `bench_base` tables
   through `RESTCatalog` and reads manifests from RustFS.
@@ -124,7 +129,8 @@ Goal: prove the stack runs on this laptop within the memory plan before any real
 
 Exit gate:
 - [ ] A table written by Trino is visible to Spark; a Spark rewrite is visible to Trino; peak memory fits
-  the profile with headroom.
+  the profile with headroom. Both visibility clauses are verified by `sbt maintenanceSpark/itestOnly`;
+  peak memory remains unavailable.
 
 ---
 
@@ -263,24 +269,26 @@ Exit gate:
 
 ## Phase 6 — Iceberg maintenance worker (Spark)
 
-- [x] `MaintenanceBackend` interface and catalog-backed validation backend in
-  `lakeindex-maintenance-spark`; the Spark rewrite implementation is deferred to the execution item.
+- [x] `MaintenanceBackend` interface, catalog-backed validation backend and Spark rewrite backend in
+  `lakeindex-maintenance-spark`.
 - [x] Plan validation: table UUID, source snapshot ID, schema ID.
 - [x] Field ID → current column name resolution; fail closed if missing or unsupported type.
   Verify: rename test passes
-- [ ] Spark sort rewrite implementation via the Iceberg-supported rewrite action/procedure; target
-  file size from policy; bin-pack option; manifest rewrite only when metrics justify it.
+- [x] Spark sort rewrite implementation via the Iceberg-supported rewrite action/procedure; target
+  file size from policy; bin-pack option; manifest rewrite only when metrics justify it. No separate
+  manifest compaction is run; the action writes only the manifests its commit requires.
+  Verify: `sbt maintenanceSpark/itestOnly`
 - [x] Conflict policy implemented as in ARCHITECTURE §7.3, with an integration test per row.
-- [ ] Verify new snapshot, record counts, file counts; record before/after snapshot IDs, rewritten
+- [x] Verify new snapshot, record counts, file counts; record before/after snapshot IDs, rewritten
   bytes, duration. A failed rewrite never leaves the table pointing at incomplete output.
-- [ ] Delete-file fixture: position and equality deletes remain correct after rewrite.
-- [ ] Spark settings for the laptop: `local[4]`, 3 GiB driver heap, small shuffle partition count, UI off,
+- [x] Delete-file fixture: position and equality deletes remain correct after rewrite.
+- [x] Spark settings for the laptop: `local[4]`, 3 GiB driver heap, small shuffle partition count, UI off,
   scratch dir on internal SSD.
-- [ ] Cooperative cancellation; never kill a commit in flight.
+- [x] Cooperative cancellation; never kill a commit in flight.
   Verify: `sbt itest` (maintenance suite)
 
 Exit gate:
-- [ ] A sorted rewrite yields a valid new snapshot readable by Spark and Trino with identical results.
+- [x] A sorted rewrite yields a valid new snapshot readable by Spark and Trino with identical results.
 
 ---
 
@@ -354,6 +362,11 @@ Exit gate (all must be true, measured on the target laptop):
 | D24 | Inventory keeps dropped-and-recreated tables as separate UUIDs (D17/V1 comment), so a bare workload table name can match multiple UUIDs. The advisor fails closed on that ambiguity; it does not pick the newest sync. After a local Polaris reseed the benchmark namespace must have stale inventory rows removed (and `sync` re-run) before the live exit gate; this is operational state only, never Iceberg data. Inventory reconciliation for dropped tables remains a follow-up | decided 2026-12-15 |
 | D25 | Phase 6 validation treats a rename as identity-preserving: the plan's source schema must still exist, the selected field ID must resolve in the current schema with the **same type**, and the current name is used for the Spark sort specification. Removing the field or changing its type aborts. This reconciles §7.2's mandatory rename test with §7.3's "schema change touching a selected field ID": an unrelated schema addition or a rename proceeds and is recorded; a type change or removal aborts | decided 2026-12-15 |
 | D26 | Phase 6 validation reads `snapshotParents` from table metadata to prove ancestry and `CurrentSnapshot.operation`/`summary` to distinguish append from replace/overwrite/delete. Plan validation checks table UUID, source snapshot presence, source schema presence, field-ID/type resolution, current partition spec and default sort order. Conflict results: no change → proceed; append with selected files still live and no new delete files → proceed and record appended files; delete files, replace/optimize, overwrite, selected-file loss, schema field loss, spec/sort change, rollback/diverged history and unknown operations → abort. Selected files are pinned in the plan. Integration tests use real Trino/Iceberg operations; no transaction is mocked | decided 2026-12-15 |
+| D27 | Phase 6 rewrite execution uses Iceberg's Spark `RewriteDataFiles` action from the `iceberg-spark-4.1_2.13` module artifact with Spark 4.1.4. The action is configured with `partial-progress.enabled=false`, `rewrite-all=true`, the plan's `targetFileSizeBytes`, `max-concurrent-file-group-rewrites=4`, `use-starting-sequence-number=false` and `remove-dangling-deletes=true`. `sort` builds an Iceberg sort order from the validated field ID's current name (ascending, NULLS LAST); `bin-pack` selects compaction. No manifest or metadata is hand-edited, and no separate manifest rewrite runs. Execution re-runs validation and requires the live snapshot and data/delete file sets to equal the validated plan, because the action scans the current snapshot and has no file-path filter; anything else returns `RewriteScopeChanged` and requires a replan. The commit carries `lakeindex.plan-id`; the backend verifies ancestry, the marker, selected-file removal, no new delete files and the action's rewritten file/byte counts through the catalog adapter | decided 2026-12-15 |
+| D28 | Delete handling: the rewrite reads with delete files applied and commits new data files at a new sequence number; applied position and equality deletes become dangling and `remove-dangling-deletes=true` removes them in the same action. The fixture creates one position delete and one equality delete with Iceberg's `PositionDeleteWriter`/`EqualityDeleteWriter` plus `RowDelta`, rewrites, and verifies Spark and Trino return identical results, all applied delete files are gone, and record counts drop by the deleted rows. The `RewriteDataFiles.Result.removedDeleteFilesCount` is not used as the exact count of applied deletes because the rewrite commit can remove some before the follow-up action | decided 2026-12-15 |
+| D29 | Cooperative cancellation uses a `CancellationToken` shared with the deadline runner. The Spark backend records a job group and tag and registers a `SparkListener` that cancels active Iceberg `REWRITE-DATA-FILES-*` jobs with `SparkContext.cancelJob`; it never interrupts a thread, stops the context or kills a commit. Partial progress is off, so a cancelled or failed rewrite leaves the old complete snapshot. If cancellation arrives after the commit started, the commit finishes and the verified result records `cancellationRequested`. A pre-cancelled token returns `RewriteCancelled` without touching the table | decided 2026-12-15 |
+| D30 | Phase 6 host profile: `local[4]`, 3 GiB driver heap, 8 shuffle partitions, UI off, `/tmp/lakeindex-spark`, 4 concurrent file-group rewrites. `spark.driver.memory` is advisory in local mode, so the launcher and forked test JVM pass `-Xmx3g`; `maintenanceSpark` tests fork with the JDK 21 `--add-opens` set Spark needs. Scala is pinned to 2.13.18 (Spark 4.1.4's scala-library) and `jackson-module-scala` to 2.22.3 to match the databind pin. The in-process backend uses the `iceberg-spark` module artifact; the shaded `iceberg-spark-runtime` bundle remains the spark-submit deployment option | decided 2026-12-15 |
+| D31 | Iceberg rejects a commit whose update timestamp is more than one minute before the last snapshot-log timestamp; Polaris enforces this on the REST commit. The Phase 6 run exposed ~18-minute skew after lid-closed battery sleep, which fails every commit even when all client writes are host-side. Maintenance and benchmark phases therefore run on AC power with the lid open; `make doctor` checks host/Trino clock skew, and the Phase 6 fixture writes all snapshots from the host JVM and keeps Trino read-only so the correctness gate has fewer clock boundaries | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -395,6 +408,14 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Phase 5 default-policy no-op | Decision `no-op`; `noOpReason` "all 8 applicable table(s) are below min_table_bytes 10737418240"; 0 actions, 8 exclusions all `table_bytes_below_min_table_bytes` | 2026-12-15 | working tree |
 | Maintenance validation unit suite (`sbt maintenanceSpark/test`) | 3 tests in 1 suite, 0 failures: structural plan validation and primitive/complex sort-type support | 2026-12-15 | working tree |
 | Maintenance conflict-policy IT (`sbt maintenanceSpark/itestOnly`) | 16 tests in 2 suites, 0 failures against real Polaris/Iceberg/Trino: no change, append-only, delete files, replace/optimize, selected-file loss, field removal, spec change, sort-order change, rollback, table UUID change, expired source snapshot/schema, missing field, rename resolution, nested rejection and string support. 4.25–4.90 s across runs; no Iceberg transaction mocked | 2026-12-15 | working tree |
+| Maintenance rewrite unit suite | 15 tests in 4 suites, 0 failures: plan validation, cancellation token semantics, Spark profile/redaction, rewrite-mode parsing. 0.32–0.49 s | 2026-12-15 | working tree |
+| Phase 6 rewrite IT (`SparkMaintenanceBackendItSpec`) | 7 tests in 27.9 s against Polaris + RustFS + Trino; Spark 4.1.4 / Iceberg 1.12.0, `local[4]`, 3 GiB forked heap. Sorted rewrite: 8 files / 47,630 B → 9 files in 399 ms. Bin-pack: 8 files / 47,630 B → 8 files in 184 ms. Delete rewrite: 8 data files + 2 delete files (one position, one equality) → all delete files removed, 771 ms. Pre-cancel, mid-flight cancel, scope-change and Trino→Spark visibility tests pass. Battery power, no thermal warnings → timings suspect | 2026-12-15 | working tree |
+| Phase 6 exit gate | Sorted rewrite of field `sort_key` at a 32,768 B target committed a new snapshot; Spark and Trino returned identical 16,000-row results before and after; rewritten-file lower/upper bounds are non-overlapping; all 8 selected files were replaced; SparkContext uptime 12.4 s. Battery power → timings suspect | 2026-12-15 | working tree |
+| Clock skew after lid-closed battery sleep | ~18 minutes between host and Colima VM/containers; Polaris rejected commits with `Invalid update timestamp … before last snapshot log entry`. Resynchronising the VM clock fixed it; D31 and the `make doctor` clock check were added | 2026-12-15 | working tree |
+| `sbt ci` after Phase 6 rewrite | fmtCheck + compile + unit tests across all 9 modules, 0 failures; 4 s warm | 2026-12-15 | working tree |
+| Maintenance suite after Phase 6 rewrite (`sbt maintenanceSpark/itestOnly`) | 23 tests in 2 suites, 0 failures in 27.9 s against real Polaris/Iceberg/Trino: the 7 rewrite tests plus the 16 conflict-policy tests | 2026-12-15 | working tree |
+| `sbt -J-Xmx4g evicted` | 7 s; selects `jackson-module-scala` 2.22.3, Scala 2.13.18 and Parquet 1.18.2 (`parquet-common`/`format-structures`) over Iceberg/Spark 1.17.1/1.16.0. The rewrite gate exercised the selected set. The default 1 GiB sbt launcher heap OOMs on this graph | 2026-12-15 | working tree |
+| Full `sbt itest` after Phase 6 | 36 integration tests in 3 suites, 0 failures: metadata 8, maintenance 23, control-plane 5; the other modules have no integration-tagged tests | 2026-12-15 | working tree |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

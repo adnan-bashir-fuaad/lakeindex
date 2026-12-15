@@ -48,6 +48,22 @@ object Dependencies {
     val postgresJdbc: String = version("POSTGRES_JDBC_VERSION")
   }
 
+  /** Iceberg's Spark artifacts are named for the Spark major.minor line and Scala binary version.
+    * Derive both from the pins so a version bump cannot silently select a mismatched artifact.
+    */
+  private object SparkArtifacts {
+    val majorMinor: String = {
+      val parts = Versions.spark.split('.')
+      require(
+        parts.length >= 2,
+        s"SPARK_VERSION must look like MAJOR.MINOR.PATCH: ${Versions.spark}"
+      )
+      s"${parts(0)}.${parts(1)}"
+    }
+
+    val scalaBinary: String = Versions.scala.split('.').take(2).mkString(".")
+  }
+
   object Deps {
     val scalaTest: ModuleID = "org.scalatest" %% "scalatest" % Versions.scalaTest % Test
 
@@ -58,12 +74,27 @@ object Dependencies {
     val jacksonDatabind: ModuleID =
       "com.fasterxml.jackson.core" % "jackson-databind" % Versions.jackson
 
+    /** Spark's Scala module must match the databind version selected for the whole build. */
+    val jacksonModuleScala: ModuleID =
+      "com.fasterxml.jackson.module" %% "jackson-module-scala" % Versions.jackson
+
     /** Trino JDBC driver only; never the server or Trino classes. */
     val trinoJdbc: ModuleID = "io.trino" % "trino-jdbc" % Versions.trinoJdbc
 
     /** Iceberg Java core: catalog APIs, REST catalog client, table metadata and manifest readers.
       */
     val icebergCore: ModuleID = "org.apache.iceberg" % "iceberg-core" % Versions.iceberg
+
+    /** Iceberg's Spark integration (catalog, actions). Spark itself is declared separately. */
+    val icebergSpark: ModuleID = "org.apache.iceberg" %
+      s"iceberg-spark-${SparkArtifacts.majorMinor}_${SparkArtifacts.scalaBinary}" % Versions.iceberg
+
+    /** Parquet and generic-record Iceberg writers used by the delete-file test fixture. */
+    val icebergParquet: ModuleID = "org.apache.iceberg" % "iceberg-parquet" % Versions.iceberg
+    val icebergData: ModuleID = "org.apache.iceberg" % "iceberg-data" % Versions.iceberg
+
+    /** Spark SQL for the in-process maintenance rewrite. Never a server dependency. */
+    val sparkSql: ModuleID = "org.apache.spark" %% "spark-sql" % Versions.spark
 
     /** S3FileIO for manifest/data reads through the S3 API. */
     val icebergAws: ModuleID = "org.apache.iceberg" % "iceberg-aws" % Versions.iceberg

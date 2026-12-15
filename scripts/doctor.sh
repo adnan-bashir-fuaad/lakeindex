@@ -159,6 +159,34 @@ case "$configured_vm_memory_bytes" in
     ;;
 esac
 
+# Iceberg rejects a commit whose update timestamp is more than one minute before the last
+# snapshot-log timestamp. Host-side Spark commits go through Polaris, so the host and container
+# clocks must agree inside that tolerance. Clamshell sleep can drift the Colima VM clock by many
+# minutes; a skewed run fails the rewrite instead of producing a wrong snapshot.
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  trino_container=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -m1 'lakeindex-trino' || true)
+  if [ -n "$trino_container" ]; then
+    host_epoch=$(date +%s)
+    container_epoch=$(docker exec "$trino_container" date +%s 2>/dev/null || true)
+    case "$container_epoch" in
+      '' | *[!0-9]*)
+        report WARN "Clock skew" "Trino container clock unavailable"
+        ;;
+      *)
+        skew=$((host_epoch - container_epoch))
+        if [ "$skew" -lt 0 ]; then skew=$((-skew)); fi
+        if [ "$skew" -le 60 ]; then
+          report PASS "Clock skew" "host and Trino differ by ${skew}s (Iceberg tolerance 60s)"
+        else
+          report FAIL "Clock skew" "host and Trino differ by ${skew}s; Iceberg rejects commits over 60s"
+        fi
+        ;;
+    esac
+  else
+    report WARN "Clock skew" "lakeindex-trino is not running; re-run doctor after infra-up"
+  fi
+fi
+
 if command -v pmset >/dev/null 2>&1; then
   power_state=$(pmset -g batt 2>/dev/null | head -n 1)
   case "$power_state" in

@@ -91,7 +91,38 @@ lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spar
   .settings(
     commonSettings,
     name := "lakeindex-maintenance-spark",
-    libraryDependencies += Deps.trinoJdbc % Test
+    libraryDependencies ++= Seq(
+      Deps.icebergSpark,
+      Deps.sparkSql,
+      // Spark 4.1 pins jackson-module-scala 2.21.x, which refuses databind 2.22.x. Align the
+      // module with the build's databind pin instead of downgrading the telemetry path.
+      Deps.jacksonModuleScala,
+      Deps.trinoJdbc % Test,
+      // Delete-file fixture writers; production rewrites go through the Spark action only.
+      Deps.icebergParquet % Test,
+      Deps.icebergData % Test
+    ),
+    // Spark runs in the host JVM (ARCHITECTURE §11.1). The driver heap is a process setting:
+    // `spark.driver.memory` is ignored in local mode, so the forked test JVM carries the 3 GiB.
+    Test / fork := true,
+    Test / parallelExecution := false,
+    Test / javaOptions ++= Seq(
+      "-Xmx3g",
+      "-XX:+UseG1GC",
+      "-Dio.netty.tryReflectionSetAccessible=true",
+      "--add-opens=java.base/java.lang=ALL-UNNAMED",
+      "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+      "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+      "--add-opens=java.base/java.io=ALL-UNNAMED",
+      "--add-opens=java.base/java.net=ALL-UNNAMED",
+      "--add-opens=java.base/java.nio=ALL-UNNAMED",
+      "--add-opens=java.base/java.util=ALL-UNNAMED",
+      "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+      "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+      "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+      "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+      "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
+    )
   )
 
 lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
