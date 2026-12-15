@@ -233,7 +233,9 @@ final class PolarisIcebergCatalogAdapter(
           Some(
             CurrentSnapshot(
               record,
-              FileMembership(dataSorted, deleteSorted, listBytes, manifestBytes)
+              FileMembership(dataSorted, deleteSorted, listBytes, manifestBytes),
+              operation = Option(snapshot.operation()).map(_.toString),
+              summary = Option(snapshot.summary()).map(_.asScala.toMap).getOrElse(Map.empty)
             )
           )
       }
@@ -398,7 +400,16 @@ final class PolarisIcebergCatalogAdapter(
       snapshotIds =
         metadata.snapshots().asScala.toVector.map(snapshot => SnapshotId(snapshot.snapshotId())),
       branches = branches,
-      tags = tags
+      tags = tags,
+      snapshotParents = metadata
+        .snapshots()
+        .asScala
+        .toVector
+        .map(snapshot =>
+          SnapshotId(snapshot.snapshotId()) ->
+            Option(snapshot.parentId()).map(id => SnapshotId(id.longValue()))
+        )
+        .toMap
     )
   }
 

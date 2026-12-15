@@ -18,15 +18,14 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 5 complete** — the policy-driven advisor joins current-snapshot inventory to the
-  observed workload, scores file locality, produces deterministic explainable plans, and returns a
-  justified no-op when thresholds do not justify a rewrite. On the seeded SF1 workload the benchmark
-  policy selects `lineitem` (`l_shipdate`) and `orders` (`o_orderdate`); the default policy returns a
-  no-op because every table is below `min_table_bytes`.
-- Next item: Phase 6 — Iceberg maintenance worker (Spark), starting with plan validation and rewrite
-  safety
+- Phase: **Phase 6 in progress** — the `MaintenanceBackend` boundary, catalog-backed plan validation,
+  field-ID → current-name resolution and the full §7.3 conflict policy are implemented and verified
+  against real Iceberg snapshots. No rewrite has been executed.
+- Next item: Phase 6 rewrite execution — the Spark sort rewrite, target file size, before/after
+  snapshot verification, delete-file fixture and cooperative cancellation.
 - Blockers: Phase 0b residuals are still open (Spark 4.1 rewrite visibility through Polaris, peak
-  memory measurement, power/thermal capture in the run script); they do not block Phase 6
+  memory measurement, power/thermal capture in the run script); they do not block the validation
+  layer but must be resolved before the rewrite exit gate
 
 ---
 
@@ -264,13 +263,14 @@ Exit gate:
 
 ## Phase 6 — Iceberg maintenance worker (Spark)
 
-- [ ] `MaintenanceBackend` interface; Spark implementation in `lakeindex-maintenance-spark`.
-- [ ] Plan validation: table UUID, source snapshot ID, schema ID.
-- [ ] Field ID → current column name resolution; fail closed if missing or unsupported type.
+- [x] `MaintenanceBackend` interface and catalog-backed validation backend in
+  `lakeindex-maintenance-spark`; the Spark rewrite implementation is deferred to the execution item.
+- [x] Plan validation: table UUID, source snapshot ID, schema ID.
+- [x] Field ID → current column name resolution; fail closed if missing or unsupported type.
   Verify: rename test passes
-- [ ] Sort rewrite via the Iceberg-supported rewrite action/procedure; target file size from policy;
-  bin-pack option; manifest rewrite only when metrics justify it.
-- [ ] Conflict policy implemented as in ARCHITECTURE §7.3, with an integration test per row.
+- [ ] Spark sort rewrite implementation via the Iceberg-supported rewrite action/procedure; target
+  file size from policy; bin-pack option; manifest rewrite only when metrics justify it.
+- [x] Conflict policy implemented as in ARCHITECTURE §7.3, with an integration test per row.
 - [ ] Verify new snapshot, record counts, file counts; record before/after snapshot IDs, rewritten
   bytes, duration. A failed rewrite never leaves the table pointing at incomplete output.
 - [ ] Delete-file fixture: position and equality deletes remain correct after rewrite.
@@ -352,6 +352,8 @@ Exit gate (all must be true, measured on the target laptop):
 | D22 | Phase 5 adds `benefit_amortization_windows` to the policy (default 50, benchmark 10). It compares the one-time rewrite cost with recurring engine bytes avoided. Without it, one observed execution of Q3 could never justify the `orders` rewrite even though the benchmark repeats the workload. The cost model uses bytes as its common unit: `benefit = windows × attributed physical input bytes × expected file-prune fraction`; it subtracts rewrite I/O (= current data bytes), maintenance (`5% + 4096 B per target file`), storage (0 long-term), an operational-risk penalty (`benefit × rewriteBytes/byteBudget`) and a `50%` sort-conflict penalty when the table is already sorted by another field. The rewrite-throughput estimate (64 MiB/s) only feeds the wall-clock field and is recorded as an assumption; Phase 6 must replace it with a measured value | decided 2026-12-15 |
 | D23 | Phase 5 evidence resolution is fail-closed. A table name must match exactly one inventoried UUID (bare or namespace-qualified); an unqualified column must be unique across the query's referenced tables; otherwise the execution is not attributed and the reason is recorded. Bounds are decoded only for truncation-free sortable types; string/UUID/binary bounds are excluded from locality because truncation is undetectable (D13). File intervals reuse `LocalityMetrics`; the expected prune fraction is `overlapPairRatio × (N−1)/N`; no comparable pair means no estimate and no candidate. Plans contain no wall clock, are fully sorted, and use a SHA-256 plan ID over the body | decided 2026-12-15 |
 | D24 | Inventory keeps dropped-and-recreated tables as separate UUIDs (D17/V1 comment), so a bare workload table name can match multiple UUIDs. The advisor fails closed on that ambiguity; it does not pick the newest sync. After a local Polaris reseed the benchmark namespace must have stale inventory rows removed (and `sync` re-run) before the live exit gate; this is operational state only, never Iceberg data. Inventory reconciliation for dropped tables remains a follow-up | decided 2026-12-15 |
+| D25 | Phase 6 validation treats a rename as identity-preserving: the plan's source schema must still exist, the selected field ID must resolve in the current schema with the **same type**, and the current name is used for the Spark sort specification. Removing the field or changing its type aborts. This reconciles §7.2's mandatory rename test with §7.3's "schema change touching a selected field ID": an unrelated schema addition or a rename proceeds and is recorded; a type change or removal aborts | decided 2026-12-15 |
+| D26 | Phase 6 validation reads `snapshotParents` from table metadata to prove ancestry and `CurrentSnapshot.operation`/`summary` to distinguish append from replace/overwrite/delete. Plan validation checks table UUID, source snapshot presence, source schema presence, field-ID/type resolution, current partition spec and default sort order. Conflict results: no change → proceed; append with selected files still live and no new delete files → proceed and record appended files; delete files, replace/optimize, overwrite, selected-file loss, schema field loss, spec/sort change, rollback/diverged history and unknown operations → abort. Selected files are pinned in the plan. Integration tests use real Trino/Iceberg operations; no transaction is mocked | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -391,6 +393,8 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Advisor integration gate (`AdvisorPlanItSpec`, real PostgreSQL) | 1 test in 0.545 s; inventory read SQL round-trips a 3-file fixture (120,000,000 B) and the advisor recommends its field 1 sort rewrite with `medium` confidence | 2026-12-15 | working tree |
 | Phase 5 benchmark plan | `planId 7a2f7835…`, decision `recommend`, 2 actions, `totalRewriteBytes 187,171,486`; `lineitem` field 11 `l_shipdate` net 1,215,341,381, `orders` field 5 `o_orderdate` net 103,378,817; 13 exclusions (3 below min bytes, 5 unsupported types, 3 lower net within table, 1 no prune estimate, 1 no filter usage); repeated runs byte-identical | 2026-12-15 | working tree |
 | Phase 5 default-policy no-op | Decision `no-op`; `noOpReason` "all 8 applicable table(s) are below min_table_bytes 10737418240"; 0 actions, 8 exclusions all `table_bytes_below_min_table_bytes` | 2026-12-15 | working tree |
+| Maintenance validation unit suite (`sbt maintenanceSpark/test`) | 3 tests in 1 suite, 0 failures: structural plan validation and primitive/complex sort-type support | 2026-12-15 | working tree |
+| Maintenance conflict-policy IT (`sbt maintenanceSpark/itestOnly`) | 16 tests in 2 suites, 0 failures against real Polaris/Iceberg/Trino: no change, append-only, delete files, replace/optimize, selected-file loss, field removal, spec change, sort-order change, rollback, table UUID change, expired source snapshot/schema, missing field, rename resolution, nested rejection and string support. 4.25–4.90 s across runs; no Iceberg transaction mocked | 2026-12-15 | working tree |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

@@ -54,7 +54,11 @@ final case class TableInfo(
     defaultSortOrderId: SortOrderId,
     snapshotIds: Vector[SnapshotId],
     branches: Map[SnapshotId, String],
-    tags: Map[SnapshotId, String]
+    tags: Map[SnapshotId, String],
+    /** Parent links from table metadata, used to prove a plan's source snapshot is an ancestor of
+      * the current snapshot without walking manifests. Cheap metadata only.
+      */
+    snapshotParents: Map[SnapshotId, Option[SnapshotId]] = Map.empty
 )
 
 /** Files that belong to one snapshot, plus the object bytes read to discover them.
@@ -84,10 +88,17 @@ object FileMembership {
   val empty: FileMembership = FileMembership(Vector.empty, Vector.empty, 0L, 0L)
 }
 
-/** The current snapshot's record together with its exact file membership. */
+/** One snapshot's record together with its exact file membership.
+  *
+  * `operation` and `summary` come from Iceberg's snapshot metadata. They are used by the
+  * maintenance conflict policy (append vs replace vs overwrite) and are never inferred from file
+  * membership alone.
+  */
 final case class CurrentSnapshot(
     snapshot: SnapshotRecord,
-    membership: FileMembership
+    membership: FileMembership,
+    operation: Option[String] = None,
+    summary: Map[String, String] = Map.empty
 )
 
 final case class SnapshotRecordBatch(
@@ -100,6 +111,10 @@ final case class SnapshotRecordBatch(
   * Every method returns typed failures; infrastructure exceptions that are not expected failures
   * may still escape as exceptions. Implementations are responsible for their own timeouts and for
   * bounded retries of reads.
+  *
+  * Maintenance validation additionally requires `TableInfo.snapshotParents` and
+  * `CurrentSnapshot.operation`/`summary`; an implementation that omits them fails closed (unknown
+  * history or operation aborts).
   */
 trait CatalogAdapter extends AutoCloseable {
 

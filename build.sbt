@@ -86,8 +86,13 @@ lazy val advisor = (project in file("modules/lakeindex-advisor"))
   )
 
 lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spark"))
-  .dependsOn(advisor)
-  .settings(commonSettings, name := "lakeindex-maintenance-spark")
+  // `test->test` exposes the live-stack fixture and Trino JDBC helper for the conflict-policy ITs.
+  .dependsOn(advisor, metadata % "test->test")
+  .settings(
+    commonSettings,
+    name := "lakeindex-maintenance-spark",
+    libraryDependencies += Deps.trinoJdbc % Test
+  )
 
 lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
   // `test->test` exposes the shared live-stack fixture (IntegrationEnv) to the telemetry suite.

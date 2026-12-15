@@ -316,6 +316,18 @@ no longer exists. A rename test is mandatory.
 Iceberg's own commit-time validation is an extra safety net, not a substitute. What the pinned
 version validates must be covered by an integration test.
 
+Phase 6 validation implementation: the plan pins table UUID, source snapshot, source schema,
+partition-spec ID, default sort-order ID and selected data/delete file paths. Validation reads
+`snapshotParents` from table metadata to prove the source is an ancestor of the current snapshot and
+reads the current snapshot's operation/summary to distinguish append from replace/overwrite/delete.
+The source schema must still be present; the selected field ID must resolve in the **current**
+schema with the same type. A rename therefore proceeds using the current name (the mandatory rename
+test), while a removed or retyped field fails closed. No change and append-only changes (with every
+selected file still live and no new delete files) proceed; delete files, replace/optimize,
+overwrite, selected-file loss, spec/sort changes, diverged history and unrecognized operations abort.
+Every conflict-policy row is exercised against real Polaris/Iceberg/Trino snapshots; no transaction
+is mocked. Rewrite execution remains a separate step behind `MaintenanceBackend`.
+
 ### 7.4 Lifecycle after a rewrite
 New appends erode locality. LakeIndex recomputes the locality score on new snapshots and flags
 *drift* when it exceeds a policy threshold (it never rewrites automatically). Whether to set the
