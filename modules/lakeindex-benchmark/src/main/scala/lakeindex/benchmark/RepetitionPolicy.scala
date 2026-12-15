@@ -2,6 +2,8 @@ package lakeindex.benchmark
 
 import scala.concurrent.duration.{Deadline => _, _}
 
+import lakeindex.model.Clock
+
 final case class RepetitionDecision(configured: Int, selected: Int, reduced: Boolean) {
   require(configured >= 1, "configured repetitions must be at least 1")
   require(selected >= 1, "selected repetitions must be at least 1")

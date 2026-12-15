@@ -54,5 +54,18 @@ object Dependencies {
 
     /** Trino JDBC driver only; never the server or Trino classes. */
     val trinoJdbc: ModuleID = "io.trino" % "trino-jdbc" % Versions.trinoJdbc
+
+    /** Iceberg Java core: catalog APIs, REST catalog client, table metadata and manifest readers.
+      */
+    val icebergCore: ModuleID = "org.apache.iceberg" % "iceberg-core" % Versions.iceberg
+
+    /** S3FileIO for manifest/data reads through the S3 API. */
+    val icebergAws: ModuleID = "org.apache.iceberg" % "iceberg-aws" % Versions.iceberg
+
+    /** Shaded AWS SDK classes the bundle relocates; required at runtime by iceberg-aws. */
+    val icebergAwsBundle: ModuleID = "org.apache.iceberg" % "iceberg-aws-bundle" % Versions.iceberg
+
+    /** PostgreSQL driver for LakeIndex operational state only; never the catalog authority. */
+    val postgresJdbc: ModuleID = "org.postgresql" % "postgresql" % Versions.postgresJdbc
   }
 }

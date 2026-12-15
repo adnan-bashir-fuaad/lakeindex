@@ -1,0 +1,124 @@
+package lakeindex.catalog
+
+import lakeindex.model._
+
+/** Iceberg namespace and table name pair. Catalog identity is the table UUID, never this pair. */
+final case class TableRef(namespace: String, name: String) {
+  def qualified: String = s"$namespace.$name"
+}
+
+/** One field of a schema, keyed by its Iceberg field ID. Names are display data only. */
+final case class FieldInfo(
+    fieldId: FieldId,
+    name: String,
+    typeString: String,
+    optional: Boolean
+)
+
+final case class SchemaInfo(schemaId: SchemaId, fields: Vector[FieldInfo])
+
+/** One partition field. `fieldId` is the partition field ID; `sourceId` is the data field ID. */
+final case class PartitionSpecField(
+    fieldId: FieldId,
+    sourceId: FieldId,
+    name: String,
+    transform: String
+)
+
+final case class PartitionSpecInfo(specId: PartitionSpecId, fields: Vector[PartitionSpecField])
+
+final case class SortFieldInfo(
+    sourceId: FieldId,
+    transform: String,
+    direction: String,
+    nullOrder: String
+)
+
+final case class SortOrderInfo(sortOrderId: SortOrderId, fields: Vector[SortFieldInfo])
+
+/** Metadata-only view of a table, produced without reading any manifest.
+  *
+  * `snapshotIds` and `refs` are cheap metadata facts. Fully materialized `SnapshotRecord`s are
+  * requested separately so a checkpointed table costs one catalog request and no object reads.
+  */
+final case class TableInfo(
+    tableUuid: TableUuid,
+    ref: TableRef,
+    formatVersion: Int,
+    location: String,
+    currentSnapshotId: Option[SnapshotId],
+    schemas: Vector[SchemaInfo],
+    currentSchemaId: SchemaId,
+    partitionSpecs: Vector[PartitionSpecInfo],
+    sortOrders: Vector[SortOrderInfo],
+    defaultSortOrderId: SortOrderId,
+    snapshotIds: Vector[SnapshotId],
+    branches: Map[SnapshotId, String],
+    tags: Map[SnapshotId, String]
+)
+
+/** Files that belong to one snapshot, plus the object bytes read to discover them.
+  *
+  * Data and delete files are kept separately. Members are sorted by path so two independent readers
+  * can compare memberships deterministically.
+  */
+final case class FileMembership(
+    dataFiles: Vector[DataFileRecord],
+    deleteFiles: Vector[DataFileRecord],
+    manifestListBytesRead: Long,
+    manifestBytesRead: Long
+) {
+
+  def files: Vector[DataFileRecord] = dataFiles ++ deleteFiles
+
+  def totalBytesRead: Long = manifestListBytesRead + manifestBytesRead
+
+  def dataBytes: Long = dataFiles.iterator.map(_.sizeBytes).sum
+
+  def deleteBytes: Long = deleteFiles.iterator.map(_.sizeBytes).sum
+
+  def isEmpty: Boolean = dataFiles.isEmpty && deleteFiles.isEmpty
+}
+
+object FileMembership {
+  val empty: FileMembership = FileMembership(Vector.empty, Vector.empty, 0L, 0L)
+}
+
+/** The current snapshot's record together with its exact file membership. */
+final case class CurrentSnapshot(
+    snapshot: SnapshotRecord,
+    membership: FileMembership
+)
+
+final case class SnapshotRecordBatch(
+    records: Vector[SnapshotRecord],
+    manifestListBytesRead: Long
+)
+
+/** Read-only catalog access. Implementations must never commit, rewrite or delete.
+  *
+  * Every method returns typed failures; infrastructure exceptions that are not expected failures
+  * may still escape as exceptions. Implementations are responsible for their own timeouts and for
+  * bounded retries of reads.
+  */
+trait CatalogAdapter extends AutoCloseable {
+
+  /** Tables in one namespace. Never a recursive or object-store listing. */
+  def listTables(namespace: String): Either[CatalogError, Vector[TableRef]]
+
+  /** Table metadata only: schemas, specs, sort orders, snapshot IDs and refs. No object reads. */
+  def loadTableInfo(ref: TableRef): Either[CatalogError, TableInfo]
+
+  /** Materialize snapshot records for the requested IDs.
+    *
+    * Iceberg does not store a partition-spec ID on the snapshot itself, so each record's spec ID is
+    * derived from that snapshot's manifest list. IDs that no longer exist are skipped.
+    */
+  def loadSnapshotRecords(
+      info: TableInfo,
+      snapshotIds: Set[SnapshotId]
+  ): Either[CatalogError, SnapshotRecordBatch]
+
+  /** Walk the current snapshot's manifests. `None` when the table has no snapshot yet. */
+  def loadCurrentSnapshot(info: TableInfo): Either[CatalogError, Option[CurrentSnapshot]]
+}

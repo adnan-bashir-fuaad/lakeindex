@@ -9,11 +9,18 @@ object FileContent {
   case object EqualityDelete extends FileContent
 }
 
-/** Supported data-file formats. The MVP is Iceberg v2 + Parquet only. */
+/** Data-file formats an Iceberg table may contain.
+  *
+  * The MVP writes and inspects Parquet only. `Orc` and `Avro` exist so an inventory of a table that
+  * already contains them stays complete instead of silently omitting files; physical inspection of
+  * those formats is unsupported until a later phase.
+  */
 sealed trait FileFormat extends Product with Serializable
 
 object FileFormat {
   case object Parquet extends FileFormat
+  case object Orc extends FileFormat
+  case object Avro extends FileFormat
 }
 
 /** Per-field physical statistics.

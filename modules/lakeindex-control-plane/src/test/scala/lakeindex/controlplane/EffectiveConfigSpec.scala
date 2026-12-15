@@ -4,12 +4,26 @@ import org.scalatest.funsuite.AnyFunSuite
 
 final class EffectiveConfigSpec extends AnyFunSuite {
 
+  private val expectedKeys = List(
+    "catalog",
+    "namespace",
+    "polaris.url",
+    "polaris.warehouse",
+    "polaris.realm",
+    "s3.endpoint",
+    "s3.credential.mode",
+    "postgres.host",
+    "postgres.port",
+    "postgres.database",
+    "scan.parallelism",
+    "log.level"
+  )
+
   test("defaults are reported with source 'default'") {
     val entries = EffectiveConfig.resolve(_ => None)
 
-    assert(entries.map(_.key) == List("catalog", "namespace", "log.level"))
+    assert(entries.map(_.key) == expectedKeys)
     assert(entries.forall(_.source == "default"))
-    assert(entries.map(_.value) == List("unset", "unset", "info"))
   }
 
   test("environment values override defaults and are marked as env") {
@@ -38,9 +52,27 @@ final class EffectiveConfigSpec extends AnyFunSuite {
 
     assert(
       rendered ==
-        """  catalog   = unset  (default)
-          |  namespace = unset  (default)
-          |  log.level = info  (default)""".stripMargin
+        """  catalog            = unset  (default)
+          |  namespace          = unset  (default)
+          |  polaris.url        = http://localhost:8181  (default)
+          |  polaris.warehouse  = unset  (default)
+          |  polaris.realm      = POLARIS  (default)
+          |  s3.endpoint        = unset  (default)
+          |  s3.credential.mode = vended  (default)
+          |  postgres.host      = localhost  (default)
+          |  postgres.port      = 5432  (default)
+          |  postgres.database  = unset  (default)
+          |  scan.parallelism   = 4  (default)
+          |  log.level          = info  (default)""".stripMargin
     )
+  }
+
+  test("credentials are never part of the effective-config view") {
+    val entries = EffectiveConfig.resolve(_ => Some("should-not-appear"))
+    val rendered = EffectiveConfig.render(entries)
+
+    assert(!rendered.toLowerCase.contains("password"))
+    assert(!rendered.toLowerCase.contains("secret"))
+    assert(!rendered.toLowerCase.contains("token"))
   }
 }

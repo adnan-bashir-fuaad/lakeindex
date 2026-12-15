@@ -34,7 +34,11 @@ lazy val model = (project in file("modules/lakeindex-model"))
 
 lazy val catalogIceberg = (project in file("modules/lakeindex-catalog-iceberg"))
   .dependsOn(model)
-  .settings(commonSettings, name := "lakeindex-catalog-iceberg")
+  .settings(
+    commonSettings,
+    name := "lakeindex-catalog-iceberg",
+    libraryDependencies ++= Seq(Deps.icebergCore, Deps.icebergAws, Deps.icebergAwsBundle)
+  )
 
 lazy val parquet = (project in file("modules/lakeindex-parquet"))
   .dependsOn(model)
@@ -50,7 +54,15 @@ lazy val workload = (project in file("modules/lakeindex-workload"))
 
 lazy val metadata = (project in file("modules/lakeindex-metadata"))
   .dependsOn(model, catalogIceberg, parquet, workload)
-  .settings(commonSettings, name := "lakeindex-metadata")
+  .settings(
+    commonSettings,
+    name := "lakeindex-metadata",
+    libraryDependencies += Deps.postgresJdbc,
+    // Independent exit-gate oracle: compare inventory with Trino's $files over JDBC only.
+    libraryDependencies += Deps.trinoJdbc % Test,
+    // Integration suites share one dedicated test database; run them one at a time.
+    Test / parallelExecution := false
+  )
 
 lazy val advisor = (project in file("modules/lakeindex-advisor"))
   .dependsOn(metadata)
@@ -98,6 +110,18 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
         """#!/bin/sh
           |set -eu
           |SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          |# Local configuration defaults from .env. Explicitly exported variables win; values are
+          |# never printed by the launcher itself (see --show-config for the redacted view).
+          |if [ -f "$SELF_DIR/.env" ]; then
+          |  while IFS= read -r line || [ -n "$line" ]; do
+          |    case "$line" in '' | '#'*) continue ;; esac
+          |    key=${line%%=*}
+          |    case "$key" in *[!A-Za-z0-9_]*) continue ;; esac
+          |    value=${line#*=}
+          |    eval "current=\${$key-}"
+          |    [ -n "$current" ] || export "$key=$value"
+          |  done < "$SELF_DIR/.env"
+          |fi
           |if [ -n "${JAVA_HOME:-}" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
           |exec "$JAVA" -cp "$SELF_DIR/target/stage/lib/*" lakeindex.controlplane.Main "$@"
           |""".stripMargin

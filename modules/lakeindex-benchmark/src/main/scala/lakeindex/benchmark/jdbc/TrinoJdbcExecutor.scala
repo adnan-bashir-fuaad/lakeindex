@@ -2,7 +2,8 @@ package lakeindex.benchmark.jdbc
 
 import java.sql.Connection
 
-import lakeindex.benchmark.{Clock, ResultSet}
+import lakeindex.benchmark.ResultSet
+import lakeindex.model.Clock
 
 /** One execution: the typed result and its wall-clock duration (query plus result fetch). */
 final case class QueryRun(result: ResultSet, elapsedMs: Double)

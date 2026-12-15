@@ -18,12 +18,12 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **0b — residual compatibility checks** (Phase 1 bootstrap and calibration are complete and
-  the exit gate is ticked)
-- Next item: Spark 4.1 local-mode reads and rewrites a Trino-written table through Polaris; then
-  LakeIndex loads it through the Iceberg Java `RESTCatalog`; then measure peak memory against §11.1
-- Blockers: Phase 0b exit gate not met; calibration timings were battery-suspect (stage 6 still
-  fits with large headroom)
+- Phase: **Phase 2 complete** — catalog adapter, PostgreSQL inventory and incremental scan are
+  verified against the live Polaris/RustFS/PostgreSQL/Trino stack
+- Next item: Phase 3 — first propose the independent Parquet-metadata oracle for D9 and wait for
+  the choice, then implement the footer/row-group inspector
+- Blockers: Phase 0b residuals are still open (Spark 4.1 rewrite visibility through Polaris, peak
+  memory measurement, power/thermal capture in the run script); they do not block Phase 3
 
 ---
 
@@ -111,7 +111,9 @@ Goal: prove the stack runs on this laptop within the memory plan before any real
 - [x] Trino creates and reads a small Iceberg table through Polaris.
 - [ ] Spark 4.1 local-mode (host JDK 21) reads and rewrites the same table through Polaris; Trino reads
   the rewrite. Confirm the pinned Spark-only Iceberg runtime loads with no missing-class errors.
-- [ ] LakeIndex loads the table through the Iceberg Java `RESTCatalog`.
+- [x] LakeIndex loads the table through the Iceberg Java `RESTCatalog`.
+  Verify: `sbt "metadata/itestOnly"` — `PolarisInventoryItSpec` loads all eight `bench_base` tables
+  through `RESTCatalog` and reads manifests from RustFS.
 - [ ] Measure peak memory per service during a seed-like load (`docker stats`, host RSS). Compare with
   ARCHITECTURE §11.1 and update it if wrong. Log in Measurements.
 - [ ] Capture power source and thermal state (`pmset`) from the run script and confirm they land in the report.
@@ -163,17 +165,29 @@ Calibration runner: `sbt "benchmark/runMain lakeindex.benchmark.jdbc.TrinoJdbcCa
 
 ## Phase 2 — Iceberg catalog and snapshot inventory
 
-- [ ] `CatalogAdapter` interface + `PolarisIcebergCatalogAdapter` (Iceberg Java REST abstractions).
-- [ ] PostgreSQL migrations and persistence for tables, snapshots, files, memberships, scan checkpoints.
-- [ ] Walk current-snapshot manifests; persist table UUID, snapshot/schema/spec/sort-order IDs.
-- [ ] Store data and delete files separately; link one physical file to many snapshot memberships.
-- [ ] Detect added/removed files between snapshots; incremental scan checkpoint.
-- [ ] Bounded concurrency, timeouts, retry/backoff for throttling and transient errors (reads only).
-- [ ] Record scan duration and metadata bytes read.
-  Verify: `sbt itest` (inventory suite)
+- [x] `CatalogAdapter` interface + `PolarisIcebergCatalogAdapter` (Iceberg Java REST abstractions).
+  Verify: `sbt "catalogIceberg/test"` (conversions, retry) + `sbt itest` (`PolarisInventoryItSpec`).
+- [x] PostgreSQL migrations and persistence for tables, snapshots, files, memberships, scan checkpoints.
+  Verify: `PostgresPersistenceItSpec` (apply/idempotency/checksum drift/concurrency/DAO round-trip).
+- [x] Walk current-snapshot manifests; persist table UUID, snapshot/schema/spec/sort-order IDs.
+  Verify: `PolarisInventoryItSpec` compares the persisted inventory with the manifest walk.
+- [x] Store data and delete files separately; link one physical file to many snapshot memberships.
+  Verify: `iceberg_files.content` discriminator + `iceberg_snapshot_files` membership; DAO round-trip test.
+- [x] Detect added/removed files between snapshots; incremental scan checkpoint.
+  Verify: `IncrementalScanItSpec` (append, copy-on-write delete, re-populate, no-op).
+- [x] Bounded concurrency, timeouts, retry/backoff for throttling and transient errors (reads only).
+  Verify: `RetryPolicySpec` (retryable vs permanent, backoff cap, deadline, interrupt);
+  `BoundedScanRunnerSpec` (order, isolation, timeout cancellation, concurrency ceiling).
+- [x] Record scan duration and metadata bytes read.
+  Verify: `sbt itest` (inventory suite) — `scan_checkpoints` rows carry `duration_millis` and
+  `metadata_bytes_read`; CLI output shows the measured bytes per table (Measurements log).
 
 Exit gate:
-- [ ] Inventory for a seeded table equals Iceberg's current snapshot membership; no directory listing is used.
+- [x] Inventory for a seeded table equals Iceberg's current snapshot membership; no directory listing is used.
+  Evidence (2026-12-15): all eight `bench_base` tables — adapter manifest walk == persisted
+  membership == Trino `$files` (path, content, size, record count). The scan starts at
+  `snapshot.allManifests` and opens only those manifest objects; no prefix listing exists in the code.
+  Second sync: 8/8 `Unchanged`, 0 object bytes read.
 
 ---
 
@@ -307,6 +321,10 @@ Exit gate (all must be true, measured on the target laptop):
 | D11 | `bench_ctrl` (bin-pack-only) control variant: off by default to protect the time budget | proposed |
 | D12 | Polaris persistence: in-memory for the local spike; PostgreSQL container provisioned with `lakeindex` and `polaris` databases for a later switch | decided for local spike 2026-12-15 |
 | D13 | Trino 484 does not expose Iceberg `write.metadata.metrics.*` (its `extra_properties` whitelist rejects them). Seeding keeps Trino's writer defaults and verifies non-null lower/upper bounds on every workload filter column (0 files missing); no metrics override | decided 2026-12-15 |
+| D14 | Polaris access from LakeIndex: Iceberg `RESTCatalog` with OAuth2 `credential`, `header.Polaris-Realm` and `header.X-Iceberg-Access-Delegation: vended-credentials`; `S3FileIO` from `iceberg-aws` plus the shaded AWS SDK in `iceberg-aws-bundle`. **Vended credentials work against RustFS** with no static keys (static mode exists as a fallback). Explicit connect/socket timeouts; `rest.client.max-retries=1` because Iceberg rejects 0; LakeIndex's own `RetryPolicy` owns backoff and applies to reads only. The adapter exposes no commit path | decided 2026-12-15 |
+| D15 | Column bounds persist as hex-encoded raw Iceberg bytes (lossless). `NULL` means "not reported" and is never turned into an empty range or zero. Typed decoding needs the persisted schema and belongs to the advisor | decided 2026-12-15 |
+| D16 | Migrations use a hand-rolled runner (versioned SQL resources, SHA-256 checksum, `pg_advisory_xact_lock`) instead of Flyway, keeping the dependency surface unchanged | decided 2026-12-15 |
+| D17 | "Data and delete files separately" is an `iceberg_files.content` discriminator (0 data / 1 position delete / 2 equality delete) plus a separate `iceberg_snapshot_files` membership table. A snapshot's partition-spec ID is derived from its manifest list (Iceberg stores no per-snapshot spec ID; mixed specs record the highest). Its sort-order ID is the table-level sort order at scan time, because Iceberg records sort order per data file, not per snapshot | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -332,6 +350,9 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Per-query elapsed on base — Q19 | rows 1; reps 348.2/333.8/308.7/358.0/324.1 ms; median 333.8; p95 358.0; 4/4 equivalent; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
 | Q3 LIMIT determinism | 5 measured runs; 4/4 ordered comparisons identical; total order `revenue desc, o_orderdate, l_orderkey`; battery-suspect | 2026-12-15 | 80ff057 (working tree) |
 | Stage 6 estimate at measured p95 | sum p95 1384.8 ms; 1 `bench_opt` warm-up pass + 3 measured reps × 2 variants × 6 queries = 42 executions ≈ 9.7 s of 480 s; max 172 measured reps fit; D7 unchanged | 2026-12-15 | 80ff057 (working tree) |
+| Inventory sync, cold (8 `bench_base` tables) | 435 ms wall; per-table manifest-list+manifest bytes 11,663–15,194 B; `lineitem` 15 files / 151,869,591 B, snapshot 2753728320247444265; AC power, no thermal warnings | 2026-12-15 | working tree |
+| Inventory sync, checkpoint no-op (8 tables) | 80 ms wall; 0 object bytes read; 8/8 `Unchanged`; AC power, no thermal warnings | 2026-12-15 | working tree |
+| Metadata integration suite (`metadata/itestOnly`) | 7 tests in 3.3 s against Polaris + RustFS + PostgreSQL + Trino, including a four-snapshot incremental scan | 2026-12-15 | working tree |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

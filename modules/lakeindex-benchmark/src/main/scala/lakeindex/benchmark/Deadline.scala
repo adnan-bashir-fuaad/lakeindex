@@ -2,6 +2,8 @@ package lakeindex.benchmark
 
 import scala.concurrent.duration.{Deadline => _, _}
 
+import lakeindex.model.Clock
+
 sealed trait DeadlineStatus extends Product with Serializable
 
 object DeadlineStatus {

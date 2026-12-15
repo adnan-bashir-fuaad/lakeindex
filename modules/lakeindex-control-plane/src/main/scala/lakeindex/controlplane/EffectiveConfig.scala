@@ -13,9 +13,20 @@ object EffectiveConfig {
 
   private final case class Definition(key: String, envVar: String, default: String)
 
+  // Only non-secret keys are ever rendered. Credentials, tokens and passwords are deliberately
+  // absent: use `SyncConfig.describe` for the redacted view of everything a sync needs.
   private val definitions = List(
     Definition("catalog", "LAKEINDEX_CATALOG", "unset"),
     Definition("namespace", "LAKEINDEX_NAMESPACE", "unset"),
+    Definition("polaris.url", "POLARIS_URL", "http://localhost:8181"),
+    Definition("polaris.warehouse", "POLARIS_CATALOG", "unset"),
+    Definition("polaris.realm", "POLARIS_REALM", "POLARIS"),
+    Definition("s3.endpoint", "S3_HOST_ENDPOINT", "unset"),
+    Definition("s3.credential.mode", "LAKEINDEX_S3_CREDENTIALS", "vended"),
+    Definition("postgres.host", "POSTGRES_HOST", "localhost"),
+    Definition("postgres.port", "POSTGRES_PORT", "5432"),
+    Definition("postgres.database", "POSTGRES_DB", "unset"),
+    Definition("scan.parallelism", "LAKEINDEX_SCAN_PARALLELISM", "4"),
     Definition("log.level", "LAKEINDEX_LOG_LEVEL", "info")
   )
 

@@ -4,6 +4,8 @@ import scala.concurrent.duration.{Deadline => _, _}
 
 import org.scalatest.funsuite.AnyFunSuite
 
+import lakeindex.model.Clock
+
 final class DeadlineSpec extends AnyFunSuite {
 
   private final class ManualClock(private var currentNanos: Long) extends Clock {
