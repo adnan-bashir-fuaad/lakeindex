@@ -27,6 +27,11 @@ object EffectiveConfig {
     Definition("postgres.port", "POSTGRES_PORT", "5432"),
     Definition("postgres.database", "POSTGRES_DB", "unset"),
     Definition("scan.parallelism", "LAKEINDEX_SCAN_PARALLELISM", "4"),
+    Definition("telemetry.host", "LAKEINDEX_TELEMETRY_HOST", "0.0.0.0"),
+    Definition("telemetry.port", "LAKEINDEX_TELEMETRY_PORT", "8091"),
+    Definition("telemetry.path", "LAKEINDEX_TELEMETRY_PATH", "/api/events"),
+    Definition("telemetry.retention.days", "LAKEINDEX_TELEMETRY_RETENTION_DAYS", "30"),
+    Definition("telemetry.queue.capacity", "LAKEINDEX_TELEMETRY_QUEUE_CAPACITY", "10000"),
     Definition("log.level", "LAKEINDEX_LOG_LEVEL", "info")
   )
 

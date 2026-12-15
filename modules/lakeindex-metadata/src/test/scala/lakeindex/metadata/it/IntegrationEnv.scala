@@ -14,7 +14,8 @@ import lakeindex.metadata.persistence.{
   BoundedConnectionPool,
   InventoryDao,
   MetadataError,
-  Migrations
+  Migrations,
+  WorkloadTelemetryDao
 }
 
 /** Integration tests are excluded from `sbt test` and run only under `sbt itest`. */
@@ -29,7 +30,8 @@ object IntegrationTag extends Tag("lakeindex.tags.Integration")
 final class IntegrationEnv private (
     val config: SyncConfig,
     val pool: BoundedConnectionPool,
-    val dao: InventoryDao
+    val dao: InventoryDao,
+    val telemetryDao: WorkloadTelemetryDao
 ) extends AutoCloseable {
 
   lazy val adapter: PolarisIcebergCatalogAdapter = new PolarisIcebergCatalogAdapter(config.polaris)
@@ -104,6 +106,7 @@ object IntegrationEnv {
   val itestDatabase = "lakeindex_itest"
 
   def open(): IntegrationEnv = {
+    loadJdbcDrivers()
     val env = environment()
     def lookup(key: String): Option[String] =
       if (key == "LAKEINDEX_PG_DATABASE") Some(itestDatabase) else env.get(key)
@@ -116,13 +119,25 @@ object IntegrationEnv {
     ensureDatabase(config)
     val pool = new BoundedConnectionPool(config.postgres)
     val dao = new InventoryDao(pool)
+    val telemetryDao = new WorkloadTelemetryDao(pool)
     Migrations.apply(pool) match {
-      case Right(_) => new IntegrationEnv(config, pool, dao)
+      case Right(_) => new IntegrationEnv(config, pool, dao, telemetryDao)
       case Left(error) =>
         pool.close()
         throw new IllegalStateException(s"migration failed: ${error.detail}")
     }
   }
+
+  /** Register JDBC drivers explicitly.
+    *
+    * Service-loaded drivers can miss the first `DriverManager` call when sbt runs several module
+    * test classloaders in one JVM. Loading by name is deterministic.
+    */
+  private[it] def loadJdbcDrivers(): Unit =
+    Vector("org.postgresql.Driver", "io.trino.jdbc.TrinoDriver").foreach { name =>
+      try Class.forName(name, true, Thread.currentThread().getContextClassLoader)
+      catch { case _: ClassNotFoundException => () }
+    }
 
   /** Create the dedicated test database by connecting to the development database. */
   private def ensureDatabase(config: SyncConfig): Unit = {
@@ -190,6 +205,7 @@ final class TrinoClient(
 ) {
 
   private def connect(): Connection = {
+    IntegrationEnv.loadJdbcDrivers()
     val properties = new Properties()
     properties.setProperty("user", user)
     DriverManager.getConnection(s"$url/$catalog/$schema", properties)

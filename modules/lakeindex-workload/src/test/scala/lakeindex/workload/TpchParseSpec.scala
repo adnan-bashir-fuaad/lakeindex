@@ -53,7 +53,8 @@ final class TpchParseSpec extends AnyFunSuite {
     assert(results.size == 6)
 
     results.foreach {
-      case QueryParseResult.Parsed(_) => ()
+      case QueryParseResult.Parsed(_, analysis) =>
+        assert(analysis.tables.nonEmpty, "a parsed query must name at least one table")
       case QueryParseResult.Unclassified(spec, reason) =>
         assert(reason.nonEmpty, s"${spec.id} was unclassified without a reason")
     }
@@ -61,7 +62,8 @@ final class TpchParseSpec extends AnyFunSuite {
     info(
       results
         .map {
-          case QueryParseResult.Parsed(spec)            => s"${spec.id}=parsed"
+          case QueryParseResult.Parsed(spec, analysis) =>
+            s"${spec.id}=parsed(${analysis.tables.mkString("+")})"
           case QueryParseResult.Unclassified(spec, why) => s"${spec.id}=unclassified($why)"
         }
         .mkString(", ")

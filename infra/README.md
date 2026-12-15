@@ -33,6 +33,7 @@ allows a documented 0.5 GiB overhead tolerance.
 | Component | From the host (Spark, LakeIndex) | From containers (Trino) |
 |---|---|---|
 | Trino | `http://localhost:8080` | `http://trino:8080` |
+| LakeIndex telemetry receiver | `http://localhost:8091/api/events` | `http://host.docker.internal:8091/api/events` |
 | Polaris REST | `http://localhost:8181/api/catalog` | `http://polaris:8181/api/catalog` |
 | Polaris health | `http://localhost:8182/q/health` | `http://polaris:8182/q/health` |
 | RustFS S3 | `http://localhost:9000` | `http://rustfs:9000` |
@@ -87,7 +88,11 @@ local catalog, which is benchmark-only.
 - `trino/catalog/iceberg.properties.template` — rendered to `generated/trino/iceberg.properties`
   by `scripts/render-configs.sh`; the generated file contains local-only credentials and is
   gitignored.
-- `trino/event-listener.properties.example` — Phase 4 placeholder; not mounted yet.
+- `trino/event-listener.properties` — HTTP event listener mounted at
+  `/etc/trino/event-listener.properties`; posts completed query events to the host receiver on port
+  8091. `host.docker.internal` resolves through Compose `extra_hosts: host-gateway`. Start
+  `./lakeindex workload ingest --source trino-events` before running queries; Trino retries delivery
+  if the receiver is down and does not fail queries.
 - `spark/spark-defaults.conf` — host-side `local[4]`, 3 GiB driver heap, UI off.
 - `postgres/init/01-create-databases.sql` — creates the second database once, on first init.
 - `.env.example` (repo root) — copy to `.env`; never commit `.env`.
@@ -105,4 +110,9 @@ make bench-seed        # one-time SF1 seed + inventory (outside the 30-minute bu
 RESEED=yes make bench-seed  # drop and recreate the eight benchmark tables
 bash scripts/measure-memory.sh  # peak container + host JVM memory during the seed-like load
 make infra-down        # keeps named volumes
+
+# Phase 4 telemetry (run in a second terminal before executing queries)
+./lakeindex workload ingest --source trino-events
+./lakeindex workload summary --format text
+./lakeindex workload purge --retention-days 30
 ```

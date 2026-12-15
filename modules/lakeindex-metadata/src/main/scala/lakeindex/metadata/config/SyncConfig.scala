@@ -23,6 +23,69 @@ final case class PostgresSettings(
       s"socketTimeout=$socketTimeout)"
 }
 
+object PostgresSettings {
+
+  /** Resolve only the operational-state database settings.
+    *
+    * The telemetry receiver needs PostgreSQL and nothing else; it must not require Polaris
+    * credentials merely to persist query events.
+    */
+  def fromEnv(
+      env: String => Option[String]
+  ): Either[SyncConfig.ConfigurationError, PostgresSettings] = {
+    val problems = Vector.newBuilder[String]
+
+    def lookup(key: String): Option[String] =
+      try Option(env(key)).flatten.map(_.trim).filter(_.nonEmpty)
+      catch { case _: NoSuchElementException => None }
+
+    def required(key: String): String =
+      lookup(key).getOrElse {
+        problems += s"$key is required"
+        ""
+      }
+
+    def optional(key: String, default: String): String = lookup(key).getOrElse(default)
+
+    def positiveInt(key: String, default: Int): Int =
+      lookup(key) match {
+        case None => default
+        case Some(value) =>
+          value.toIntOption match {
+            case Some(parsed) if parsed > 0 => parsed
+            case _ =>
+              problems += s"$key must be a positive integer (was '$value')"
+              default
+          }
+      }
+
+    val host = optional("POSTGRES_HOST", "localhost")
+    val port = positiveInt("POSTGRES_PORT", 5432)
+    val database = optional("LAKEINDEX_PG_DATABASE", optional("POSTGRES_DB", "lakeindex"))
+    val user = required("POSTGRES_USER")
+    val password = required("POSTGRES_PASSWORD")
+    val maxConnections = positiveInt("LAKEINDEX_PG_MAX_CONNECTIONS", 4)
+    val connectTimeout = positiveInt("LAKEINDEX_PG_CONNECT_TIMEOUT_SECONDS", 5).seconds
+    val socketTimeout = positiveInt("LAKEINDEX_PG_SOCKET_TIMEOUT_SECONDS", 60).seconds
+
+    val collected = problems.result()
+    if (collected.nonEmpty) Left(SyncConfig.ConfigurationError(collected))
+    else
+      Right(
+        PostgresSettings(
+          host = host,
+          port = port,
+          database = database,
+          user = user,
+          password = password,
+          maxConnections = maxConnections,
+          connectTimeout = connectTimeout,
+          socketTimeout = socketTimeout
+        )
+      )
+  }
+}
+
 final case class ScanSettings(
     parallelism: Int,
     perTableTimeout: FiniteDuration,

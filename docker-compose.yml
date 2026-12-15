@@ -95,6 +95,10 @@ services:
     depends_on:
       polaris:
         condition: service_healthy
+    # The HTTP event listener delivers to the host receiver. host-gateway makes the
+    # alias resolvable on Colima/Lima as well as Docker Desktop.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8080:8080"
     configs:
@@ -106,6 +110,8 @@ services:
         target: /etc/trino/node.properties
       - source: trino-iceberg-catalog
         target: /etc/trino/catalog/iceberg.properties
+      - source: trino-event-listener
+        target: /etc/trino/event-listener.properties
 
   # One-shot helper for idempotent bucket creation. Only run via
   # `docker compose --profile tools run --rm --no-deps bootstrap-bucket ...`.
@@ -138,3 +144,5 @@ configs:
     file: infra/trino/node.properties
   trino-iceberg-catalog:
     file: infra/generated/trino/iceberg.properties
+  trino-event-listener:
+    file: infra/trino/event-listener.properties

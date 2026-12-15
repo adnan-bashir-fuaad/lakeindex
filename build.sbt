@@ -60,7 +60,7 @@ lazy val workload = (project in file("modules/lakeindex-workload"))
   .settings(
     commonSettings,
     name := "lakeindex-workload",
-    libraryDependencies += Deps.calciteCore
+    libraryDependencies ++= Seq(Deps.calciteCore, Deps.jacksonDatabind)
   )
 
 lazy val metadata = (project in file("modules/lakeindex-metadata"))
@@ -85,10 +85,12 @@ lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spar
   .settings(commonSettings, name := "lakeindex-maintenance-spark")
 
 lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
-  .dependsOn(advisor, maintenanceSpark)
+  // `test->test` exposes the shared live-stack fixture (IntegrationEnv) to the telemetry suite.
+  .dependsOn(advisor, maintenanceSpark, metadata % "compile->compile;test->test")
   .settings(
     commonSettings,
     name := "lakeindex-control-plane",
+    libraryDependencies += Deps.trinoJdbc % Test,
     Compile / sourceGenerators += Def.task {
       val output =
         (Compile / sourceManaged).value / "lakeindex" / "controlplane" / "BuildInfo.scala"

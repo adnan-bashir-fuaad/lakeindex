@@ -18,13 +18,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 3 complete** — the Parquet footer/row-group/column-chunk inspector, field-ID
-  keying, page-index detection, locality metrics and versioned cache are verified against the
-  independent oracle on sampled `bench_base` files
-- Next item: Phase 4 — Trino query-event receiver, redaction before persistence, fingerprinting and
-  the workload model
+- Phase: **Phase 4 complete** — the Trino HTTP event listener delivers completed queries to the
+  bounded receiver, literals are redacted before persistence, Calcite extracts the workload model
+  and per-fingerprint engine statistics are aggregated. The live six-query workload surfaces
+  `l_shipdate` (4 executions) and `o_orderdate` (1) as high-use filter columns.
+- Next item: Phase 5 — policy-driven layout advisor and explainable cost model
 - Blockers: Phase 0b residuals are still open (Spark 4.1 rewrite visibility through Polaris, peak
-  memory measurement, power/thermal capture in the run script); they do not block Phase 4
+  memory measurement, power/thermal capture in the run script); they do not block Phase 5
 
 ---
 
@@ -227,18 +227,18 @@ Exit gate:
 
 ## Phase 4 — Workload telemetry and SQL analysis
 
-- [ ] HTTP endpoint for Trino query events: quick ack, bounded queue, idempotent on duplicates,
+- [x] HTTP endpoint for Trino query events: quick ack, bounded queue, idempotent on duplicates,
   malformed events rejected without blocking Trino.
-- [ ] Redact literals **before** persistence; retention setting.
-- [ ] Query fingerprinting and normalization.
-- [ ] Workload model from Calcite parse: tables, predicate/projection/join/aggregate fields; unparsable →
+- [x] Redact literals **before** persistence; retention setting.
+- [x] Query fingerprinting and normalization.
+- [x] Workload model from Calcite parse: tables, predicate/projection/join/aggregate fields; unparsable →
   *unclassified*.
-- [ ] Aggregate frequency and observed bytes/CPU/elapsed per fingerprint (from engine stats only).
-- [ ] Configure the Trino HTTP event listener in the compose profile.
+- [x] Aggregate frequency and observed bytes/CPU/elapsed per fingerprint (from engine stats only).
+- [x] Configure the Trino HTTP event listener in the compose profile.
   Verify: `sbt itest` (telemetry suite), `sbt workload/test`
 
 Exit gate:
-- [ ] The workload summary shows `l_shipdate` and `o_orderdate` as high-use filter columns.
+- [x] The workload summary shows `l_shipdate` and `o_orderdate` as high-use filter columns.
 
 ---
 
@@ -344,6 +344,9 @@ Exit gate (all must be true, measured on the target laptop):
 | D16 | Migrations use a hand-rolled runner (versioned SQL resources, SHA-256 checksum, `pg_advisory_xact_lock`) instead of Flyway, keeping the dependency surface unchanged | decided 2026-12-15 |
 | D17 | "Data and delete files separately" is an `iceberg_files.content` discriminator (0 data / 1 position delete / 2 equality delete) plus a separate `iceberg_snapshot_files` membership table. A snapshot's partition-spec ID is derived from its manifest list (Iceberg stores no per-snapshot spec ID; mixed specs record the highest). Its sort-order ID is the table-level sort order at scan time, because Iceberg records sort order per data file, not per snapshot | decided 2026-12-15 |
 | D18 | Phase 3 production inspection reads the last 8 bytes and footer with `parquet-format-structures` (`Util.readFileMetaData`); the Hadoop client is test-only for fixture writing (`parquet-hadoop` + `hadoop-client-api`). Bounds are used only when decodable and exact; `BYTE_ARRAY` bounds require the footer's `is_*_value_exact` flag, which parquet-mr 1.18.2 leaves unset, so string bounds are recorded but excluded from locality. Row-group locality compares intervals only within one value kind; page-index presence is detected but its structures are not parsed | decided 2026-12-15 |
+| D19 | Phase 4 receiver: JDK `HttpServer` (no server dependency), one event per POST from Trino 484, decode/validate on the request thread, enqueue to a bounded queue and return 204 before persistence. Full queue returns 429 (Trino retries); malformed body returns 400 and does not affect other requests. Idempotency is `event_id = <engine>:<queryId>:completed` in the database plus a bounded in-memory LRU. Trino's listener mount is `infra/trino/event-listener.properties` and posts to `host.docker.internal:8091`; Compose maps host-gateway for Colima. Only completed events are persisted; created events are acknowledged and ignored. Payload parsing uses pinned `jackson-databind` 2.22.3 via `JsonNode` tree access only; `sbt evicted` selects 2.22.3 over Calcite 2.15.2 and Iceberg 2.22.2 (Jackson 2.x binary compatibility, no databind of application types) | decided 2026-12-15 |
+| D20 | Phase 4 redaction and identity: a scanner runs before any query text reaches persistence or a log. It strips comments, replaces string/numeric/typed literals with `?`, folds unary signs into literals, collapses comma-separated placeholder lists, lowercases unquoted words and canonicalizes whitespace; quoted identifiers keep their case. The fingerprint is SHA-256 of that canonical literal-free form. Calcite analysis uses the raw query only in memory; unparsable queries are unclassified with a position-only reason. Failure rows store only a sanitized `failureType`, never the failure message. Retention is 30 days by default (`LAKEINDEX_TELEMETRY_RETENTION_DAYS`), enforced by a periodic sweep and `lakeindex workload purge` | decided 2026-12-15 |
+| D21 | "High-use filter column" is an explicit execution-count threshold (`--high-use-min`, default 1), not a hidden rank. The quick profile has six queries, so the default surfaces every observed filter column; larger workloads raise the threshold. Column usage is counted once per execution even when an `OR` branch repeats a predicate | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -375,6 +378,10 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Parquet fixture suite (`sbt parquet/test`) | 50 tests in 6 suites, 0.35–0.54 s across runs; oracle comparison, nulls, truncated/missing statistics, exactness rules, page-index presence/absence/corruption, malformed footers, cache semantics | 2026-12-15 | 6ca7133 (working tree) |
 | Phase 3 exit gate (`ParquetInspectorItSpec`) | 7 sampled `bench_base` files (lineitem 3 / orders 3 / customer 1); inspector == oracle on footer version/rows/created_by, row groups, chunk sizes/offsets/encodings, raw statistics, page-index offsets; repeat pass 7/7 cache hits; `l_shipdate` and `o_orderdate` usable on every file; 1.384 s; AC power, no thermal warnings | 2026-12-15 | 6ca7133 (working tree) |
 | Metadata integration suite after Phase 3 | 8 tests in 3.86–4.49 s across runs (includes the Phase 3 exit gate) | 2026-12-15 | 6ca7133 (working tree) |
+| Telemetry unit suite (`sbt workload/test`) | 34 tests in 6 suites, 0 failures; covers redaction, fingerprint stability, Calcite analysis of all six queries, engine-stat aggregation, event decoding, quick ack, duplicates, malformed input and queue backpressure | 2026-12-15 | working tree |
+| Telemetry integration suite (`controlPlane/itestOnly`, also inside `sbt itest`) | 3 telemetry tests in 2.40–2.98 s across runs against live PostgreSQL + Trino 484; 11–13 receiver events per run (six benchmark queries plus JDBC setup), 0 dropped; retention deleted 1 of 2; live six-query exit gate passed | 2026-12-15 | working tree |
+| Phase 4 live workload summary | Two runs of the six-query workload through the final receiver: 6 executions, 6 fingerprints, all classified; `l_shipdate` 4 executions (`<`, `<=`, `>`, `>=`, date), `o_orderdate` 1 (`<`, date); engine totals elapsed 1,583–3,231 ms, CPU 1,461–3,875 ms, physical input 334,427,478 B (identical both runs); redacted SQL contains no literals. Correctness telemetry only, not a benchmark | 2026-12-15 | working tree |
+| `bench_base` re-seed after Polaris recreation | Seed 27.345 s wall, CTAS 16.379 s; `lineitem` 15 files / 144.9 MiB, UUID `cca19daf-4c85-4faf-97af-8ecf808d971e`, snapshot `3389365723446303555`. Polaris is in-memory (D12), so recreating the container loses the catalog; earlier Phase 3 UUIDs refer to the previous seed. Table UUIDs are not stable across a re-seed | 2026-12-15 | working tree |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

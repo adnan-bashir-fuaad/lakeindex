@@ -16,6 +16,11 @@ final class EffectiveConfigSpec extends AnyFunSuite {
     "postgres.port",
     "postgres.database",
     "scan.parallelism",
+    "telemetry.host",
+    "telemetry.port",
+    "telemetry.path",
+    "telemetry.retention.days",
+    "telemetry.queue.capacity",
     "log.level"
   )
 
@@ -52,18 +57,23 @@ final class EffectiveConfigSpec extends AnyFunSuite {
 
     assert(
       rendered ==
-        """  catalog            = unset  (default)
-          |  namespace          = unset  (default)
-          |  polaris.url        = http://localhost:8181  (default)
-          |  polaris.warehouse  = unset  (default)
-          |  polaris.realm      = POLARIS  (default)
-          |  s3.endpoint        = unset  (default)
-          |  s3.credential.mode = vended  (default)
-          |  postgres.host      = localhost  (default)
-          |  postgres.port      = 5432  (default)
-          |  postgres.database  = unset  (default)
-          |  scan.parallelism   = 4  (default)
-          |  log.level          = info  (default)""".stripMargin
+        """  catalog                  = unset  (default)
+          |  namespace                = unset  (default)
+          |  polaris.url              = http://localhost:8181  (default)
+          |  polaris.warehouse        = unset  (default)
+          |  polaris.realm            = POLARIS  (default)
+          |  s3.endpoint              = unset  (default)
+          |  s3.credential.mode       = vended  (default)
+          |  postgres.host            = localhost  (default)
+          |  postgres.port            = 5432  (default)
+          |  postgres.database        = unset  (default)
+          |  scan.parallelism         = 4  (default)
+          |  telemetry.host           = 0.0.0.0  (default)
+          |  telemetry.port           = 8091  (default)
+          |  telemetry.path           = /api/events  (default)
+          |  telemetry.retention.days = 30  (default)
+          |  telemetry.queue.capacity = 10000  (default)
+          |  log.level                = info  (default)""".stripMargin
     )
   }
 

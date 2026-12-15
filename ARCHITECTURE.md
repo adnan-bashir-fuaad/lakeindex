@@ -179,6 +179,29 @@ idempotent; literals are redacted **before** persistence by default; unparsable 
 recorded as *unclassified* rather than guessed; physical bytes come from engine statistics, never
 inferred from query text.
 
+Phase 4 implementation: the receiver is a JDK HTTP server that accepts one completed event per
+POST. It validates and decodes on the request thread, offers the observation to a bounded queue and
+returns 204 before any database write; a full queue returns 429 so the Trino listener retries, and a
+malformed body returns 400 without affecting other requests. Idempotency is an `event_id` of
+`<engine>:<queryId>:completed` in the database plus a bounded in-memory LRU. Trino's HTTP listener
+is mounted by Compose and posts to the host receiver on port 8091 through `host.docker.internal`.
+Only completed events are persisted; created events are acknowledged and ignored.
+
+Redaction is a scanner, not a regex over a known query set. It strips comments (they often copy
+literals), replaces string, numeric and typed literals with `?`, folds unary signs into their
+literal, collapses comma-separated placeholder lists, lowercases unquoted words and canonicalizes
+whitespace; quoted identifiers keep their case. The fingerprint is SHA-256 of that canonical
+literal-free form, so executions that differ only in constants share one fingerprint. The raw query
+is used only in memory for analysis.
+
+Calcite supplies tables, predicates with operator and literal class, projection columns, join keys,
+aggregation inputs and group-by columns from syntax alone; it has no schema and never guesses
+column ownership. A query it cannot parse is *unclassified* with a reason that contains only the
+error class and parser position, never the SQL. Aggregation sums elapsed time, CPU time, physical
+and processed bytes/rows, output and peak memory exactly as reported, per fingerprint; a missing
+metric stays missing. "High-use" is an explicit execution-count threshold, not a hidden rank: the
+six-query quick profile uses the default of 1, and larger workloads raise it.
+
 ## 6. Layout optimization and advisor
 
 ### 6.1 MVP actions (output stays ordinary Iceberg + Parquet)

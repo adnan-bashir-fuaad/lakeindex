@@ -6,12 +6,13 @@ object Main {
   private val usage: String =
     """Usage: lakeindex [--version | --show-config | --help]
       |       lakeindex sync --catalog <profile> --namespace <name>
+      |       lakeindex workload ingest --source trino-events
+      |       lakeindex workload summary [--format text|json]
       |
       |  --version      Print the LakeIndex version
       |  --show-config  Print version and effective configuration
       |  --help         Print this help
-      |
-      |""" + SyncCommand.usage
+      |""".stripMargin + "\n" + SyncCommand.usage + "\n" + WorkloadCommand.usage
 
   def main(args: Array[String]): Unit =
     args.toList match {
@@ -20,6 +21,7 @@ object Main {
       case List("--show-config")       => println(renderAll())
       case List("--help") | List("-h") => println(usage)
       case "sync" :: rest              => sys.exit(SyncCommand.execute(rest, sys.env.get))
+      case "workload" :: rest          => sys.exit(WorkloadCommand.execute(rest, sys.env.get))
       case other =>
         Console.err.println(s"Unknown arguments: ${other.mkString(" ")}")
         Console.err.println(usage)

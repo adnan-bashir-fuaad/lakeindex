@@ -44,6 +44,7 @@ object Dependencies {
     val parquet: String = version("PARQUET_VERSION")
     val hadoopClient: String = version("HADOOP_CLIENT_VERSION")
     val calcite: String = version("CALCITE_VERSION")
+    val jackson: String = version("JACKSON_VERSION")
     val postgresJdbc: String = version("POSTGRES_JDBC_VERSION")
   }
 
@@ -52,6 +53,10 @@ object Dependencies {
 
     /** SQL parsing only; no Calcite execution or schema dependency. */
     val calciteCore: ModuleID = "org.apache.calcite" % "calcite-core" % Versions.calcite
+
+    /** JSON tree parsing for Trino event payloads; no databind of attacker-controlled types. */
+    val jacksonDatabind: ModuleID =
+      "com.fasterxml.jackson.core" % "jackson-databind" % Versions.jackson
 
     /** Trino JDBC driver only; never the server or Trino classes. */
     val trinoJdbc: ModuleID = "io.trino" % "trino-jdbc" % Versions.trinoJdbc

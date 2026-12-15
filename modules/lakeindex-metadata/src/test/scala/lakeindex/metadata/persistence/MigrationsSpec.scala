@@ -22,6 +22,7 @@ final class MigrationsSpec extends AnyFunSuite {
 
   test("the inventory migration creates the expected tables") {
     val sql = Migrations.load(Migrations.all.head).toOption.get
+    assert(Migrations.all.head.name == "inventory")
     Vector(
       "iceberg_tables",
       "iceberg_schemas",
@@ -34,6 +35,19 @@ final class MigrationsSpec extends AnyFunSuite {
       "iceberg_snapshot_files",
       "scan_checkpoints"
     ).foreach(table => assert(sql.contains(s"CREATE TABLE IF NOT EXISTS $table"), table))
+  }
+
+  test("the telemetry migration creates the expected tables and cascade keys") {
+    val migration = Migrations.all.find(_.version == 2).get
+    val sql = Migrations.load(migration).toOption.get
+    Vector(
+      "workload_query_events",
+      "workload_event_tables",
+      "workload_event_columns",
+      "workload_event_join_keys"
+    ).foreach(table => assert(sql.contains(s"CREATE TABLE IF NOT EXISTS $table"), table))
+    assert(sql.contains("redacted_sql TEXT NOT NULL"))
+    assert(sql.contains("ON DELETE CASCADE"))
   }
 
   test("checksums are stable and content-sensitive") {

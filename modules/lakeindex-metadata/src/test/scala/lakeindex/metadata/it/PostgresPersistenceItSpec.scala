@@ -17,7 +17,7 @@ final class PostgresPersistenceItSpec extends AnyFunSuite {
     try {
       // A clean re-run of version 1 must be possible: truncate the bookkeeping and re-apply.
       env.execute("TRUNCATE schema_migrations")
-      assert(Migrations.apply(env.pool) == Right(Vector(1)))
+      assert(Migrations.apply(env.pool) == Right(Vector(1, 2)))
       assert(Migrations.apply(env.pool) == Right(Vector.empty))
 
       val checksum =
@@ -55,7 +55,7 @@ final class PostgresPersistenceItSpec extends AnyFunSuite {
       }
       val results = executor.invokeAll(tasks.toList.asJava).asScala.toVector.map(_.get())
       assert(results.forall(_.isRight))
-      assert(results.flatMap(_.toOption.get).sorted == Vector(1))
+      assert(results.flatMap(_.toOption.get).sorted == Vector(1, 2))
     } finally {
       executor.shutdownNow()
       env.close()

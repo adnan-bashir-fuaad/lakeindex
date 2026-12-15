@@ -16,7 +16,8 @@ final case class Migration(version: Int, name: String, resource: String) {
 object Migrations {
 
   val all: Vector[Migration] = Vector(
-    Migration(1, "inventory", "/db/migration/V1__inventory.sql")
+    Migration(1, "inventory", "/db/migration/V1__inventory.sql"),
+    Migration(2, "workload_telemetry", "/db/migration/V2__workload_telemetry.sql")
   )
 
   private val lockKey = "lakeindex.inventory.migrations"
