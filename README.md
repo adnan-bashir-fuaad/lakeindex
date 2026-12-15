@@ -1,1 +1,1 @@
-# lakeindex
+# lake-index
