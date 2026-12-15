@@ -217,7 +217,9 @@ The advisor is generic: it contains no table or column names. All thresholds com
 - `min_expected_file_prune_fraction`,
 - `target_file_size_bytes`,
 - `rewrite_byte_budget` and `rewrite_wall_clock_budget` per run,
-- `max_tables_per_run`.
+- `max_tables_per_run`,
+- `benefit_amortization_windows` — how many observed workload windows a rewrite is expected to
+  pay back over (a one-time rewrite is compared with recurring engine bytes avoided).
 
 Two policies exist:
 
@@ -242,6 +244,20 @@ Do not recommend a sort column merely because it appears in queries; weigh predi
 selectivity, current locality, table size and rewrite cost. Every recommendation records: input
 evidence, chosen action, estimated rewrite bytes, expected benefit, confidence/unknowns and safety
 constraints. Plans carry rewrite-byte and wall-clock budgets. Plan and apply are separate; default is dry-run.
+
+Phase 5 implementation: evidence is assembled from current-snapshot inventory plus redacted
+telemetry. A workload table name resolves to a UUID only when it matches exactly one inventoried
+table; an unqualified column resolves to a field ID only when it is unique across the query's
+referenced tables. Missing, ambiguous or type-unsafe evidence is excluded fail-closed and recorded
+as an unknown — names are never guessed. Bounds are decoded only for truncation-free sortable types
+(date/time/timestamp/integer/floating/boolean/decimal); string, UUID and binary bounds may be
+truncated (D13) and never contribute locality. File intervals reuse the Phase 3 locality arithmetic,
+and the expected file-prune fraction is `overlapPairRatio × (N−1)/N` over N files with usable
+ranges. The cost model uses bytes as its common unit: `benefit = amortization windows × attributed
+engine bytes × prune fraction`, with rewrite I/O, maintenance, storage, operational-risk and
+sort-conflict penalties subtracted. Plans are deterministic: no wall clock is stored, every
+collection is sorted, and the plan ID is SHA-256 of the plan body. Apply is a separate Phase 6 step
+and must verify the recorded snapshot and schema first.
 
 ### 6.4 Index structures (staged)
 

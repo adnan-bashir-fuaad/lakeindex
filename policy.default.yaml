@@ -6,3 +6,5 @@ target_file_size_bytes: 536870912       # 512 MiB
 rewrite_byte_budget: 53687091200        # 50 GiB
 rewrite_wall_clock_budget: 30m
 max_tables_per_run: 2
+# How many observed workload windows the rewrite is expected to amortize over.
+benefit_amortization_windows: 50

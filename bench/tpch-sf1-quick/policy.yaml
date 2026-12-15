@@ -6,3 +6,6 @@ target_file_size_bytes: 16777216        # 16 MiB (PLAN D3)
 rewrite_byte_budget: 4294967296         # 4 GiB
 rewrite_wall_clock_budget: 6m
 max_tables_per_run: 4
+# How many observed workload windows the rewrite is expected to amortize over.
+# Calibrated for the quick evaluation's repeated profiling/measured passes.
+benefit_amortization_windows: 10

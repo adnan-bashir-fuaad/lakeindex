@@ -18,7 +18,8 @@ final case class OptimizationPolicy(
     targetFileSizeBytes: Long,
     rewriteByteBudget: Long,
     rewriteWallClockBudget: FiniteDuration,
-    maxTablesPerRun: Int
+    maxTablesPerRun: Int,
+    benefitAmortizationWindows: Int
 )
 
 sealed trait PolicyError extends Product with Serializable
@@ -46,7 +47,8 @@ object PolicyLoader {
     "target_file_size_bytes",
     "rewrite_byte_budget",
     "rewrite_wall_clock_budget",
-    "max_tables_per_run"
+    "max_tables_per_run",
+    "benefit_amortization_windows"
   )
 
   def load(path: Path): Either[PolicyError, OptimizationPolicy] =
@@ -154,14 +156,24 @@ object PolicyLoader {
       byteBudget <- longValue(entries, "rewrite_byte_budget")
       wallClock <- durationValue(entries, "rewrite_wall_clock_budget")
       maxTables <- intValue(entries, "max_tables_per_run")
-      _ <- validate(minTable, pruneFraction, targetFileSize, byteBudget, wallClock, maxTables)
+      amortization <- intValue(entries, "benefit_amortization_windows")
+      _ <- validate(
+        minTable,
+        pruneFraction,
+        targetFileSize,
+        byteBudget,
+        wallClock,
+        maxTables,
+        amortization
+      )
     } yield OptimizationPolicy(
       minTableBytes = minTable,
       minExpectedFilePruneFraction = pruneFraction,
       targetFileSizeBytes = targetFileSize,
       rewriteByteBudget = byteBudget,
       rewriteWallClockBudget = wallClock,
-      maxTablesPerRun = maxTables
+      maxTablesPerRun = maxTables,
+      benefitAmortizationWindows = amortization
     )
 
   private def rawValue(entries: Map[String, String], key: String): Either[PolicyError, String] =
@@ -216,7 +228,8 @@ object PolicyLoader {
       targetFileSizeBytes: Long,
       rewriteByteBudget: Long,
       rewriteWallClockBudget: FiniteDuration,
-      maxTablesPerRun: Int
+      maxTablesPerRun: Int,
+      benefitAmortizationWindows: Int
   ): Either[PolicyError, Unit] =
     if (minTableBytes < 0L)
       Left(PolicyError.InvalidValue("min_table_bytes", "must be >= 0"))
@@ -235,5 +248,7 @@ object PolicyLoader {
       Left(PolicyError.InvalidValue("rewrite_wall_clock_budget", "must be > 0"))
     else if (maxTablesPerRun < 1)
       Left(PolicyError.InvalidValue("max_tables_per_run", "must be >= 1"))
+    else if (benefitAmortizationWindows < 1)
+      Left(PolicyError.InvalidValue("benefit_amortization_windows", "must be >= 1"))
     else Right(())
 }

@@ -8,6 +8,7 @@ import lakeindex.catalog.{
   FileMembership,
   PartitionSpecField,
   PartitionSpecInfo,
+  SchemaInfo,
   SortFieldInfo,
   SortOrderInfo,
   TableInfo
@@ -16,6 +17,45 @@ import lakeindex.model._
 
 /** One physical file as seen from a snapshot membership. */
 final case class FileKey(path: String, content: FileContent)
+
+/** Read-only inventory snapshot for the advisor.
+  *
+  * This is intentionally a dumb row: the advisor decides what the metadata means. `dataFiles` and
+  * `deleteFiles` are separated so a plan can fail closed when delete semantics are present.
+  */
+final case class TableInventoryRow(
+    tableUuid: TableUuid,
+    namespace: String,
+    tableName: String,
+    currentSnapshotId: Option[SnapshotId],
+    currentSchemaId: SchemaId,
+    currentSchema: Option[SchemaInfo],
+    sortOrders: Vector[SortOrderInfo],
+    defaultSortOrderId: SortOrderId,
+    dataFiles: Vector[DataFileRecord],
+    deleteFiles: Vector[DataFileRecord]
+)
+
+private[persistence] final case class InventoryTableBase(
+    tableUuid: TableUuid,
+    namespace: String,
+    tableName: String,
+    currentSnapshotId: Option[SnapshotId],
+    currentSchemaId: SchemaId,
+    defaultSortOrderId: SortOrderId
+)
+
+private[persistence] final case class InventoryFileRow(
+    tableUuid: TableUuid,
+    path: String,
+    content: Short,
+    format: String,
+    sizeBytes: Long,
+    recordCount: Long,
+    partitionSpecId: Int,
+    sequenceNumber: Option[Long],
+    sortOrderId: Option[Int]
+)
 
 /** The last completed scan for a table. */
 final case class CheckpointRow(
@@ -73,6 +113,12 @@ final class InventoryDao(pool: BoundedConnectionPool) {
       case FileFormat.Avro    => "avro"
     }
 
+  private val formatByCode: Map[String, FileFormat] = Map(
+    "parquet" -> FileFormat.Parquet,
+    "orc" -> FileFormat.Orc,
+    "avro" -> FileFormat.Avro
+  )
+
   def readCheckpoint(tableUuid: TableUuid): Either[MetadataError, Option[CheckpointRow]] =
     pool.withConnection(s"readCheckpoint ${tableUuid.value}")(readCheckpoint(_, tableUuid))
 
@@ -110,6 +156,72 @@ final class InventoryDao(pool: BoundedConnectionPool) {
         }
         builder.result()
       }
+    }
+
+  /** Read the current-snapshot inventory for the advisor.
+    *
+    * Only current-snapshot membership is returned; stale snapshots never contribute candidates.
+    * Data and delete files stay separate so the advisor can fail closed on delete semantics.
+    */
+  def readTableInventories(
+      namespace: Option[String]
+  ): Either[MetadataError, Vector[TableInventoryRow]] =
+    pool.withConnection("readTableInventories") { connection =>
+      val operation = "readTableInventories"
+      val where = if (namespace.isDefined) "WHERE t.namespace = ?" else ""
+      val sql =
+        s"""SELECT t.table_uuid, t.namespace, t.table_name, t.current_snapshot_id,
+           |       t.current_schema_id, t.default_sort_order_id
+           |FROM iceberg_tables t
+           |$where
+           |ORDER BY t.namespace, t.table_name, t.table_uuid""".stripMargin
+
+      for {
+        bases <- query(
+          connection,
+          sql,
+          operation,
+          statement => namespace.foreach(value => statement.setString(1, value))
+        ) { result =>
+          val builder = Vector.newBuilder[InventoryTableBase]
+          while (result.next()) {
+            builder += InventoryTableBase(
+              tableUuid = TableUuid(result.getObject(1, classOf[java.util.UUID])),
+              namespace = result.getString(2),
+              tableName = result.getString(3),
+              currentSnapshotId = optionalLong(result, 4).map(SnapshotId.apply),
+              currentSchemaId = SchemaId(result.getInt(5)),
+              defaultSortOrderId = SortOrderId(result.getInt(6))
+            )
+          }
+          builder.result()
+        }
+        ids = bases.map(_.tableUuid)
+        schemas <-
+          if (ids.isEmpty) Right(Map.empty[TableUuid, Vector[SchemaInfo]])
+          else readSchemas(connection, ids, operation)
+        sortOrders <-
+          if (ids.isEmpty) Right(Map.empty[TableUuid, Vector[SortOrderInfo]])
+          else readSortOrders(connection, ids, operation)
+        files <-
+          if (ids.isEmpty) Right(Vector.empty[InventoryFileRow])
+          else readFileRows(connection, ids, operation)
+        partitionValues <-
+          if (ids.isEmpty) Right(Map.empty[(TableUuid, String), Map[FieldId, String]])
+          else readPartitionValues(connection, ids, operation)
+        metrics <-
+          if (ids.isEmpty) Right(Map.empty[(TableUuid, String), Map[FieldId, ColumnMetrics]])
+          else readFileMetrics(connection, ids, operation)
+        rows <- assembleInventories(
+          bases,
+          schemas,
+          sortOrders,
+          files,
+          partitionValues,
+          metrics,
+          operation
+        )
+      } yield rows
     }
 
   def applyScan(write: TableScanWrite): Either[MetadataError, Unit] =
@@ -510,6 +622,314 @@ final class InventoryDao(pool: BoundedConnectionPool) {
         statement.setLong(12, checkpoint.filesRemoved)
       }
     )
+
+  // --- inventory reads -------------------------------------------------------
+
+  private def readSchemas(
+      connection: Connection,
+      ids: Vector[TableUuid],
+      operation: String
+  ): Either[MetadataError, Map[TableUuid, Vector[SchemaInfo]]] =
+    query(
+      connection,
+      """SELECT table_uuid, schema_id, field_id, field_name, type_string, is_optional
+        |FROM iceberg_schemas WHERE table_uuid = ANY(?)
+        |ORDER BY table_uuid, schema_id, field_id""".stripMargin,
+      operation,
+      statement => statement.setArray(1, uuidArray(connection, ids))
+    ) { result =>
+      val rows = Vector.newBuilder[(TableUuid, SchemaId, FieldInfo)]
+      while (result.next()) {
+        rows += (
+          (
+            TableUuid(result.getObject(1, classOf[java.util.UUID])),
+            SchemaId(result.getInt(2)),
+            FieldInfo(
+              FieldId(result.getInt(3)),
+              result.getString(4),
+              result.getString(5),
+              result.getBoolean(6)
+            )
+          )
+        )
+      }
+      rows
+        .result()
+        .groupBy(_._1)
+        .map { case (tableUuid, entries) =>
+          val schemas = entries
+            .groupBy(_._2)
+            .toVector
+            .sortBy(_._1.value)
+            .map { case (schemaId, fields) =>
+              SchemaInfo(schemaId, fields.map(_._3).sortBy(_.fieldId.value))
+            }
+          tableUuid -> schemas
+        }
+    }
+
+  private def readSortOrders(
+      connection: Connection,
+      ids: Vector[TableUuid],
+      operation: String
+  ): Either[MetadataError, Map[TableUuid, Vector[SortOrderInfo]]] =
+    query(
+      connection,
+      """SELECT o.table_uuid, o.sort_order_id, f.ordinal, f.source_id, f.transform,
+        |       f.direction, f.null_order
+        |FROM iceberg_sort_orders o
+        |LEFT JOIN iceberg_sort_order_fields f
+        |  ON f.table_uuid = o.table_uuid AND f.sort_order_id = o.sort_order_id
+        |WHERE o.table_uuid = ANY(?)
+        |ORDER BY o.table_uuid, o.sort_order_id, f.ordinal""".stripMargin,
+      operation,
+      statement => statement.setArray(1, uuidArray(connection, ids))
+    ) { result =>
+      val rows =
+        Vector.newBuilder[(TableUuid, SortOrderId, Option[(Int, SortFieldInfo)])]
+      while (result.next()) {
+        val tableUuid = TableUuid(result.getObject(1, classOf[java.util.UUID]))
+        val sortOrderId = SortOrderId(result.getInt(2))
+        val ordinal = optionalInt(result, 3)
+        val sourceId = optionalInt(result, 4)
+        val field = for {
+          position <- ordinal
+          source <- sourceId
+        } yield (
+          position,
+          SortFieldInfo(
+            FieldId(source),
+            result.getString(5),
+            result.getString(6),
+            result.getString(7)
+          )
+        )
+        rows += ((tableUuid, sortOrderId, field))
+      }
+      rows
+        .result()
+        .groupBy(_._1)
+        .map { case (tableUuid, entries) =>
+          val orders = entries
+            .groupBy(_._2)
+            .toVector
+            .sortBy(_._1.value)
+            .map { case (sortOrderId, fields) =>
+              SortOrderInfo(
+                sortOrderId,
+                fields.flatMap(_._3).sortBy(_._1).map(_._2)
+              )
+            }
+          tableUuid -> orders
+        }
+    }
+
+  private def readFileRows(
+      connection: Connection,
+      ids: Vector[TableUuid],
+      operation: String
+  ): Either[MetadataError, Vector[InventoryFileRow]] =
+    query(
+      connection,
+      """SELECT t.table_uuid, f.file_path, f.content, f.file_format, f.size_bytes,
+        |       f.record_count, f.partition_spec_id, f.data_sequence_number, f.sort_order_id
+        |FROM iceberg_tables t
+        |JOIN iceberg_snapshot_files sf
+        |  ON sf.table_uuid = t.table_uuid AND sf.snapshot_id = t.current_snapshot_id
+        |JOIN iceberg_files f
+        |  ON f.table_uuid = t.table_uuid AND f.file_path = sf.file_path
+        |WHERE t.table_uuid = ANY(?)
+        |ORDER BY t.table_uuid, f.file_path""".stripMargin,
+      operation,
+      statement => statement.setArray(1, uuidArray(connection, ids))
+    ) { result =>
+      val rows = Vector.newBuilder[InventoryFileRow]
+      while (result.next()) {
+        rows += InventoryFileRow(
+          tableUuid = TableUuid(result.getObject(1, classOf[java.util.UUID])),
+          path = result.getString(2),
+          content = result.getShort(3),
+          format = result.getString(4),
+          sizeBytes = result.getLong(5),
+          recordCount = result.getLong(6),
+          partitionSpecId = result.getInt(7),
+          sequenceNumber = optionalLong(result, 8),
+          sortOrderId = optionalInt(result, 9)
+        )
+      }
+      rows.result()
+    }
+
+  private def readPartitionValues(
+      connection: Connection,
+      ids: Vector[TableUuid],
+      operation: String
+  ): Either[MetadataError, Map[(TableUuid, String), Map[FieldId, String]]] =
+    query(
+      connection,
+      """SELECT p.table_uuid, p.file_path, p.field_id, p.value
+        |FROM iceberg_file_partition_values p
+        |JOIN iceberg_snapshot_files sf
+        |  ON sf.table_uuid = p.table_uuid AND sf.file_path = p.file_path
+        |JOIN iceberg_tables t
+        |  ON t.table_uuid = sf.table_uuid AND t.current_snapshot_id = sf.snapshot_id
+        |WHERE p.table_uuid = ANY(?)
+        |ORDER BY p.table_uuid, p.file_path, p.field_id""".stripMargin,
+      operation,
+      statement => statement.setArray(1, uuidArray(connection, ids))
+    ) { result =>
+      val rows = Vector.newBuilder[(TableUuid, String, FieldId, String)]
+      while (result.next()) {
+        rows += (
+          (
+            TableUuid(result.getObject(1, classOf[java.util.UUID])),
+            result.getString(2),
+            FieldId(result.getInt(3)),
+            result.getString(4)
+          )
+        )
+      }
+      rows
+        .result()
+        .groupBy(row => (row._1, row._2))
+        .map { case (key, entries) =>
+          key -> entries.map(row => row._3 -> row._4).toMap
+        }
+    }
+
+  private def readFileMetrics(
+      connection: Connection,
+      ids: Vector[TableUuid],
+      operation: String
+  ): Either[MetadataError, Map[(TableUuid, String), Map[FieldId, ColumnMetrics]]] =
+    query(
+      connection,
+      """SELECT m.table_uuid, m.file_path, m.field_id, m.value_count, m.null_count,
+        |       m.nan_count, m.lower_bound_hex, m.upper_bound_hex
+        |FROM iceberg_file_column_metrics m
+        |JOIN iceberg_snapshot_files sf
+        |  ON sf.table_uuid = m.table_uuid AND sf.file_path = m.file_path
+        |JOIN iceberg_tables t
+        |  ON t.table_uuid = sf.table_uuid AND t.current_snapshot_id = sf.snapshot_id
+        |WHERE m.table_uuid = ANY(?)
+        |ORDER BY m.table_uuid, m.file_path, m.field_id""".stripMargin,
+      operation,
+      statement => statement.setArray(1, uuidArray(connection, ids))
+    ) { result =>
+      val rows = Vector.newBuilder[(TableUuid, String, FieldId, ColumnMetrics)]
+      while (result.next()) {
+        rows += (
+          (
+            TableUuid(result.getObject(1, classOf[java.util.UUID])),
+            result.getString(2),
+            FieldId(result.getInt(3)),
+            ColumnMetrics(
+              valueCount = optionalLong(result, 4),
+              nullCount = optionalLong(result, 5),
+              nanCount = optionalLong(result, 6),
+              lowerBound = optionalString(result, 7),
+              upperBound = optionalString(result, 8)
+            )
+          )
+        )
+      }
+      rows
+        .result()
+        .groupBy(row => (row._1, row._2))
+        .map { case (key, entries) =>
+          key -> entries.map(row => row._3 -> row._4).toMap
+        }
+    }
+
+  private def assembleInventories(
+      bases: Vector[InventoryTableBase],
+      schemas: Map[TableUuid, Vector[SchemaInfo]],
+      sortOrders: Map[TableUuid, Vector[SortOrderInfo]],
+      files: Vector[InventoryFileRow],
+      partitionValues: Map[(TableUuid, String), Map[FieldId, String]],
+      metrics: Map[(TableUuid, String), Map[FieldId, ColumnMetrics]],
+      operation: String
+  ): Either[MetadataError, Vector[TableInventoryRow]] = {
+    val filesByTable = files.groupBy(_.tableUuid)
+    bases.foldLeft[Either[MetadataError, Vector[TableInventoryRow]]](Right(Vector.empty)) {
+      case (Left(error), _) => Left(error)
+      case (Right(rows), base) =>
+        val records = filesByTable
+          .getOrElse(base.tableUuid, Vector.empty)
+          .foldLeft[Either[MetadataError, Vector[DataFileRecord]]](Right(Vector.empty)) {
+            case (Left(error), _) => Left(error)
+            case (Right(acc), row) =>
+              inventoryFileRecord(base.tableUuid, row, partitionValues, metrics, operation)
+                .map(acc :+ _)
+          }
+        records.map { built =>
+          val ordered = built.sortBy(_.path)
+          rows :+ TableInventoryRow(
+            tableUuid = base.tableUuid,
+            namespace = base.namespace,
+            tableName = base.tableName,
+            currentSnapshotId = base.currentSnapshotId,
+            currentSchemaId = base.currentSchemaId,
+            currentSchema = schemas
+              .getOrElse(base.tableUuid, Vector.empty)
+              .find(_.schemaId == base.currentSchemaId),
+            sortOrders = sortOrders.getOrElse(base.tableUuid, Vector.empty),
+            defaultSortOrderId = base.defaultSortOrderId,
+            dataFiles = ordered.filter(_.content == FileContent.Data),
+            deleteFiles = ordered.filterNot(_.content == FileContent.Data)
+          )
+        }
+    }
+  }
+
+  private def inventoryFileRecord(
+      tableUuid: TableUuid,
+      row: InventoryFileRow,
+      partitionValues: Map[(TableUuid, String), Map[FieldId, String]],
+      metrics: Map[(TableUuid, String), Map[FieldId, ColumnMetrics]],
+      operation: String
+  ): Either[MetadataError, DataFileRecord] = {
+    val content = contentByCode
+      .get(row.content)
+      .toRight(
+        MetadataError.PersistenceFailed(operation, s"unknown file content code ${row.content}")
+      )
+    val format = formatByCode
+      .get(row.format)
+      .toRight(MetadataError.PersistenceFailed(operation, s"unknown file format '${row.format}'"))
+    for {
+      resolvedContent <- content
+      resolvedFormat <- format
+    } yield DataFileRecord(
+      tableUuid = tableUuid,
+      fileId = DataFileId(row.path),
+      content = resolvedContent,
+      format = resolvedFormat,
+      sizeBytes = row.sizeBytes,
+      recordCount = row.recordCount,
+      partitionSpecId = PartitionSpecId(row.partitionSpecId),
+      partition = partitionValues.getOrElse((tableUuid, row.path), Map.empty),
+      sequenceNumber = row.sequenceNumber,
+      sortOrderId = row.sortOrderId.map(SortOrderId.apply),
+      metrics = metrics.getOrElse((tableUuid, row.path), Map.empty)
+    )
+  }
+
+  private def uuidArray(connection: Connection, ids: Vector[TableUuid]): java.sql.Array =
+    connection.createArrayOf(
+      "uuid",
+      ids.map(uuid => uuid.value.asInstanceOf[Object]).toArray[Object]
+    )
+
+  private def optionalInt(result: java.sql.ResultSet, index: Int): Option[Int] = {
+    val value = result.getInt(index)
+    if (result.wasNull()) None else Some(value)
+  }
+
+  private def optionalString(result: java.sql.ResultSet, index: Int): Option[String] = {
+    val value = result.getString(index)
+    if (result.wasNull()) None else Option(value)
+  }
 
   // --- plumbing --------------------------------------------------------------
 

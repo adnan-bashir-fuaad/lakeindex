@@ -18,13 +18,15 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 4 complete** — the Trino HTTP event listener delivers completed queries to the
-  bounded receiver, literals are redacted before persistence, Calcite extracts the workload model
-  and per-fingerprint engine statistics are aggregated. The live six-query workload surfaces
-  `l_shipdate` (4 executions) and `o_orderdate` (1) as high-use filter columns.
-- Next item: Phase 5 — policy-driven layout advisor and explainable cost model
+- Phase: **Phase 5 complete** — the policy-driven advisor joins current-snapshot inventory to the
+  observed workload, scores file locality, produces deterministic explainable plans, and returns a
+  justified no-op when thresholds do not justify a rewrite. On the seeded SF1 workload the benchmark
+  policy selects `lineitem` (`l_shipdate`) and `orders` (`o_orderdate`); the default policy returns a
+  no-op because every table is below `min_table_bytes`.
+- Next item: Phase 6 — Iceberg maintenance worker (Spark), starting with plan validation and rewrite
+  safety
 - Blockers: Phase 0b residuals are still open (Spark 4.1 rewrite visibility through Polaris, peak
-  memory measurement, power/thermal capture in the run script); they do not block Phase 5
+  memory measurement, power/thermal capture in the run script); they do not block Phase 6
 
 ---
 
@@ -244,19 +246,19 @@ Exit gate:
 
 ## Phase 5 — Layout advisor and explainable cost model
 
-- [ ] Candidate generation from workload + metadata evidence (no table/column names in advisor code).
-- [ ] Locality scoring from range overlap; pruning-potential estimate.
-- [ ] Rewrite-bytes, target-file-count, storage-amplification and maintenance-cost estimates.
-- [ ] Penalties for sort-order conflicts and large rewrite cost; budgets per run from policy.
-- [ ] Versioned JSON plan with rationale, evidence, confidence, unknowns, safety constraints.
-- [ ] No-op path ("no optimization recommended") with explanation.
-- [ ] Test: `policy.default.yaml` on SF1 evidence returns no-op (tables below `min_table_bytes`).
-- [ ] Test: benchmark policy selects `lineitem` and `orders` sort candidates from evidence — not hard-coded.
-- [ ] Deterministic output for fixed workload + metadata snapshot.
+- [x] Candidate generation from workload + metadata evidence (no table/column names in advisor code).
+- [x] Locality scoring from range overlap; pruning-potential estimate.
+- [x] Rewrite-bytes, target-file-count, storage-amplification and maintenance-cost estimates.
+- [x] Penalties for sort-order conflicts and large rewrite cost; budgets per run from policy.
+- [x] Versioned JSON plan with rationale, evidence, confidence, unknowns, safety constraints.
+- [x] No-op path ("no optimization recommended") with explanation.
+- [x] Test: `policy.default.yaml` on SF1 evidence returns no-op (tables below `min_table_bytes`).
+- [x] Test: benchmark policy selects `lineitem` and `orders` sort candidates from evidence — not hard-coded.
+- [x] Deterministic output for fixed workload + metadata snapshot.
   Verify: `sbt advisor/test`; `./lakeindex advisor plan --dry-run` on the seeded dataset
 
 Exit gate:
-- [ ] An explainable plan for the quick workload, and a justified no-op under the default policy.
+- [x] An explainable plan for the quick workload, and a justified no-op under the default policy.
 
 ---
 
@@ -347,6 +349,9 @@ Exit gate (all must be true, measured on the target laptop):
 | D19 | Phase 4 receiver: JDK `HttpServer` (no server dependency), one event per POST from Trino 484, decode/validate on the request thread, enqueue to a bounded queue and return 204 before persistence. Full queue returns 429 (Trino retries); malformed body returns 400 and does not affect other requests. Idempotency is `event_id = <engine>:<queryId>:completed` in the database plus a bounded in-memory LRU. Trino's listener mount is `infra/trino/event-listener.properties` and posts to `host.docker.internal:8091`; Compose maps host-gateway for Colima. Only completed events are persisted; created events are acknowledged and ignored. Payload parsing uses pinned `jackson-databind` 2.22.3 via `JsonNode` tree access only; `sbt evicted` selects 2.22.3 over Calcite 2.15.2 and Iceberg 2.22.2 (Jackson 2.x binary compatibility, no databind of application types) | decided 2026-12-15 |
 | D20 | Phase 4 redaction and identity: a scanner runs before any query text reaches persistence or a log. It strips comments, replaces string/numeric/typed literals with `?`, folds unary signs into literals, collapses comma-separated placeholder lists, lowercases unquoted words and canonicalizes whitespace; quoted identifiers keep their case. The fingerprint is SHA-256 of that canonical literal-free form. Calcite analysis uses the raw query only in memory; unparsable queries are unclassified with a position-only reason. Failure rows store only a sanitized `failureType`, never the failure message. Retention is 30 days by default (`LAKEINDEX_TELEMETRY_RETENTION_DAYS`), enforced by a periodic sweep and `lakeindex workload purge` | decided 2026-12-15 |
 | D21 | "High-use filter column" is an explicit execution-count threshold (`--high-use-min`, default 1), not a hidden rank. The quick profile has six queries, so the default surfaces every observed filter column; larger workloads raise the threshold. Column usage is counted once per execution even when an `OR` branch repeats a predicate | decided 2026-12-15 |
+| D22 | Phase 5 adds `benefit_amortization_windows` to the policy (default 50, benchmark 10). It compares the one-time rewrite cost with recurring engine bytes avoided. Without it, one observed execution of Q3 could never justify the `orders` rewrite even though the benchmark repeats the workload. The cost model uses bytes as its common unit: `benefit = windows × attributed physical input bytes × expected file-prune fraction`; it subtracts rewrite I/O (= current data bytes), maintenance (`5% + 4096 B per target file`), storage (0 long-term), an operational-risk penalty (`benefit × rewriteBytes/byteBudget`) and a `50%` sort-conflict penalty when the table is already sorted by another field. The rewrite-throughput estimate (64 MiB/s) only feeds the wall-clock field and is recorded as an assumption; Phase 6 must replace it with a measured value | decided 2026-12-15 |
+| D23 | Phase 5 evidence resolution is fail-closed. A table name must match exactly one inventoried UUID (bare or namespace-qualified); an unqualified column must be unique across the query's referenced tables; otherwise the execution is not attributed and the reason is recorded. Bounds are decoded only for truncation-free sortable types; string/UUID/binary bounds are excluded from locality because truncation is undetectable (D13). File intervals reuse `LocalityMetrics`; the expected prune fraction is `overlapPairRatio × (N−1)/N`; no comparable pair means no estimate and no candidate. Plans contain no wall clock, are fully sorted, and use a SHA-256 plan ID over the body | decided 2026-12-15 |
+| D24 | Inventory keeps dropped-and-recreated tables as separate UUIDs (D17/V1 comment), so a bare workload table name can match multiple UUIDs. The advisor fails closed on that ambiguity; it does not pick the newest sync. After a local Polaris reseed the benchmark namespace must have stale inventory rows removed (and `sync` re-run) before the live exit gate; this is operational state only, never Iceberg data. Inventory reconciliation for dropped tables remains a follow-up | decided 2026-12-15 |
 
 ## Measurements log
 
@@ -382,6 +387,10 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Telemetry integration suite (`controlPlane/itestOnly`, also inside `sbt itest`) | 3 telemetry tests in 2.40–2.98 s across runs against live PostgreSQL + Trino 484; 11–13 receiver events per run (six benchmark queries plus JDBC setup), 0 dropped; retention deleted 1 of 2; live six-query exit gate passed | 2026-12-15 | working tree |
 | Phase 4 live workload summary | Two runs of the six-query workload through the final receiver: 6 executions, 6 fingerprints, all classified; `l_shipdate` 4 executions (`<`, `<=`, `>`, `>=`, date), `o_orderdate` 1 (`<`, date); engine totals elapsed 1,583–3,231 ms, CPU 1,461–3,875 ms, physical input 334,427,478 B (identical both runs); redacted SQL contains no literals. Correctness telemetry only, not a benchmark | 2026-12-15 | working tree |
 | `bench_base` re-seed after Polaris recreation | Seed 27.345 s wall, CTAS 16.379 s; `lineitem` 15 files / 144.9 MiB, UUID `cca19daf-4c85-4faf-97af-8ecf808d971e`, snapshot `3389365723446303555`. Polaris is in-memory (D12), so recreating the container loses the catalog; earlier Phase 3 UUIDs refer to the previous seed. Table UUIDs are not stable across a re-seed | 2026-12-15 | working tree |
+| Advisor unit suite (`sbt advisor/test`) | 40 tests in 4 suites, 0 failures: policy key, bounds decoding (including NaN), evidence resolution/fail-closed rules, default-policy no-op, benchmark-policy candidate selection, determinism, byte/wall-clock/max-table budgets, sort-conflict penalty, single-file/no-bounds/string exclusions | 2026-12-15 | working tree |
+| Advisor integration gate (`AdvisorPlanItSpec`, real PostgreSQL) | 1 test in 0.545 s; inventory read SQL round-trips a 3-file fixture (120,000,000 B) and the advisor recommends its field 1 sort rewrite with `medium` confidence | 2026-12-15 | working tree |
+| Phase 5 benchmark plan | `planId 7a2f7835…`, decision `recommend`, 2 actions, `totalRewriteBytes 187,171,486`; `lineitem` field 11 `l_shipdate` net 1,215,341,381, `orders` field 5 `o_orderdate` net 103,378,817; 13 exclusions (3 below min bytes, 5 unsupported types, 3 lower net within table, 1 no prune estimate, 1 no filter usage); repeated runs byte-identical | 2026-12-15 | working tree |
+| Phase 5 default-policy no-op | Decision `no-op`; `noOpReason` "all 8 applicable table(s) are below min_table_bytes 10737418240"; 0 actions, 8 exclusions all `table_bytes_below_min_table_bytes` | 2026-12-15 | working tree |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

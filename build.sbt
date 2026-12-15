@@ -78,7 +78,12 @@ lazy val metadata = (project in file("modules/lakeindex-metadata"))
 
 lazy val advisor = (project in file("modules/lakeindex-advisor"))
   .dependsOn(metadata)
-  .settings(commonSettings, name := "lakeindex-advisor")
+  .settings(
+    commonSettings,
+    name := "lakeindex-advisor",
+    // Plan JSON is written with the same pinned Jackson tree API as the receiver.
+    libraryDependencies += Deps.jacksonDatabind
+  )
 
 lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spark"))
   .dependsOn(advisor)

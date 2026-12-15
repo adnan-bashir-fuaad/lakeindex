@@ -16,6 +16,7 @@ final class PolicySpec extends AnyFunSuite {
       |rewrite_byte_budget: 4096
       |rewrite_wall_clock_budget: 90s
       |max_tables_per_run: 3
+      |benefit_amortization_windows: 12
       |""".stripMargin
 
   private def repoRoot: Path = {
@@ -37,7 +38,8 @@ final class PolicySpec extends AnyFunSuite {
             targetFileSizeBytes = 2048L,
             rewriteByteBudget = 4096L,
             rewriteWallClockBudget = 90.seconds,
-            maxTablesPerRun = 3
+            maxTablesPerRun = 3,
+            benefitAmortizationWindows = 12
           )
         )
     )
@@ -51,6 +53,7 @@ final class PolicySpec extends AnyFunSuite {
         |rewrite_byte_budget: 4096
         |rewrite_wall_clock_budget: '2m'
         |max_tables_per_run: 3
+        |benefit_amortization_windows: 4
         |""".stripMargin
 
     val policy = PolicyLoader.parse(yaml).toOption.get
@@ -63,6 +66,22 @@ final class PolicySpec extends AnyFunSuite {
     val yaml = validYaml.linesIterator.filterNot(_.startsWith("max_tables_per_run")).mkString("\n")
 
     assert(PolicyLoader.parse(yaml) == Left(PolicyError.MissingKey("max_tables_per_run")))
+  }
+
+  test("the amortization window is required and positive") {
+    val missing = validYaml.linesIterator
+      .filterNot(_.startsWith("benefit_amortization_windows"))
+      .mkString("\n")
+    assert(
+      PolicyLoader.parse(missing) == Left(PolicyError.MissingKey("benefit_amortization_windows"))
+    )
+
+    assert(
+      PolicyLoader.parse(
+        validYaml.replace("benefit_amortization_windows: 12", "benefit_amortization_windows: 0")
+      ) ==
+        Left(PolicyError.InvalidValue("benefit_amortization_windows", "must be >= 1"))
+    )
   }
 
   test("an unknown key is rejected rather than ignored") {
@@ -145,6 +164,7 @@ final class PolicySpec extends AnyFunSuite {
     assert(policy.targetFileSizeBytes == 536870912L)
     assert(policy.rewriteWallClockBudget == 30.minutes)
     assert(policy.maxTablesPerRun == 2)
+    assert(policy.benefitAmortizationWindows == 50)
   }
 
   test("the benchmark policy file loads with scaled-down thresholds") {
@@ -158,6 +178,7 @@ final class PolicySpec extends AnyFunSuite {
     assert(policy.rewriteByteBudget == 4294967296L)
     assert(policy.rewriteWallClockBudget == 6.minutes)
     assert(policy.maxTablesPerRun == 4)
+    assert(policy.benefitAmortizationWindows == 10)
   }
 
   test("a missing file is reported as an IO error") {
