@@ -1,0 +1,39 @@
+\section{Background and Pruning Levels}
+
+\paragraph{Iceberg metadata.} An Iceberg table's metadata points to a manifest list and
+manifests, which record data files together with per-column bounds and counts. The table
+specification defines scan planning so that manifests are skipped using partition summaries and
+column stats, and data files are filtered by ``evaluating scan predicates against the column
+bounds and counts of each tracked file''~\cite{iceberg-spec}---file granularity; the spec
+mentions no page-level index. Puffin blobs exist for auxiliary sketches, but the Puffin
+specification documents only two blob types and no custom-type rule~\cite{iceberg-puffin}.
+
+\paragraph{Parquet page index.} The Parquet page index is optional chunk metadata stored near
+the footer: a ColumnIndex with per-page min/max bounds (possibly truncated) and an OffsetIndex
+with page locations. Readers binary-search ordered columns or scan bounds sequentially for
+unordered ones, and a reader supporting ColumnIndex should not also use page statistics
+\cite{parquet-pageindex}.
+
+\begin{figure}[t]
+\centering
+\input{figures/f1_hierarchy}
+\caption{Where each pruning level acts. L1: Iceberg manifests filter files by column metrics.
+L2: Parquet footer statistics filter row groups. L3: ColumnIndex/OffsetIndex filter pages
+within surviving row groups. (Schematic.)}
+\label{fig:hierarchy}
+\end{figure}
+
+Figure~\ref{fig:hierarchy} places the three pruning levels we study. L1 is the Iceberg file
+plan. L2 adds conservative row-group pruning from footer statistics. L3 adds page pruning:
+for a surviving row group, parquet-mr's ColumnIndexFilter computes the row ranges that may
+match from the ColumnIndex and reads only pages intersecting those ranges (our harness uses
+this real implementation, including its SynchronizingColumnReader for row alignment).
+
+\begin{figure}[t]
+\centering
+\input{figures/f2_layout}
+\caption{Why layout changes page skippability: with unsorted values every page range overlaps
+the predicate window, so no page can be skipped; sorted values make page bounds monotone and
+only pages intersecting the window survive. (Schematic, not measured data.)}
+\label{fig:layout}
+\end{figure}

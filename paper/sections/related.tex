@@ -1,0 +1,33 @@
+\section{Related Work}
+
+\emph{Lakehouse architecture and table formats.} The lakehouse vision~\cite{armbrust2021lakehouse}
+argues for open columnar storage with transactional metadata and auxiliary structures for
+pruning; Delta Lake~\cite{armbrust2020delta} skips files using per-file min/max statistics in
+a transaction log and z-ordering; Iceberg's scan planning is file-level~\cite{iceberg-spec};
+Delta~\cite{delta-docs-optimizations} and Hudi~\cite{hudi-docs-metadata} metadata (column-stats
+index) operate at file granularity. None studies Parquet page-level pruning on Iceberg.
+
+\emph{Range summaries and skipping metadata.} Small materialized aggregates~\cite{moerkotte1998sma}
+introduced coarse range summaries for data warehousing, the ancestor of zone maps. Extensible
+Data Skipping~\cite{tashma2020extensible} lets applications add custom skipping indexes to
+Spark; Spatial Parquet~\cite{saeedan2022spatialparquet} adds a spatial index to skip file
+sections; filtered vector search over lakehouses~\cite{jain2026filteredvector} embeds per-file
+indexes in Parquet footers for ANN search; MLSkip~\cite{stoian2026mlskip} prunes row groups
+for ML predicates from existing
+row-group metadata. These are file- or row-group-level or format extensions, not measurements
+of the standard ColumnIndex/OffsetIndex on Iceberg tables.
+
+\emph{Columnar formats and engines.} An empirical evaluation of columnar formats
+\cite{zeng2023columnar} compares Parquet and ORC internals but not page pruning on Iceberg.
+Engine documentation shows the status quo we measure: DuckDB reads and writes the page index
+\cite{duckdb-parquet-overview}; Athena supports Parquet column indexing on Iceberg tables and
+recommends it for selective filters on sorted columns~\cite{athena-docs-colindex,athena-release-notes-2025};
+Trino documents \texttt{parquet.use-column-index} and wires it into its Iceberg connector
+\cite{trino-docs-parquet-484,trino484src}; Iceberg's own Parquet reader is row-group-only
+\cite{iceberg-parquet-1120-src}. Iceberg's Spark procedures support sort, z-order and Hilbert
+clustering~\cite{iceberg-spark-procedures}.
+
+\paragraph{Gap.} No public measurement establishes how much additional data page-level pruning
+skips beyond Iceberg file-level plus Parquet row-group pruning on Iceberg tables---as a
+function of layout, sizing and selectivity---nor its net cost after index bytes; our harness,
+gates and sweep close that gap.

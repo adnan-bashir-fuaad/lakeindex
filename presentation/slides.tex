@@ -1,20 +1,218 @@
+% LakeIndex paper talk (Phase R, Gate G5). Plain Beamer 16:9; figures shared with the paper;
+% every number is a generated macro from ../paper/data/numbers.tex (same values as the paper).
+% Build: make slides (scripts/build-tex.sh, TeX Live 2026).
+% Full talk ~20 min: 17 slides. 10-minute variant: set \longtalkfalse below.
 \documentclass[aspectratio=169]{beamer}
 \usetheme{default}
-\title{LakeIndex: page-level indexing for Iceberg tables}
-\subtitle{Draft skeleton --- content is added at Gate G5}
-\author{TODO}
-\date{}
+\setbeamertemplate{navigation symbols}{}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\newif\iflongtalk
+\longtalktrue
+\providecommand{\datadir}{../paper/data}
+\input{../paper/data/numbers}
+\title{When Do Page Indexes Help Apache Iceberg?}
+\subtitle{A measurement study of Parquet page-level pruning}
+\author{Shekh Ahammed Adnan Bashir}
+\institute{CSE, BUET}
+\date{CIDR 2028 draft}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
+  \note{One-line framing: page indexes exist and some engines use them; we measure when they
+  pay on Iceberg.}
 \end{frame}
 
-\begin{frame}{TODO}
+\begin{frame}{Two metadata layers, three pruning levels}
+  \centering
+  \input{../paper/figures/f1_hierarchy}
   \begin{itemize}
-    \item Venue and deadline: see \texttt{paper/VENUE.md} (TODO until G1 records them).
-    \item No result numbers exist yet; nothing in this deck is measured.
+    \item Iceberg planning prunes \emph{files} (L1); Parquet footer stats prune \emph{row groups} (L2);
+      ColumnIndex/OffsetIndex prune \emph{pages} (L3, optional metadata).
   \end{itemize}
+  \note{Background: Iceberg manifest metrics are file granularity; the page index is optional
+  Parquet chunk metadata.}
+\end{frame}
+
+\begin{frame}{Questions}
+  \begin{enumerate}
+    \item \textbf{RQ1} How much extra data can page pruning skip beyond file + row-group pruning?
+    \item \textbf{RQ2} How does it depend on layout, page/row-group/file sizes, selectivity?
+    \item \textbf{RQ3} What does it cost (index bytes) and is the \emph{net} benefit positive?
+    \item \textbf{RQ4} What do stock engines and writers do today?
+  \end{enumerate}
+  \note{State that RQ5 (design of Iceberg-side page summaries) is discussed, not claimed.}
+\end{frame}
+
+\begin{frame}{Harness and gates}
+  \begin{itemize}
+    \item Scala harness: Iceberg Java \texttt{TableScan} planning + parquet-mr reader;
+      levels L1 (files) $\to$ L2 (+row-group stats) $\to$ L3 (+ColumnIndexFilter page pruning).
+    \item Instrumented input stream: bytes fetched, footer/index/data partition, read calls,
+      pages, rows decoded.
+    \item \textbf{Gate 1} every level equals the full-scan row count.
+    \item \textbf{Gate 2} bytes $=$ footer $+$ index $+$ data, and L1 data bytes equal
+      footer-declared chunk sizes (independent pass).
+  \end{itemize}
+  \note{Emphasise correctness and accounting; all numbers in the talk come from CSV summaries.}
+\end{frame}
+
+\begin{frame}{Datasets and layouts}
+  \begin{itemize}
+    \item TPC-H SF1 \texttt{lineitem} (6,001,215 rows, Trino-written, no page indexes);
+      SF10 (59,986,052 rows, metadata-only potential).
+    \item NYC TLC Yellow Taxi 2024-01+02 (\TaxiRows{} rows; official source/terms in
+      \texttt{paper/DATASETS.md}).
+    \item Layouts built with Iceberg Spark rewrite: sorted, page-row limits 5,000/2,000,
+      4\,MiB row groups, 128\,MiB files, z-order.
+  \end{itemize}
+  \note{All layouts are Iceberg tables in Polaris over local RustFS; no object-store latency.}
+\end{frame}
+
+\begin{frame}{RQ4: the status quo has a writer gap}
+  \begin{itemize}
+    \item Trino 484 writer: \textbf{\WriterTrinoChunksWithColumnIndex{} of \WriterTrinoChunks{}}
+      sampled chunks carry ColumnIndex/OffsetIndex.
+    \item Spark/Iceberg 1.12.0 writer: \textbf{\WriterSparkChunksWithColumnIndex{} of
+      \WriterSparkChunks}, at \WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\,\% of data-chunk
+      bytes.
+    \item Readers: Iceberg's own Parquet reader is row-group-only; stock Trino 484 wires the
+      column index into its Iceberg connector; DuckDB 2.0 and Athena support it.
+  \end{itemize}
+  \note{Engine details verified from pinned Trino 484 source and official docs at G2.}
+\end{frame}
+
+\begin{frame}{RQ1: a point lookup on sorted SF1}
+  \centering
+  \input{../paper/figures/f3_funnel}
+  \note{Sorted point lookup: bytes fall 24\%, rows decoded and pages fall by 97\%.}
+\end{frame}
+
+\begin{frame}{RQ1: selectivity decides the sign of the bytes}
+  \centering
+  \input{../paper/figures/f4_charts}
+  \note{At about 1\% and above, page index bytes exceed data saved on SF1 sorted files.}
+\end{frame}
+
+\begin{frame}{RQ1: correlated, multi-column, and real data}
+  \begin{itemize}
+    \item Correlated \texttt{l\_receiptdate} 1\%: \SweepReceiptFilesBytes{} $\to$
+      \SweepReceiptPagesBytes{} bytes, \SweepReceiptPagesPages{} pages.
+    \item Conjunction on sorted: little gain; \textbf{z-order} (L1 $\to$ L3)
+      \SweepZorderConjFilesBytes{} $\to$ \SweepZorderConjPagesBytes{} bytes.
+    \item Taxi pickup-minute (sorted): \TaxiSortedMinuteFilesBytes{} $\to$
+      \TaxiSortedMinutePagesBytes{} bytes, \TaxiSortedMinuteFilesRows{} $\to$
+      \TaxiSortedMinutePagesRows{} rows.
+    \item Unsorted taxi (Spark-written with page indexes, implicit time order):
+      \TaxiUnsortedMinuteFilesBytes{} $\to$ \TaxiUnsortedMinutePagesBytes{} bytes.
+  \end{itemize}
+  \note{Real ingestion is often time-ordered; page pruning pays even without explicit sort.}
+\end{frame}
+
+\begin{frame}{RQ2: dependence on physical tuning}
+  \begin{itemize}
+    \item Smaller page-row limits (5,000 / 2,000): finer pages but index bytes grow faster;
+      point L3 totals \SweepPrlFiveKPointPagesBytes{} / \SweepPrlTwoKPointPagesBytes{} vs
+      \SweepSortedPointPagesBytes{} default.
+    \item 4\,MiB row groups: L2 prunes most groups (point \SweepRgFourMPointFilesBytes{} $\to$
+      \SweepRgFourMPointRgsBytes{} $\to$ \SweepRgFourMPointPagesBytes{}); page pruning adds less.
+    \item 128\,MiB files: L1 \SweepBigFilePointFilesBytes{} $\to$ L3 \SweepBigFilePointPagesBytes{}
+      (index \SweepBigFilePointPagesIndexBytes{} bytes).
+  \end{itemize}
+  \note{Sorting is the dominant layout factor; row-group size and file size shift work between
+  L1/L2/L3.}
+\end{frame}
+
+\begin{frame}{RQ3: net benefit is conditional}
+  \begin{itemize}
+    \item Positive: sorted point/1\%, correlated windows, taxi sorted;
+      SF1 sorted point \SweepSortedPointSavedPct\,\% fewer bytes.
+    \item Negative: SF1 10\% (\SweepSortedTenPctFilesBytes{} $\to$
+      \SweepSortedTenPctPagesBytes) and 50\% (\SweepSortedFiftyPctFilesBytes{} $\to$
+      \SweepSortedFiftyPctPagesBytes); uncorrelated \texttt{l\_discount} pays
+      \PilotSortedDiscountPagesIndexBytes{} index bytes with no data saved.
+    \item Rows decoded still drop up to \SweepSortedPointRowsReducedPct\,\%: CPU matters even
+      when bytes do not.
+  \end{itemize}
+  \note{Cost model intuition: index bytes scale with pages per chunk; selectivity determines
+  whether skipping them pays.}
+\end{frame}
+
+\begin{frame}{Stock Trino 484 end-to-end reference}
+  \begin{itemize}
+    \item Point query, unsorted Trino-written files: \TrinoUnsortedPointBytes{} bytes,
+      \TrinoUnsortedPointRows{} rows processed, median \TrinoUnsortedPointMedianMs\,ms.
+    \item Same query, sorted Spark-written files: \TrinoSortedPointBytes{} bytes,
+      \TrinoSortedPointRows{} rows, median \TrinoSortedPointMedianMs\,ms
+      (\TrinoSortedPointSavedPct\,\% fewer bytes).
+    \item Trino page-prunes on Spark-written files and cannot on its own (no page indexes).
+  \end{itemize}
+  \note{1 warm-up + 5 reps, alternating table order, single laptop session.}
+\end{frame}
+
+\begin{frame}{SF10: metadata-only potential at 10x scale}
+  \begin{itemize}
+    \item Sorted SF10: point keeps \SfTenSortedPointPagesKept{} of \SfTenSortedPointPagesTotal{}
+      pages in the planned file (\SfTenSortedPointRowsKept{} of \SfTenSortedPointRowsTotal{}
+      rows); estimated \SfTenSortedPointBytesLOne{} $\to$ \SfTenSortedPointBytesLThree{} bytes.
+    \item Unsorted SF10 (107 files, no page indexes): no pruning,
+      \SfTenUnsortedPointBytesLOne{} bytes.
+    \item Same shape as the measured SF1 sweep (estimates exclude page headers).
+  \end{itemize}
+  \note{Metadata-only analysis reads footers and page indexes only; never data pages.}
+\end{frame}
+
+\begin{frame}{Discussion: when do page indexes pay?}
+  \begin{itemize}
+    \item They pay for selective ($\lesssim 1$--2\%) or correlated predicates on sorted or
+      time-ordered files that \emph{carry} the page index.
+    \item They lose bytes at high selectivity, on uncorrelated columns, and where writers omit
+      them.
+    \item Recommendations: writers emit ColumnIndex/OffsetIndex; Iceberg's reader could use
+      them; table formats could expose page bounds in planning metadata (Puffin has no
+      custom-type rule yet).
+  \end{itemize}
+  \note{Keep this framed as measurements, not a universal recommendation.}
+\end{frame}
+
+\iflongtalk
+\begin{frame}{Related work (selected)}
+  \begin{itemize}
+    \item Lakehouse and table formats: lakehouse vision, Delta Lake, Iceberg spec, Hudi/Delta skipping.
+    \item Range summaries and skipping metadata: SMAs, extensible data skipping, Spatial Parquet,
+      per-file ANN indexes, MLSkip.
+    \item Columnar formats and engines: Parquet/ORC empirical evaluation; engine docs and source
+      for Trino 484, DuckDB 2.0, Athena.
+  \end{itemize}
+  \note{Full citations in the paper; related work notes verified at Gate G2.}
+\end{frame}
+\fi
+
+\begin{frame}{Threats and limitations}
+  \begin{itemize}
+    \item Local RustFS: no object-store latency; latency is a secondary single-laptop signal.
+    \item Read calls $\ne$ HTTP requests; manifest planning I/O not accounted.
+    \item SF10 metadata-only; taxi data has no explicit open-data license text.
+    \item Not run: six-query TPC-H end-to-end suite, harness latency repetitions, Hilbert
+      clustering.
+  \end{itemize}
+  \note{Bytes and rows are the primary evidence; latency claims are deliberately limited.}
+\end{frame}
+
+\begin{frame}{Takeaways}
+  \begin{enumerate}
+    \item Page indexes are a \emph{conditional} optimization: selectivity, layout and writer
+      support decide the sign of the net bytes.
+    \item Decode savings are large (up to \SweepSortedPointRowsReducedPct\,\% fewer rows) even
+      where byte savings are modest.
+    \item The first gap is writer support: Trino 484 emits no page indexes; Spark/Iceberg does.
+  \end{enumerate}
+  \note{Reproducibility: all numbers generated from paper/data/*.csv via numbers.tex;
+  make paper-experiments / paper-sf10 / paper-taxi.}
 \end{frame}
 
 \end{document}

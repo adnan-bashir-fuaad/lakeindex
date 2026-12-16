@@ -1,0 +1,7 @@
+label,selectivity_pct,rows_matched,l1_bytes,l3_bytes,pages_l1,pages_l3
+shipdate-point,0.042,2550,6806,5172,36,1
+shipdate-0.1pct,0.127,7645,6806,5171,36,1
+shipdate-1pct,1.045,62722,6806,5390,36,4
+shipdate-10pct,10.607,636574,6806,7529,36,33
+shipdate-50pct,52.775,3167156,39752,41915,203,162
+

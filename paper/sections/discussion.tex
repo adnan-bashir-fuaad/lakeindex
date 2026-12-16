@@ -1,0 +1,36 @@
+\section{Discussion}
+
+\paragraph{When page indexes pay.} The pattern across three datasets is consistent: page
+pruning is a \emph{conditional} optimization. It pays---in bytes---for selective (roughly
+$\le 1$--2\%) or correlated predicates on files whose data is sorted or at least time-ordered
+by the predicate column, and when files already carry the page index. It loses bytes at high
+selectivity (file and row-group pruning already removed most data), on uncorrelated columns,
+and whenever a writer omits page indexes entirely. Independently of bytes, page pruning
+removes up to 97\% of rows decoded, which is valuable for CPU-bound scans.
+
+\paragraph{Cost model and tuning.} The index footprint scales with the number of pages per
+column chunk; smaller pages sharpen pruning but grow ColumnIndex/OffsetIndex bytes faster than
+they save data bytes on SF1-sized files. Smaller row groups capture part of the benefit before
+the page index is consulted, and larger files shift more of the work to page-level pruning.
+A simple planning heuristic follows from the measurements: emit and use page indexes when the
+expected predicate selectivity is low or the column correlates with a clustered sort key, and
+keep the default page geometry rather than shrinking pages.
+
+\paragraph{Recommendations.} (1) \emph{Writers}: emit ColumnIndex/OffsetIndex by default
+(Parquet writers already can; Trino's current writer does not), and prefer sort order on
+frequently filtered columns. (2) \emph{Readers}: consume the page index where the format
+provides it---stock Trino already does, Iceberg's own reader does not. (3) \emph{Table
+format}: Iceberg scan planning is file-level today; surfacing page bounds in Iceberg-side
+metadata would let planners prune into byte-range splits before opening files, but Puffin's
+specification documents a fixed set of blob types and no custom-type rule
+\cite{iceberg-puffin}, so any sidecar must not be claimed as engine-consumed without a tested
+adapter. Vendor systems with proprietary formats demonstrate the value of sparse range
+summaries~\cite{firebolt-blog-pruning,firebolt-blog-late-materialization}, but we make no claim
+of reproducing their internals.
+
+\paragraph{Limitations.} Our object store is local (no latency), the harness accounts file I/O
+but not manifest planning, and latency/CPU repetitions of the harness were not run; SF10 is
+analyzed at metadata granularity only; the taxi dataset lacks an explicit open-data license
+statement; full SQL (six-query TPC-H end-to-end) and Hilbert clustering were not run. The
+harness fixes the predicate evaluation semantics (IEEE NaN, NULL never matches), which matches
+the full-scan baseline by construction and Trino's counts in our runs.

@@ -165,6 +165,17 @@ order (recorded in the results summary).
 - Baselines in the sweep are computed once per predicate on the first (unsorted) layout; all
   layouts contain identical rows (CTAS copy of `bench_base.lineitem`).
 
+## Artifact package (G5)
+
+- Commands: `make paper-experiments` (SF1 pilot + factor sweep + writer study + Trino
+  reference + numbers.tex), `make paper-sf10`, `make paper-taxi`, `make paper`, `make slides`.
+- Outputs: the committed CSV summaries and generated `numbers.tex` listed above; raw outputs
+  stay under gitignored `paper/data/raw/`.
+- Artifact-link placeholder (to be replaced with the archival repository URL at submission;
+  PVLDB v20 requires the link at initial submission, CIDR 2028 call pending):
+  `https://TODO-artifact-link.invalid/lakeindex-artifact`.
+- Artifact license: not yet chosen by the author (`TODO`); no license is asserted here.
+
 ## Cleanup
 
 `make bench-clean CONFIRM=yes` removes benchmark tables/volumes (it does not currently remove

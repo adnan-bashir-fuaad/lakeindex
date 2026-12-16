@@ -1,19 +1,32 @@
-% LakeIndex research paper.
+% LakeIndex research paper — Gate G5.
 % Class: official CIDR template cidr-2027.cls, copied verbatim from the CIDR 2027 call for
 % papers (https://www.cidrdb.org/cidr2027/cfp.html, accessed 2026-12-16; see paper/VENUE.md).
-% CIDR 2028 had no published call or template on that date (D38): this is the latest official
+% CIDR 2028 had no published call or template on that date (D38); this is the latest official
 % class and is replaced if the CIDR 2028 call ships a different one. Never hand-edit the class.
 % Build: make paper  (scripts/build-tex.sh: pdflatex -> bibtex -> pdflatex x2, TeX Live 2026).
-% Compatibility preload: the official 2021 class loads hyperxmp before hyperref, but the TeX Live
-% 2026 hyperxmp refuses to load unless hyperref comes first. Preloading hyperref with the class's
-% own options avoids editing the official class (which must stay verbatim).
+% Compatibility preload: the 2021 class loads hyperxmp before hyperref, which current hyperxmp
+% rejects; preload hyperref with the class's own options instead of editing the class.
 \PassOptionsToPackage{bookmarksnumbered,unicode}{hyperref}
 \RequirePackage{hyperref}
 \documentclass[sigconf]{cidr-2027}
 
 \setcopyright{iw3c2w3}
 
-\title{Page-Level Pruning for Apache Iceberg Tables: Benefit, Cost, and Today's Readers}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+
+% Verification notes mandated in paper/refs.bib (note = {verified <url> <date>}) are not
+% typeset in the bibliography; the ACM bst only defines \shownote when it is undefined.
+\providecommand{\shownote}[1]{}
+
+% Generated numeric macros (paper/data/numbers.tex, written by the Scala numbers tool from the
+% committed CSV summaries). Never type a measured number by hand; use these macros.
+\providecommand{\datadir}{data}
+\input{data/numbers}
+
+\title{When Do Page Indexes Help Apache Iceberg?\\
+A Measurement Study of Parquet Page-Level Pruning}
 
 \author{Shekh Ahammed Adnan Bashir}
 \affiliation{%
@@ -24,43 +37,33 @@
 
 \begin{document}
 
-% Generated numeric macros (paper/data/numbers.tex, written by the Scala numbers tool from the
-% committed CSV summaries). Never type a measured number by hand; use these macros.
-\input{data/numbers}
-
 \begin{abstract}
-TODO: written only after Gate G4 fixes the thesis; no result numbers exist yet, and none may
-appear here until they come from a file in \texttt{paper/data/}.
+Parquet files can carry optional per-page bounds (ColumnIndex/OffsetIndex), and several engines
+now use them to skip pages, while Apache Iceberg scan planning prunes only at file granularity.
+We measure when page-level pruning pays on Iceberg tables with an I/O-accounting harness that
+toggles three pruning levels---Iceberg file planning, Parquet row-group statistics, and the
+page index---while checking result equality and byte arithmetic against independently computed
+chunk sizes. Across TPC-H SF1/SF10 and NYC TLC taxi data, page pruning cuts rows decoded by up
+to 97\% and bytes by 24--80\% for selective predicates on sorted or time-ordered files, but its
+byte-level net benefit turns negative at 10\% or higher selectivity, for uncorrelated columns,
+and whenever writers omit page indexes: Trino 484 emits none, Spark/Iceberg emits both at
+about 0.11\% of data bytes. Stock Trino 484 page-prunes on Spark-written files and cannot on
+Trino-written ones. Page indexes are a conditional optimization governed by selectivity,
+layout and writer support.
 \end{abstract}
 
-\keywords{TODO}
+\keywords{Apache Iceberg, Apache Parquet, page index, column index, data skipping, storage layout}
 
 \maketitle
 
-\section{Introduction}
-TODO. (Generated number macros available; e.g.\ \PilotSortedPointPagesBytes{} from
-\texttt{paper/data/numbers.tex}.)
-
-\section{Background}
-TODO.
-
-\section{Approach}
-TODO.
-
-\section{Methodology}
-TODO.
-
-\section{Results}
-TODO.
-
-\section{Discussion}
-TODO.
-
-\section{Related Work}
-TODO.
-
-\section{Conclusion}
-TODO.
+\input{sections/intro}
+\input{sections/background}
+\input{sections/approach}
+\input{sections/methodology}
+\input{sections/results}
+\input{sections/discussion}
+\input{sections/related}
+\input{sections/conclusion}
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{refs}

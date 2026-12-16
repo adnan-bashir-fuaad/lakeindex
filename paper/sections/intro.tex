@@ -1,0 +1,34 @@
+\section{Introduction}
+
+Open lakehouse tables sit on two metadata layers. Apache Iceberg~\cite{iceberg-spec} tracks
+snapshots, manifests and per-file column metrics, so a scan can prune files whose bounds cannot
+match a predicate. Apache Parquet~\cite{parquet-pageindex} adds a finer layer: optional
+per-page min/max bounds (ColumnIndex) and page locations (OffsetIndex) stored near the footer.
+Engines are beginning to use this page index in practice: DuckDB 2.0 reads and writes it
+\cite{duckdb-parquet-overview}, Amazon Athena supports Parquet column indexing on Iceberg tables
+since November 2025~\cite{athena-release-notes-2025,athena-docs-colindex}, and the pinned
+Trino 484 Iceberg connector wires the column index into its Parquet reader~\cite{trino484src};
+Athena's documentation itself notes that it works best for selective filters on sorted
+columns~\cite{athena-docs-colindex}. Yet Iceberg's own Parquet reader, used by Spark/Iceberg,
+prunes only at row-group granularity~\cite{iceberg-parquet-1120-src}, and writers disagree on
+whether page indexes exist in files at all.
+
+This paper asks a measurement question: \emph{when do page indexes actually help Iceberg?} We
+build an I/O-accounting scan harness in Scala that combines genuine Iceberg Java scan planning
+with a parquet-mr reader and toggles three pruning levels---file-level (L1), row-group
+statistics (L2), and page-level via ColumnIndex/OffsetIndex (L3)---counting every byte read on
+an instrumented input stream, and enforcing two gates on every run: every level must return the
+full-scan row count, and L1 data bytes must equal footer-declared chunk sizes summed
+independently. We run the harness on TPC-H SF1 (seven layouts, seven predicates), SF10
+(metadata-only potential), and a real dataset (NYC TLC Yellow Taxi), and complement it with a
+writer study and stock-Trino 484 end-to-end measurements.
+
+\paragraph{Contributions.} (i) An open, correctness- and accounting-gated measurement of
+page-level pruning on Iceberg across layouts, page/row-group/file sizes, and predicate
+selectivities; (ii) the finding that byte savings are conditional while decode savings are
+large: on sorted SF1, a point lookup drops from 36 to 1 page and 701,235 to 20,000 rows, with
+bytes falling 24\%; at 10\% selectivity page indexes cost more bytes than they save; (iii) a
+writer-status finding: Trino 484 writes no page indexes at all (0/80 sampled chunks), while
+Spark/Iceberg writes both structures on every chunk at 0.11\% of data bytes; (iv) the
+observation that stock Trino 484 already page-prunes on Spark-written files and cannot on its
+own. We conclude with recommendations for writers and readers.

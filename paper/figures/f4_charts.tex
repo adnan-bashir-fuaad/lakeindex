@@ -1,0 +1,20 @@
+% F4 — SF1 sorted layout: L1 vs L3 bytes fetched across selectivities (pgfplots, CSV data).
+\begin{tikzpicture}
+  \begin{loglogaxis}[
+      width=0.95\columnwidth,
+      height=5.4cm,
+      xlabel={selectivity (\% of rows)},
+      ylabel={bytes fetched},
+      legend pos=north west,
+      legend style={font=\tiny, draw=none, fill=none},
+      grid=major,
+      tick label style={font=\tiny},
+      label style={font=\scriptsize}]
+    \addplot[mark=*, thick] table[col sep=comma, x=selectivity_pct, y=l1_bytes]
+      {\datadir/fig-sweep-sorted.csv};
+    \addlegendentry{L1 files}
+    \addplot[mark=square, thick, dashed] table[col sep=comma, x=selectivity_pct, y=l3_bytes]
+      {\datadir/fig-sweep-sorted.csv};
+    \addlegendentry{L3 pages}
+  \end{loglogaxis}
+\end{tikzpicture}

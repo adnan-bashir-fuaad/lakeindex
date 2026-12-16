@@ -45,14 +45,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
-- Research paper track (Phase R, 2026-12-16): **G4 approved (b) conditional gains (D40)**; key
-  gaps done: SF1 factor sweep (147 rows), `numbers.tex` generator (134 macros, deterministic),
-  stock-Trino 484 end-to-end reference, SF10 metadata-only analysis, and the real dataset
-  (D39: NYC TLC Yellow Taxi 2024-01+02, 42 rows, gates green, `paper/data/taxi-sweep.csv`,
-  `paper/DATASETS.md`). Remaining gaps to declare as limitations at G5 unless run: six-query
-  TPC-H end-to-end suite, object-store latency/bandwidth model (and harness latency reps),
-  Hilbert clustering. Ready for **G5** (paper body, figures, slides) on go-ahead. The
-  product-track next item above is unchanged.
+- Research paper track (Phase R, 2026-12-16): **G5 complete — paper and slides built.**
+  `paper/main.pdf` (CIDR 2027 class, 5 pages incl. references, 8 sections, 4 TikZ/pgfplots
+  figures from CSV, 135 generated macros, all citations resolved); `presentation/slides.pdf`
+  (17 frames, speaker notes); `CLAIMS.md` 32 rows; `REPRODUCE.md` artifact package + link
+  placeholder + license TODO. All gates G1–G5 done; remaining gaps declared as limitations in
+  the paper (six-query end-to-end, harness latency reps, object-store latency model, Hilbert).
+  The product-track next item above is unchanged.
 
 ---
 
@@ -495,15 +494,25 @@ items.
   approved thesis (b) conditional gains on 2026-12-16 and chose to run the key gaps first.
 - [x] G4 — STOP: results summary, thesis choice. Approved (b) 2026-12-16.
 
-- [ ] R5.1 (G5) paper sections per the brief's structure; TikZ F1–F4 from CSV; `paper/CLAIMS.md`
+- [x] R5.1 (G5) paper sections per the brief's structure; TikZ F1–F4 from CSV; `paper/CLAIMS.md`
   covers every number; no TODO left in the body; page budget respected.
-- [ ] R5.2 (G5) Beamer 16:9 talk (15–18 slides) + 10-minute variant sharing the paper's figures;
-  speaker notes; no number absent from the paper. Verify: `make slides`.
-- [ ] R5.3 (G5) reproducibility package (`REPRODUCE.md`, scripts, license, artifact-link
-  placeholder). Verify: every listed command runs or is marked unavailable.
-- [ ] R5.4 (G5) final checks: `make paper` + `make slides` exit 0; every \cite resolves; every bib
+  Evidence: `paper/main.tex` + 8 `sections/*.tex` + `figures/f1..f4`; 5 pages including
+  references (CIDR limit 6); 135 generated macros; `CLAIMS.md` 32 rows; no TODO in body.
+- [x] R5.2 (G5) Beamer 16:9 talk (15–18 slides) + 10-minute variant sharing the paper's figures;
+  speaker notes; no number absent from the paper. Verify: `make slides` — 17 pages (title + 16
+  frames; related-work frame behind `\longtalkfalse` for the 10-minute variant), numbers via
+  the same `numbers.tex` macros, speaker notes on every frame.
+- [x] R5.3 (G5) reproducibility package (`REPRODUCE.md`, scripts, license, artifact-link
+  placeholder). Verify: every listed command runs or is marked unavailable. Evidence:
+  `REPRODUCE.md` Artifact package section (artifact-link placeholder; license marked TODO,
+  not asserted); all listed commands ran during G3–G4.
+- [x] R5.4 (G5) final checks: `make paper` + `make slides` exit 0; every \cite resolves; every bib
   entry verified; mandatory template blocks present; reviewer-style critique of the weakest claims.
-- [ ] G5 — STOP: final report.
+  Evidence: `make paper` exit 0 (5 pages, no undefined citations; remaining warnings listed in
+  the G5 report); `make slides` exit 0 (17 pages); 23/23 bib entries carry
+  `note = {verified ...}`; template blocks present (class copyright, abstract, keywords,
+  single-blind author block).
+- [x] G5 — STOP: final report.
 
 ---
 

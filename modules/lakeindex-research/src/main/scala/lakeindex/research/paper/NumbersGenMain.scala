@@ -558,6 +558,8 @@ object NumbersGenMain {
         taxiCell("unsorted", "pickup-minute", "L1-files", "bytes_fetched")
       macros += "TaxiUnsortedMinuteRows" ->
         taxiCell("unsorted", "pickup-minute", "L1-files", "rows_decoded")
+      macros += "TaxiUnsortedMinutePagesBytes" ->
+        taxiCell("unsorted", "pickup-minute", "L3-pages", "bytes_fetched")
     }
 
     // --- derived percentages ----------------------------------------------
@@ -588,7 +590,44 @@ object NumbersGenMain {
         rendered.mkString("\n") + "\n"
     val out = dataDir.resolve("numbers.tex")
     Files.writeString(out, content, StandardCharsets.UTF_8)
-    println(s"numbers: wrote ${rendered.length} macros to $out")
+    // Plot-ready CSV for the pgfplots figure: SF1 sorted layout, L1 vs L3 across selectivities.
+    val sweepTable = parseCsv(dataDir.resolve("sweep-summary.csv"))
+    val sortedRows = sweepTable.where("layout" -> "sorted")
+    def sweepCellFor(predicate: String, level: String, column: String): String =
+      sortedRows
+        .find(row => row.get("predicate").contains(predicate) && row.get("level").contains(level))
+        .flatMap(_.get(column))
+        .getOrElse("0")
+    val plotPredicates =
+      Vector(
+        "shipdate-point",
+        "shipdate-0.1pct",
+        "shipdate-1pct",
+        "shipdate-10pct",
+        "shipdate-50pct"
+      )
+    val plotLines =
+      Vector("label,selectivity_pct,rows_matched,l1_bytes,l3_bytes,pages_l1,pages_l3") ++
+        plotPredicates.map { predicate =>
+          val matched = sweepCellFor(predicate, "L1-files", "rows_matched").toDouble
+          val total = sweepCellFor(predicate, "L1-files", "table_rows").toDouble
+          val pct = if (total == 0.0d) 0.0d else 100.0d * matched / total
+          Vector(
+            predicate,
+            f"$pct%.3f",
+            matched.toLong.toString,
+            sweepCellFor(predicate, "L1-files", "bytes_fetched"),
+            sweepCellFor(predicate, "L3-pages", "bytes_fetched"),
+            sweepCellFor(predicate, "L1-files", "pages_read"),
+            sweepCellFor(predicate, "L3-pages", "pages_read")
+          ).mkString(",")
+        }
+    Files.writeString(
+      dataDir.resolve("fig-sweep-sorted.csv"),
+      plotLines.mkString("", "\n", "\n") + "\n",
+      StandardCharsets.UTF_8
+    )
+    println(s"numbers: wrote ${rendered.length} macros to $out and fig-sweep-sorted.csv")
   }
 
   private def int(row: Map[String, String], column: String): Long =
