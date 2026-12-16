@@ -64,7 +64,11 @@ services:
     <<: *arm64
     image: ${POLARIS_IMAGE:?set POLARIS_IMAGE via versions.env and make}
     restart: unless-stopped
-    mem_limit: 1g
+    # The image runs the JVM with -XX:MaxRAMPercentage=80 (heap up to 80% of this limit); at a
+    # 1 GiB limit heap + non-heap crossed 1 GiB and the kernel OOM-killed the container during
+    # bench-quick stage 6 (Docker oom event 2026-12-16 06:21:55Z, idle RSS 417 MiB). Raised to
+    # 2 GiB (PLAN D41; ARCHITECTURE §11.1).
+    mem_limit: 2g
     depends_on:
       postgres:
         condition: service_healthy

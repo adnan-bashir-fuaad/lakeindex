@@ -537,10 +537,10 @@ the Measurements log. Do not treat them as measured facts.
 | macOS + background apps | host | ~5 GiB (not controlled) |
 | Container VM total | VM | 12 GiB cap |
 | · Trino | container | heap 4 GiB, container limit ~5.5 GiB |
-| · Polaris | container | ~1 GiB |
+| · Polaris | container | 2 GiB (raised from 1 GiB after a measured OOM at 1 GiB, PLAN D41) |
 | · PostgreSQL | container | ~0.5 GiB |
 | · RustFS | container | ~0.5 GiB |
-| · VM kernel / page-cache slack | VM | remainder (~4.5 GiB) |
+| · VM kernel / page-cache slack | VM | remainder (~3.5 GiB) |
 | LakeIndex control plane | host JVM | heap 1 GiB |
 | Spark `local[4]` maintenance | host JVM | heap 3 GiB; runs only in stage 5, when Trino is idle |
 

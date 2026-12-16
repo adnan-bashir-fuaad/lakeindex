@@ -18,40 +18,29 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 7 implemented; timeout-drill regression added (2026-12-16); full exit-gate run
-  still incomplete** — the full `make bench-quick` attempt on 2026-12-16 failed in stage 6:
-  `make doctor` passed 7/0/0 (AC power, 0 s clock skew, 12 GiB Colima VM), stages 1–5 completed
-  within their allocations (preflight 916 ms, profiling 3,406 ms, plan 123 ms, copy 6,412 ms,
-  rewrite 20,013 ms; bootstrap `sbt benchmark/stage` 4 s; report written 41 s after make start,
-  51 s to process exit), then the 1 GiB Polaris container was OOM-killed (Docker `container oom`
-  event at 06:21:55.779Z), auto-restarted and lost its in-memory catalog (D12). The report
-  `bench/results/bench-quick-20261216T062119Z.{md,json,csv}` is a valid `Failed` partial report:
-  equivalence `notRun`, 0 measured query rows, aggregates `unavailable`, AC power, no thermal
-  warnings. The full measured run has still not completed.
-- Timeout-drill regression (P17, 2026-12-16): `LAKEINDEX_BENCH_DEADLINE` is a shrink-only
-  environment override (D36). New automated coverage passes: `benchmark/test` 96 tests in 16
-  suites (env override, executor cancellation, partial-report writing/repeatability, cooperative
-  grace unwinding), live Trino integration test `TrinoTimeoutCancellationItSpec` (4 s shrunk
-  deadline → JDBC cancel → Trino `USER_CANCELED`), and `SparkMaintenanceBackendItSpec` 8 tests
-  including cancellation arriving as a rewrite commit completes (committed snapshot remains valid
-  and is recorded with `cancellationRequested`). The local Polaris catalog was recreated with
-  `make bootstrap` after the OOM restart so these integration tests could run.
-- Next item: Phase 7 exit gate — all four exit-gate conditions remain unticked. Resolve the Polaris
-  OOM and in-memory state loss, re-seed `bench_base`, remove stale inventory rows and re-sync
-  (D24), then get a completed full `make bench-quick` run on AC power with the lid open (≤ 30 min
-  start-to-report, all six queries equivalent, report repeatability on the target laptop) and
-  record the numbers in the Measurements log.
-- Blockers: Polaris OOM at its 1 GiB `mem_limit` during stage 6; after the restart `bench_base`
-  and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
-  recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
-  measurement; power/thermal capture now lands in the benchmark report).
+- Phase: **Phase 7 exit gate passed (2026-12-16)** — the full `make bench-quick` completed
+  twice on AC power on the target laptop. Root cause of the earlier failure fixed: the Polaris
+  image runs its JVM with `-XX:MaxRAMPercentage=80`, so at the 1 GiB container limit heap plus
+  non-heap crossed 1 GiB and the kernel OOM-killed it during stage 6; the limit is now 2 GiB
+  (D41, ARCHITECTURE §11.1). After the container recreation the catalog was bootstrapped,
+  stale LakeIndex inventory rows were truncated (D24), `bench_base` re-seeded, and Trino
+  restarted to drop its cached OAuth token (D41 operational note). Run 1
+  (`bench-quick-20261216T172329Z`): 63 s wall from make start to exit, completed, 6/6
+  equivalent (Q3 LIMIT identical), bytes-read reduction 0.6113, latency ratio 0.9533, AC
+  power, no thermal warnings. Run 2 (`bench-quick-20261216T172555Z`, repeatability): 56 s
+  wall, completed, equivalent, bytes-read reduction 0.6123, latency ratio 1.0275; Polaris
+  815.6 MiB / 2 GiB, `RestartCount=0`, `OOMKilled=false`. Reports under `bench/results/`
+  (gitignored); numbers in the Measurements log.
+- Remaining product-track items: Phase 0b residuals (peak memory measurement during a full
+  run — partly observable via `docker stats`), the optional `bench_ctrl` control variant
+  (D11, off by default), and the deferred Phase 8/9 items (index registry and engine
+  integration roadmap — deferred until a benchmark-backed need).
 - Research paper track (Phase R, 2026-12-16): **G5 complete — paper and slides built.**
   `paper/main.pdf` (CIDR 2027 class, 5 pages incl. references, 8 sections, 4 TikZ/pgfplots
   figures from CSV, 135 generated macros, all citations resolved); `presentation/slides.pdf`
   (17 frames, speaker notes); `CLAIMS.md` 32 rows; `REPRODUCE.md` artifact package + link
   placeholder + license TODO. All gates G1–G5 done; remaining gaps declared as limitations in
   the paper (six-query end-to-end, harness latency reps, object-store latency model, Hilbert).
-  The product-track next item above is unchanged.
 
 ---
 
@@ -352,16 +341,22 @@ Exit gate:
   Verify: `sbt benchmark/test`; `make bench-quick` executed and its report inspected
 
 Exit gate (all must be true, measured on the target laptop):
-- [ ] Wall clock ≤ 30 minutes from `make bench-quick` start to report written.
-- [ ] All six queries are equivalent between variants.
-- [ ] Report generation is repeatable; a forced-timeout run produces a valid partial report.
-  Evidence (partial, not the measured gate): 30 s `--deadline` trial and 3 s `make bench-quick`
-  trial both wrote valid `TimedOut` partial reports (JSON/CSV/Markdown) with completed stages
-  preserved and unavailable tail metrics; `TimeoutDrillSpec` now verifies valid partial-report
-  files in all three formats and deterministic rendering for a fixed snapshot, and
-  `TrinoTimeoutCancellationItSpec` exercises the shrink-only deadline override against live
-  Trino. The measured full run and target-laptop repeatability check remain.
-- [ ] Results recorded in the Measurements log (honest numbers, including regressions).
+- [x] Wall clock ≤ 30 minutes from `make bench-quick` start to report written.
+  Evidence (2026-12-16): run 1 = 63 s from make start to process exit (report generated
+  17:24:17.817Z, plan stamp 17:23:29Z), run 2 = 56 s; stage sums 47.8 s and 40.6 s against the
+  27 min hard deadline. Reports `bench/results/bench-quick-20261216T172329Z.md` and
+  `bench-quick-20261216T172555Z.md` (gitignored).
+- [x] All six queries are equivalent between variants.
+  Evidence: both completed runs report equivalence `equivalent` with 3/3 repetition pairs for
+  q01, q03, q06, q12, q14, q19 and 3/3 ordered comparisons identical for the Q3 LIMIT, at
+  relative tolerance 1e-9 (digest 9657db0913be6e126943f466395390315682f8c3084e5dd8d1e7dd91c827f421).
+- [x] Report generation is repeatable; a forced-timeout run produces a valid partial report.
+  Evidence: two consecutive full runs on the target laptop both completed with the same
+  structure and consistent aggregates (bytes-read reduction 0.6113 vs 0.6123; latency ratio
+  0.9533 vs 1.0275); earlier forced-timeout trials produced valid TimedOut partial reports
+  (30 s and 3 s drills, `TimeoutDrillSpec`, `TrinoTimeoutCancellationItSpec`).
+- [x] Results recorded in the Measurements log (honest numbers, including regressions).
+  Evidence: two full-run measurement rows logged 2026-12-16 (D41 fix rows included).
 
 ---
 
@@ -560,6 +555,7 @@ items.
 | D38 | Research-paper venue: **CIDR 2028** (user decision 2026-12-16); PVLDB rolling submission recorded as fallback. As of 2026-12-16 no CIDR 2028 call exists (`cidrdb.org/cidr2028/` 404); the latest official CIDR 2027 call and class (`cidr-2027.cls`, verbatim at `paper/cidr-2027.cls`) are the working template — ≤6 pages including references and appendix, ACM sigconf, single-blind, deadline 2026-08-04 (passed). Verified facts in `paper/VENUE.md`; submission deadline open until the CIDR 2028 call is published | venue decided 2026-12-16; deadline open |
 | D39 | Real-world dataset for RQ2: **NYC TLC Yellow Taxi trip records**, months 2024-01 and 2024-02 (5,972,150 rows), official source https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page and Parquet URLs on d37ci6vzurychx.cloudfront.net verified 2026-12-16. License: TLC page states no explicit license (accuracy disclaimer only); NYC Open Data Law says city data is "open by default" (nyc.gov opendata page); the city Terms of Use reserves City IP generally and states no explicit open-data license — recorded honestly in `paper/DATASETS.md`; used for research with attribution | decided 2026-12-16 |
 | D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | decided (b) conditional gains 2026-12-16 (user approval); gaps to run first: SF10 metadata-only, real dataset (D39), Trino reference (done 2026-12-16) |
+| D41 | Polaris container memory limit raised 1 GiB → 2 GiB (`docker-compose.yml`; ARCHITECTURE §11.1: Polaris row and slack ~4.5 → ~3.5 GiB). Root cause of the stage-6 OOM: the Polaris image runs its JVM with `-XX:MaxRAMPercentage=80`, so heap (up to 819 MiB at 1 GiB) plus non-heap crossed 1 GiB and the kernel OOM-killed the container (idle RSS measured 417 MiB; after the fix 815.6 MiB at 2 GiB with 0 OOM kills across two full runs). Operational note: after the Polaris container is recreated, restart Trino to drop its cached OAuth token signed by the previous instance (bench-seed otherwise fails with `Unauthorized`); then `make bootstrap`, truncate the stale LakeIndex inventory tables (D24 — operational state only), and re-seed `bench_base` | decided 2026-12-16 |
 
 ## Measurements log
 
@@ -636,3 +632,6 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Stock-Trino 484 end-to-end reference (trino-jdbc, 1 warm-up + 5 reps, alternating table order; `paper/data/trino-reference.csv`) | 30 rows all `FINISHED`, counts correct (2,550 / 75,292 / 546,395). Point: unsorted 13,032,995 B / 6,001,215 processed rows / median 67.0 ms (CPU 23–73 ms) → sorted 53,285 B / 20,000 rows / 42.3 ms (CPU 2–3 ms), −99.6 % bytes. Month: 13,032,995 B / 6,001,215 rows / 63.2 ms → 53,431 B / 100,000 rows / 41.6 ms. Discount: 6,653,862 B → 3,099,278 B, median 53.3 → 68.3 ms. Confirms stock Trino 484 page-prunes through the column index on Spark-written files and cannot on Trino-written files. AC power, no thermal warnings; local RustFS; single-run session, not randomized beyond alternating table order | 2026-12-16 | working tree |
 | SF10 metadata-only pruning potential (`make paper-sf10`; `paper/data/sf10-metadata-potential.csv`, footers + page indexes only) | TPCH SF10 lineitem 59,986,052 rows; unsorted 107 files (Trino CTAS, no page indexes): no pruning at any level, 90,954,257 B est. Sorted (118 input files / 1,684,577,279 B rewritten, 16 MiB files, 1 RG, 27 pages/file): point 1 file/523,208 rows, 3 of 27 pages, 60,000 rows kept, est. bytes 4,948 → 3,696 (+665 index B); 1 %: 2 files, 59→33 pages, 10,171 → 8,818 B; 10 %: 12 files, 359→323 pages, 61,322 → 59,437 B; 50 %: 53 files, 1,610→1,606 pages, 272,137 → 271,932 B; receipt-1 %: 3 files, 89→69 pages, 1,254,438 → 981,475 B; conj: 718→646 pages, 3,175,211 → 2,860,686 B. Job ≈ 3 min wall (Spark rewrite uptime 86 s; analysis 6 s); page-byte estimate excludes page headers (slight underestimate). AC power, no thermal warnings | 2026-12-16 | working tree |
 | NYC TLC Yellow Taxi real-dataset sweep (`make paper-taxi`; `paper/data/taxi-sweep.csv`; 2024-01+02, 5,972,150 rows; 42 rows, both gates green) | Sorted by tpep_pickup_datetime (7 input files / 95,426,416 B rewritten): pickup-minute: L1 2,673,358 B / 1,090,322 rows / 55 pages → L3 827,047 B / 40,000 rows / 2 pages (index 1,883 B); 2h/14h: L1 2,536,530 → 774,762 / 836,756 B (1/3 pages); 6d (≈10 %): → 1,823,776 B (28 pages, 560,000 rows); 30d (≈48 %): 7,721,541 → 7,458,488 B (145/154 pages); dropoff-14h: 3,803,842 → 1,581,755 B (8 pages, 160,000 rows); conj-6d-fare: 3,721,550 → 2,506,847 B (56/100 pages). Unsorted table (Spark-written, page indexes present, implicit source time order): pickup-minute L1 11,662,554 B / 2,984,472 rows → L3 3,551,490 B / 140,000 rows / 7 pages. Run ≈ 4 min incl. download | 2026-12-16 | working tree |
+| Polaris memory headroom fix (D41) | Root cause: Polaris image runs the JVM with `-XX:MaxRAMPercentage=80`; at the 1 GiB container limit heap (up to 819 MiB) plus non-heap crossed 1 GiB and the kernel OOM-killed it in stage 6. Idle RSS at 1 GiB limit 417.1 MiB. After raising `mem_limit` to 2 GiB: Polaris RSS 815.6 MiB / 2 GiB after full run 2, `RestartCount=0`, `OOMKilled=false` across both runs; `make doctor` 7 passed / 0 warnings / 0 failed (AC power, 0 s clock skew, 12.0 GiB Colima VM). Trino restarted once after the Polaris recreation to drop its cached OAuth token | 2026-12-16 | b640e45 + working tree |
+| Full `make bench-quick` run 1 (AC power; Colima 12 GiB; JDK 21.0.13.1) | exit 0, status `completed`; wall 63 s from make start to process exit (plan stamp 17:23:29Z, report generated 2026-12-16T17:24:17.817559Z); stages: preflight 994 ms, profiling 5,442 ms, plan 720 ms, copy 7,636 ms, rewrite 19,773 ms, measure 13,169 ms, report 22 ms (0 ms overrun each; contingency remaining 180,000 ms); equivalence `equivalent` (q01/q03/q06/q12/q14/q19 3/3 repetition pairs; q03 3/3 ordered comparisons identical; tolerance 1e-9; digest 9657db0913be6e126943f466395390315682f8c3084e5dd8d1e7dd91c827f421); bytes-read reduction 0.6113; latency ratio 0.9533; reducedRepetitions=false; suspectThermalState=false; timeout=false; AC power at start and end; no thermal warnings; advisor plan `0ec53c9f…` (2 actions); report `bench/results/bench-quick-20261216T172329Z.{md,json,csv}` | 2026-12-16 | b640e45 + D41 working tree |
+| Full `make bench-quick` run 2 — repeatability (same profile) | exit 0, status `completed`; wall 56 s from make start to process exit; stages: preflight 731 ms, profiling 2,926 ms, plan 105 ms, copy 6,010 ms, rewrite 19,706 ms, measure 11,054 ms, report 20 ms; equivalence `equivalent` (all six 3/3; q03 ordered identical); bytes-read reduction 0.6123; latency ratio 1.0275 (slightly worse than base — recorded honestly); reducedRepetitions=false; suspectThermalState=false; timeout=false; AC power; no thermal warnings; Polaris 815.6 MiB / 2 GiB, `RestartCount=0`, `OOMKilled=false` after the run; report `bench/results/bench-quick-20261216T172555Z.{md,json,csv}` | 2026-12-16 | b640e45 + D41 working tree |
