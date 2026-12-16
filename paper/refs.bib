@@ -1,4 +1,216 @@
-% refs.bib — verified references only.
-% Every entry must carry: note = {verified <url> <date>} after checking the publisher / DBLP /
-% ACM DL / arXiv page. Unverifiable entries are deleted, not guessed (paper/BRIEF.md §0).
-% Populated at Gate G2.
+% refs.bib — verified references only (paper/BRIEF.md §0).
+% Every entry carries note = {verified <url> <date>}: the page was checked on that date.
+% Notes are plain text. BibTeX turns \url{} and \_ into raw text in \shownote, so an underscore
+% inside note text is written \textunderscore{} (BibTeX passes that macro through). The url
+% field carries the machine-readable URL.
+% Populated at Gate G2 (2026-12-16). Unverifiable leads are listed in
+% paper/related-work-notes.md ("Unverified / dropped leads") and are not cited.
+
+% ---------------------------------------------------------------------------
+% Lakehouse, table formats, columnar formats
+% ---------------------------------------------------------------------------
+
+@inproceedings{armbrust2021lakehouse,
+  author    = {Armbrust, Michael and Ghodsi, Ali and Xin, Reynold and Zaharia, Matei},
+  title     = {Lakehouse: A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics},
+  booktitle = {11th Annual Conference on Innovative Data Systems Research (CIDR '21)},
+  year      = {2021},
+  address   = {Online},
+  url       = {https://www.cidrdb.org/cidr2021/papers/cidr2021_paper17.pdf},
+  note      = {verified https://www.cidrdb.org/cidr2021/papers/cidr2021\textunderscore{}paper17.pdf 2026-12-16}
+}
+
+@article{armbrust2020delta,
+  author  = {Armbrust, Michael and Das, Tathagata and Sun, Liwen and Yavuz, Burak and Zhu, Shixiong
+             and Murthy, Mukul and Torres, Joseph and van Hovell, Herman and Ionescu, Adrian
+             and {\L}uszczak, Alicja and {\'S}wi{\k{a}}tkowski, Micha{\l} and Szafra{\'n}ski, Micha{\l}
+             and Li, Xiao and Ueshin, Takuya and Mokhtar, Mostafa and Boncz, Peter and Ghodsi, Ali
+             and Paranjpye, Sameer and Senster, Pieter and Xin, Reynold and Zaharia, Matei},
+  title   = {Delta Lake: High-Performance ACID Table Storage over Cloud Object Stores},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {13},
+  number  = {12},
+  pages   = {3411--3424},
+  year    = {2020},
+  doi     = {10.14778/3415478.3415560},
+  url     = {https://www.vldb.org/pvldb/vol13/p3411-armbrust.pdf},
+  note    = {verified https://www.vldb.org/pvldb/vol13/p3411-armbrust.pdf 2026-12-16}
+}
+
+@inproceedings{moerkotte1998sma,
+  author    = {Moerkotte, Guido},
+  title     = {Small Materialized Aggregates: A Light Weight Index Structure for Data Warehousing},
+  booktitle = {Proceedings of the 24th International Conference on Very Large Data Bases (VLDB 1998)},
+  year      = {1998},
+  address   = {New York, USA},
+  pages     = {476--487},
+  url       = {https://www.vldb.org/conf/1998/p476.pdf},
+  note      = {verified https://www.vldb.org/conf/1998/p476.pdf and TOC https://www.vldb.org/conf/1998/toc.pdf 2026-12-16}
+}
+
+@article{zeng2023columnar,
+  author  = {Zeng, Xinyu and Hui, Yulong and Shen, Jiahong and Pavlo, Andrew and McKinney, Wes and Zhang, Huanchen},
+  title   = {An Empirical Evaluation of Columnar Storage Formats},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {17},
+  number  = {2},
+  pages   = {148--161},
+  year    = {2023},
+  doi     = {10.14778/3626292.3626298},
+  url     = {https://www.vldb.org/pvldb/vol17/p148-zeng.pdf},
+  note    = {verified https://www.vldb.org/pvldb/vol17/p148-zeng.pdf 2026-12-16}
+}
+
+% ---------------------------------------------------------------------------
+% Skipping metadata / auxiliary indexes (sidecar, spatial, learned-adjacent)
+% ---------------------------------------------------------------------------
+
+@misc{tashma2020extensible,
+  author       = {Ta-Shma, Paula and Khazma, Guy and Lushi, Gal and Feder, Oshrit},
+  title        = {Extensible Data Skipping},
+  year         = {2020},
+  howpublished = {arXiv:2009.08150},
+  url          = {https://arxiv.org/abs/2009.08150},
+  note         = {verified https://arxiv.org/abs/2009.08150 2026-12-16}
+}
+
+@inproceedings{stoian2026mlskip,
+  author    = {Stoian, Mihail and Gerarts, Mark and Ginter, Pascal and Zimmerer, Andreas
+               and Van den Bussche, Jan and Kipf, Andreas},
+  title     = {{MLSkip}: Data Skipping for {ML} Filters via Lightweight Metadata},
+  booktitle = {7th International Workshop on Applied AI for Database Systems and Applications (AIDB 2026)},
+  year      = {2026},
+  note      = {arXiv:2606.03946; verified https://arxiv.org/abs/2606.03946 2026-12-16}
+}
+
+@misc{saeedan2022spatialparquet,
+  author       = {Saeedan, Majid and Eldawy, Ahmed},
+  title        = {Spatial Parquet: A Column File Format for Geospatial Data Lakes [Extended Version]},
+  year         = {2022},
+  howpublished = {arXiv:2209.02158},
+  url          = {https://arxiv.org/abs/2209.02158},
+  note         = {verified https://arxiv.org/abs/2209.02158 2026-12-16; shorter version at SIGSPATIAL '22 (DOI 10.1145/3557915.3561038)}
+}
+
+@misc{jain2026filteredvector,
+  author       = {Jain, Rakesh and Griffin, Thomas and Zawad, Syed},
+  title        = {Filtered Vector Search in a Disaggregated Lakehouse: Composing Table-Format Pruning with Per-File ANN},
+  year         = {2026},
+  howpublished = {arXiv:2608.05441},
+  url          = {https://arxiv.org/abs/2608.05441},
+  note         = {verified https://arxiv.org/abs/2608.05441 2026-12-16}
+}
+
+% ---------------------------------------------------------------------------
+% Format specifications and official documentation (status quo)
+% ---------------------------------------------------------------------------
+
+@misc{iceberg-spec,
+  author = {{Apache Software Foundation}},
+  title  = {Apache Iceberg Table Specification},
+  url    = {https://iceberg.apache.org/spec/},
+  note   = {verified https://iceberg.apache.org/spec/ (and format/spec.md on GitHub) 2026-12-16}
+}
+
+@misc{iceberg-puffin,
+  author = {{Apache Software Foundation}},
+  title  = {Puffin Spec -- Apache Iceberg},
+  url    = {https://iceberg.apache.org/puffin-spec/},
+  note   = {verified https://iceberg.apache.org/puffin-spec/ 2026-12-16}
+}
+
+@misc{parquet-pageindex,
+  author = {{Apache Software Foundation}},
+  title  = {Page Index -- Apache Parquet file format documentation},
+  url    = {https://parquet.apache.org/docs/file-format/pageindex/},
+  note   = {verified https://parquet.apache.org/docs/file-format/pageindex/ 2026-12-16}
+}
+
+@misc{iceberg-spark-procedures,
+  author = {{Apache Software Foundation}},
+  title  = {Apache Iceberg Documentation: Spark Procedures (rewrite\_data\_files)},
+  url    = {https://iceberg.apache.org/docs/latest/spark-procedures/},
+  note   = {verified https://iceberg.apache.org/docs/latest/spark-procedures/ 2026-12-16}
+}
+
+@misc{trino-docs-parquet-484,
+  author = {{Trino contributors}},
+  title  = {Trino Documentation (release 484): Object storage file formats -- Parquet format configuration properties},
+  url    = {https://trino.io/docs/484/object-storage/file-formats.html},
+  note   = {verified https://trino.io/docs/484/object-storage/file-formats.html 2026-12-16}
+}
+
+@misc{trino-docs-iceberg-484,
+  author = {{Trino contributors}},
+  title  = {Trino Documentation (release 484): Iceberg connector},
+  url    = {https://trino.io/docs/484/connector/iceberg.html},
+  note   = {verified https://trino.io/docs/484/connector/iceberg.html 2026-12-16 (no column-index/page-index option documented)}
+}
+
+@misc{trino484src,
+  author = {{Trino contributors}},
+  title  = {Trino source code, release 484: IcebergPageSourceProvider.java and IcebergSessionProperties.java},
+  url    = {https://github.com/trinodb/trino/tree/484/plugin/trino-iceberg/src/main/java/io/trino/plugin/iceberg},
+  note   = {verified https://raw.githubusercontent.com/trinodb/trino/484/plugin/trino-iceberg/src/main/java/io/trino/plugin/iceberg 2026-12-16}
+}
+
+@misc{duckdb-parquet-overview,
+  author = {{DuckDB contributors}},
+  title  = {DuckDB Documentation 2.0: Parquet Overview},
+  url    = {https://duckdb.org/docs/2.0/data/parquet/overview.html},
+  note   = {verified https://duckdb.org/docs/2.0/data/parquet/overview.html 2026-12-16}
+}
+
+@misc{athena-docs-colindex,
+  author = {{Amazon Web Services}},
+  title  = {Amazon Athena User Guide: Optimize Iceberg tables -- Use Parquet column indexing},
+  url    = {https://docs.aws.amazon.com/athena/latest/ug/querying-iceberg-data-optimization.html},
+  note   = {verified https://docs.aws.amazon.com/athena/latest/ug/querying-iceberg-data-optimization.html 2026-12-16}
+}
+
+@misc{athena-release-notes-2025,
+  author = {{Amazon Web Services}},
+  title  = {Amazon Athena Release Notes (entry of 2025-11-21: Iceberg Parquet column indexing)},
+  url    = {https://docs.aws.amazon.com/athena/latest/ug/release-notes.html},
+  note   = {verified https://docs.aws.amazon.com/athena/latest/ug/release-notes.html 2026-12-16}
+}
+
+@misc{delta-docs-optimizations,
+  author = {{Delta Lake contributors}},
+  title  = {Delta Lake Documentation: Optimizations -- file management, data skipping, Z-Ordering},
+  url    = {https://docs.delta.io/latest/optimizations-oss/},
+  note   = {verified https://docs.delta.io/latest/optimizations-oss/ 2026-12-16}
+}
+
+@misc{hudi-docs-metadata,
+  author = {{Apache Hudi contributors}},
+  title  = {Apache Hudi Documentation: Metadata Table (column stats index, data skipping)},
+  url    = {https://hudi.apache.org/docs/metadata/},
+  note   = {verified https://hudi.apache.org/docs/metadata/ 2026-12-16}
+}
+
+@misc{iceberg-parquet-1120-src,
+  author = {{Apache Software Foundation}},
+  title  = {Apache Iceberg 1.12.0, iceberg-parquet module sources (ReadConf.java, Parquet.java)},
+  url    = {https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-parquet/1.12.0/iceberg-parquet-1.12.0-sources.jar},
+  note   = {verified locally from the Maven Central sources jar 2026-12-16}
+}
+
+% ---------------------------------------------------------------------------
+% Vendor material (Firebolt) -- motivation context only; vendor blog claims,
+% no public specification of the proprietary file format was found.
+% ---------------------------------------------------------------------------
+
+@misc{firebolt-blog-pruning,
+  author = {{Firebolt}},
+  title  = {Making Firebolt Fast By Doing Practically Nothing},
+  url    = {https://www.firebolt.io/blog/making-firebolt-fast-with-pruning},
+  note   = {verified https://www.firebolt.io/blog/making-firebolt-fast-with-pruning 2026-12-16 (vendor blog; author/date not shown on page)}
+}
+
+@misc{firebolt-blog-late-materialization,
+  author = {{Firebolt}},
+  title  = {Pruning even more data with late materialization},
+  url    = {https://www.firebolt.io/blog/pruning-even-more-data-with-late-materialization},
+  note   = {verified https://www.firebolt.io/blog/pruning-even-more-data-with-late-materialization 2026-12-16 (vendor blog; author/date not shown on page)}
+}

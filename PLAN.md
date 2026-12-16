@@ -45,10 +45,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
-- Research paper track (Phase R, 2026-12-16): G1 complete — tooling (TeX Live 2026, D37), official
-  CIDR 2027 class compiling as `paper/main.tex` (no CIDR 2028 call yet, D38), venue facts in
-  `paper/VENUE.md` (CIDR 6-page limit includes references); G1 report delivered, awaiting go-ahead
-  for G2 (literature and gap check). The product-track next item above is unchanged.
+- Research paper track (Phase R, 2026-12-16): G2 complete — `paper/refs.bib` has 23 verified
+  entries (BibTeX-checked), `paper/related-work-notes.md` holds related work, the status-quo
+  table and the gap statement. Key correction: Trino 484's Iceberg connector DOES wire the
+  Parquet column index (`parquet_use_column_index`); Athena supports column indexing on Iceberg
+  (release note 2025-11-21); DuckDB 2.0 reads and writes the page index; Iceberg 1.12.0's own
+  reader is row-group-only. Awaiting go-ahead for G3 (harness + SF1 pilot). The product-track
+  next item above is unchanged.
 
 ---
 
@@ -416,14 +419,22 @@ items.
 - [x] G1 — STOP: report tool status, template status, verified venue facts, recommendation, open
   questions (author details, deadline).
 
-- [ ] R2.1 (G2) `refs.bib` entries all verified (`note = {verified <url> <date>}`); unverifiable
-  entries deleted. Verify: every \cite resolves; spot-check pass.
-- [ ] R2.2 (G2) `paper/related-work-notes.md` (one paragraph per work: what it does / does not do
+- [x] R2.1 (G2) `refs.bib` entries all verified (`note = {verified <url> <date>}`); unverifiable
+  entries deleted. Verify: every \cite resolves; spot-check pass. Evidence: 23 entries, each
+  with a note; clean BibTeX build of a \nocite{*} check document (2026-12-16; only benign
+  empty-publisher/address/year warnings for @misc docs entries). First pages of the key PDFs
+  read directly (two fetch summaries were wrong and corrected: Moerkotte p476 not p357; Delta
+  Lake has 21 authors).
+- [x] R2.2 (G2) `paper/related-work-notes.md` (one paragraph per work: what it does / does not do
   for page-level pruning on Iceberg) + one-paragraph gap statement (if the gap is closed, say so).
-- [ ] R2.3 (G2) engine/writer status-quo table, one verified source per row (Trino
+- [x] R2.3 (G2) engine/writer status-quo table, one verified source per row (Trino
   `parquet.use-column-index` connector scope; Athena column-index announcement; Spark/DuckDB/Iceberg
-  reader behavior; writer defaults).
-- [ ] G2 — STOP: literature notes, gap statement, status-quo table.
+  reader behavior; writer defaults). Evidence: `paper/related-work-notes.md` table — Trino 484
+  Iceberg connector wires `parquet_use_column_index` (source, tag 484); Athena release note
+  2025-11-21 + user guide `use_iceberg_parquet_column_index`; DuckDB 2.0 reads and writes the
+  page index; Iceberg 1.12.0 reader is row-group-only (metrics/dictionary/bloom, sources jar);
+  writer emission pending R3.5.
+- [x] G2 — STOP: literature notes, gap statement, status-quo table.
 
 - [ ] R3.1 (G3) new sbt module `lakeindex-research` (depends on model, catalog-iceberg, parquet;
   nothing depends on it; versions only via Dependencies.scala). Verify: `sbt "research/test"`;
