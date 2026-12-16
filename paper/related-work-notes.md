@@ -144,10 +144,11 @@ indexes pay off on Iceberg, and what is the net benefit and the writer-side stat
 ## User-provided motivation note (2026-12-16)
 
 The user stated the project began to understand "FloeScan" (a component of "FloeDB") and
-FireboltDB's proprietary file format. This is recorded as context only. Publicly verifiable
-material: Firebolt blog posts describe tablet-level lower/upper-bound sketches, clustering
-indexes and late materialization [firebolt-blog-pruning, firebolt-blog-late-materialization]
-(no author/date shown on the pages; vendor claims, not peer-reviewed). Layers/Related Work may
-cite these as vendor material without claiming to reproduce Firebolt internals
-(ARCHITECTURE §6.6). FloeScan/FloeDB and the Firebolt format itself remain uncited until
-verified.
+FireboltDB's proprietary file format, and that their sources for both are Firebolt's YouTube
+discussions and their blog posts (user notes, 2026-12-16). This is recorded as context only.
+Publicly verifiable material: Firebolt blog posts describe tablet-level lower/upper-bound
+sketches, clustering indexes and late materialization [firebolt-blog-pruning,
+firebolt-blog-late-materialization] (no author/date shown on the pages; vendor claims, not
+peer-reviewed). Related Work may cite these as vendor material without claiming to reproduce
+Firebolt internals (ARCHITECTURE §6.6). FloeScan/FloeDB and the Firebolt format itself remain
+uncited until verified.
