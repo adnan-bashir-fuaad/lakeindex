@@ -18,19 +18,25 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 7 implemented (unit- and trial-verified)** — `make bench-quick` runs stages 1–7
-  under one monotonic 27-minute deadline with partial reports, forced-timeout handling, per-stage
-  timing records and the `caffeinate` wrapper. Verified by `sbt benchmark/test` (87 tests, 12
-  suites), a 30 s forced-timeout trial through `./lakeindex-bench` (stages 1–5 completed, valid
-  `TimedOut` partial report) and a 3 s trial through `make bench-quick` (doctor → stage →
-  caffeinate → report). The full measured run has not been executed yet.
-- Next item: Phase 7 exit gate — the full `make bench-quick` run on AC power with the lid open
-  (≤ 30 min start-to-report, all six queries equivalent, forced-timeout report inspected), then
-  record the numbers in the Measurements log.
-- Blockers: Phase 0b residuals remain (peak memory measurement; power/thermal capture now lands
-  in the benchmark report). The local stack is on battery, so the trial reports are marked
-  suspect; the full run needs AC power and an open lid so the Colima VM clock stays inside
-  Iceberg's one-minute commit tolerance (D31).
+- Phase: **Phase 7 implemented; full exit-gate run attempted 2026-12-16 and failed in stage 6** —
+  `make doctor` passed 7/0/0 (AC power, 0 s clock skew, 12 GiB Colima VM). `make bench-quick`
+  completed stages 1–5 within their allocations (preflight 916 ms, profiling 3,406 ms, plan
+  123 ms, copy 6,412 ms, rewrite 20,013 ms; bootstrap `sbt benchmark/stage` 4 s; report written
+  41 s after make start, 51 s to process exit), then failed during stage 6 when the 1 GiB
+  Polaris container was OOM-killed (Docker `container oom` event at 06:21:55.779Z), auto-restarted
+  and lost its in-memory catalog (D12). The report
+  `bench/results/bench-quick-20261216T062119Z.{md,json,csv}` is a valid `Failed` partial report:
+  equivalence `notRun`, 0 measured query rows, aggregates `unavailable`, AC power, no thermal
+  warnings. The full measured run has still not completed.
+- Next item: Phase 7 exit gate — get a completed full `make bench-quick` run on AC power with the
+  lid open (≤ 30 min start-to-report, all six queries equivalent, forced-timeout report
+  inspected), then record the numbers in the Measurements log. Resolve the Polaris OOM and
+  in-memory state loss first; after a Polaris reseed, remove stale inventory rows and re-sync
+  (D24) before rerunning, without changing advisor thresholds or the benchmark policy.
+- Blockers: Polaris OOM at its 1 GiB `mem_limit` during stage 6; the restart wiped the in-memory
+  catalog, so `bench_base`/`bench_opt` are no longer visible through Trino until the dataset is
+  re-seeded. Phase 0b residuals remain (peak memory measurement; power/thermal capture now lands
+  in the benchmark report).
 
 ---
 
@@ -446,8 +452,11 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Benchmark unit suite (`sbt benchmark/test`) | 87 tests in 12 suites, 0 failures: deadline/stage budgets, alternation order, copy DDL, rewrite-target resolution, power/thermal parsing, report assembly (completed, timed-out, no-op, equivalence failure, unavailable metrics) and updated report goldens | 2026-12-16 | b317713 (working tree) |
 | Forced-timeout trial (`./lakeindex-bench --deadline 30s`, live stack) | stages 1–5 completed: preflight 858 ms, profiling 3,360 ms, plan 121 ms (plan id `7a2f7835…`, 2 actions), copy 6,005 ms, rewrite 19,773 ms (`lineitem` 15→9 files, 152,046,944→148,326,120 B, 13,685 ms; `orders` 3→2 files, 35,241,777→36,564,057 B, 3,544 ms); stage 6 cancelled at the 30 s deadline; valid `TimedOut` partial report (JSON/CSV/Markdown), equivalence `notRun`, `suspectThermalState=true` (battery power). Benchmark-only tables; not a full run | 2026-12-16 | b317713 (working tree) |
 | `make bench-quick` wrapper trial (`ARGS="--deadline 3s"`) | doctor 6 pass / 1 warning (battery), `sbt benchmark/stage` 4 s bootstrap, runner under `caffeinate -is`, timed out at 3 s with a `TimedOut` partial report, exit 1 | 2026-12-16 | b317713 (working tree) |
+| Full `make bench-quick` attempt (AC power; Colima 12 GiB, runtime docker; JDK 21.0.13.1) | `make doctor` 7 passed / 0 warnings / 0 failed; bootstrap `sbt benchmark/stage` 4 s; wall clock 41 s from make start (06:21:15Z) to report written (06:21:56.012546Z), 51 s to process exit (06:22:06Z); status `failed`; equivalence `notRun`; 0 measured query rows; aggregates `unavailable`; AC power at start and end; no thermal warnings (`suspectThermalState=false`, `timeout=false`, `reducedRepetitions=false`); stages 6–7 not completed. Failure: Polaris container OOM-killed mid-stage 6 (Docker `container oom` event 06:21:55.779Z; 1 GiB `mem_limit`), auto-restarted 06:21:56.041Z; in-memory catalog lost (D12); Trino query failed `Failed to load view 'lineitem'`; report `bench/results/bench-quick-20261216T062119Z.md` | 2026-12-16 | 7ee93f9 |
+| Stage durations vs budget, failed full attempt (planned / measured) | preflight 90,000 / 916 ms; profiling 90,000 / 3,406 ms; plan 120,000 / 123 ms; copy 180,000 / 6,412 ms; rewrite 360,000 / 20,013 ms (each completed, overrun 0 ms, contingency remaining 180,000 ms); measure 480,000 / unavailable; report 120,000 / unavailable (stages did not complete) | 2026-12-16 | 7ee93f9 |
+| Stage 4–5 tables and rewrites, failed full attempt | `bench_opt` before rewrite: customer 1 file / 7,634,974 B; lineitem 15 files / 151,832,843 B; orders 3 files / 35,280,817 B; part 1 file / 4,176,630 B. Rewrites: lineitem 15→9 files (15→9 row groups), 151,832,843→148,300,274 B in 13,951 ms; orders 3→2 files (3→2 row groups), 35,280,817→36,543,788 B in 3,528 ms. Optimized snapshots: lineitem 8819523770694401209, orders 5934884398680529705, customer 2642285758092084108, part 7257522867261199862 | 2026-12-16 | 7ee93f9 |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
-| Stage durations 1–7 (full run) | unavailable | | |
-| End-to-end `make bench-quick` wall clock | unavailable | | |
-| Per-query bytes-read and latency ratio, opt vs base | unavailable | | |
+| Stage durations 1–7 (full run) | unavailable — full run not completed; failed attempt's stages 1–5 recorded above | 2026-12-16 | 7ee93f9 |
+| End-to-end `make bench-quick` wall clock | unavailable — no completed full run; failed attempt wrote its report at 41 s and exited at 51 s | 2026-12-16 | 7ee93f9 |
+| Per-query bytes-read and latency ratio, opt vs base | unavailable — stage 6 failed before measured repetitions completed; report has 0 query rows | 2026-12-16 | 7ee93f9 |
