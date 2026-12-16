@@ -95,6 +95,12 @@ final class TrinoJdbcExecutor(
     val statement = connection.createStatement()
     activeStatement.set(statement)
     try {
+      // Close the race where the token fired after the pre-check but before the statement was
+      // registered as active: the cancellation listener already ran and saw no statement.
+      cancellation.foreach { token =>
+        if (token.isCancelled)
+          throw new QueryCancelled(token.reason.getOrElse("cancelled before query"))
+      }
       statement.setQueryTimeout(queryTimeoutSeconds)
       val monitor = new AtomicReference[QueryStats](null)
       statement match {

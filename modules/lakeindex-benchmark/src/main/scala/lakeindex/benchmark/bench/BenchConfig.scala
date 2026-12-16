@@ -33,6 +33,11 @@ final case class BenchConfig(
 
 object BenchConfig {
 
+  /** Optional environment override for forced-timeout drills. It can only shrink the deadline
+    * parsed from the command line, never extend it.
+    */
+  val DeadlineEnv: String = "LAKEINDEX_BENCH_DEADLINE"
+
   private val DurationPattern = "(\\d+)(ms|s|m|h)".r
 
   def parseDuration(value: String): Option[FiniteDuration] =
@@ -107,6 +112,28 @@ object BenchConfig {
       }
     loop(args, BenchConfig())
   }
+
+  /** Apply `LAKEINDEX_BENCH_DEADLINE` as a one-way (shrink-only) override.
+    *
+    * A missing or blank value leaves the configuration untouched. A malformed value fails closed so
+    * a typo cannot silently run a full evaluation when an operator asked for a timeout drill.
+    */
+  def applyEnvironmentOverrides(
+      config: BenchConfig,
+      env: Map[String, String]
+  ): Either[String, BenchConfig] =
+    env.get(DeadlineEnv).map(_.trim).filter(_.nonEmpty) match {
+      case None => Right(config)
+      case Some(raw) =>
+        parseDuration(raw) match {
+          case None =>
+            Left(s"$DeadlineEnv expects a duration like 27m or 90s, got '$raw'")
+          case Some(overrideDuration) =>
+            if (overrideDuration < config.deadline)
+              Right(config.copy(deadline = overrideDuration))
+            else Right(config)
+        }
+    }
 
   def stamp(instant: Instant): String =
     DateTimeFormatter

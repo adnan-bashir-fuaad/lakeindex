@@ -20,7 +20,14 @@ import org.apache.spark.sql.types.{LongType, StringType, StructField, StructType
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 
-import lakeindex.catalog.{CurrentSnapshot, TableInfo}
+import lakeindex.catalog.{
+  CatalogAdapter,
+  CatalogError,
+  CurrentSnapshot,
+  SnapshotRecordBatch,
+  TableInfo,
+  TableRef
+}
 import lakeindex.metadata.it.{IntegrationEnv, IntegrationTag, TrinoClient}
 import lakeindex.model._
 
@@ -519,6 +526,72 @@ final class SparkMaintenanceBackendItSpec extends AnyFunSuite with BeforeAndAfte
       val liveFiles = after.membership.dataFiles.map(_.fileId).toSet
       assert(plan.selectedDataFileSet.subsetOf(liveFiles))
       assert(liveFiles.size == plan.selectedDataFileSet.size + 1)
+    }
+  }
+
+  test(
+    "cancellation arriving as the rewrite commit completes does not invalidate the snapshot",
+    IntegrationTag
+  ) {
+    withTable { table =>
+      val beforeTrino = trinoRows(selectAll(table))
+      val plan = planFor(table)
+      val validatedPlan = validated(plan)
+      val before = loadCurrent(table)
+      val token = CancellationToken()
+
+      // Cancel when the post-commit snapshot read first observes the new snapshot. This models
+      // the deadline firing as the Iceberg commit completes: the commit is atomic and must stay
+      // valid and recorded as committed, never treated as cancelled or rolled back.
+      val cancellingAdapter = new CatalogAdapter {
+        override def listTables(namespace: String) = env.adapter.listTables(namespace)
+        override def loadTableInfo(ref: TableRef) = env.adapter.loadTableInfo(ref)
+        override def loadSnapshotRecords(
+            info: TableInfo,
+            snapshotIds: Set[SnapshotId]
+        ): Either[CatalogError, SnapshotRecordBatch] =
+          env.adapter.loadSnapshotRecords(info, snapshotIds)
+        override def loadCurrentSnapshot(
+            info: TableInfo
+        ): Either[CatalogError, Option[CurrentSnapshot]] = {
+          val result = env.adapter.loadCurrentSnapshot(info)
+          result match {
+            case Right(Some(snapshot)) if snapshot.snapshot.snapshotId != plan.sourceSnapshotId =>
+              token.cancel("deadline reached as the rewrite commit completed")
+            case _ => ()
+          }
+          result
+        }
+        override def close(): Unit = ()
+      }
+      val cancellingBackend = new SparkMaintenanceBackend(spark, cancellingAdapter)
+
+      val result = cancellingBackend.rewrite(validatedPlan, token) match {
+        case Right(value) => value
+        case Left(error)  => fail(s"expected the committed rewrite, got: ${error.detail}")
+      }
+      assert(token.isCancelled)
+      assert(result.afterSnapshotId != before.snapshot.snapshotId)
+      assert(result.cancellationRequested)
+      assert(
+        result.notes.exists(
+          _.contains(
+            "cancellation was requested but arrived after the rewrite committed"
+          )
+        )
+      )
+
+      val after = loadCurrent(table)
+      assert(after.snapshot.snapshotId == result.afterSnapshotId)
+      assert(after.membership.dataFiles.iterator.map(_.recordCount).sum == totalRows.toLong)
+      assert(
+        after.membership.dataFiles
+          .map(_.fileId)
+          .toSet
+          .intersect(plan.selectedDataFileSet)
+          .isEmpty
+      )
+      assert(trinoRows(selectAll(table)) == beforeTrino)
     }
   }
 

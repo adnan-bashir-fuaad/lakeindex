@@ -501,7 +501,9 @@ and Phase 7 (PLAN Measurements log).
 
 Phase 7 implementation: a `DeadlineWatcher` daemon fires the shared `CancellationToken` once at
 expiry; the token cancels Spark rewrite jobs cooperatively and cancels the active Trino statement
-through the JDBC executor. The run then has a 90-second grace to unwind and write its report; if
+through the JDBC executor. `LAKEINDEX_BENCH_DEADLINE` is a shrink-only environment override that
+can lower `--deadline` for a forced-timeout drill (malformed values fail closed) and is recorded
+in the report notes. The run then has a 90-second grace to unwind and write its report; if
 the grace expires first, the watcher writes the partial report from a synchronized state snapshot
 and terminates the process. The per-repetition estimate for the reduced-repetition rule is
 measured from the profiling pass (2 × Σ stage-2 elapsed × 1.5 safety factor), and repetitions are

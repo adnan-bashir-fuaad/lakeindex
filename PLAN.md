@@ -18,25 +18,33 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 7 implemented; full exit-gate run attempted 2026-12-16 and failed in stage 6** —
-  `make doctor` passed 7/0/0 (AC power, 0 s clock skew, 12 GiB Colima VM). `make bench-quick`
-  completed stages 1–5 within their allocations (preflight 916 ms, profiling 3,406 ms, plan
-  123 ms, copy 6,412 ms, rewrite 20,013 ms; bootstrap `sbt benchmark/stage` 4 s; report written
-  41 s after make start, 51 s to process exit), then failed during stage 6 when the 1 GiB
-  Polaris container was OOM-killed (Docker `container oom` event at 06:21:55.779Z), auto-restarted
-  and lost its in-memory catalog (D12). The report
+- Phase: **Phase 7 implemented; timeout-drill regression added (2026-12-16); full exit-gate run
+  still incomplete** — the full `make bench-quick` attempt on 2026-12-16 failed in stage 6:
+  `make doctor` passed 7/0/0 (AC power, 0 s clock skew, 12 GiB Colima VM), stages 1–5 completed
+  within their allocations (preflight 916 ms, profiling 3,406 ms, plan 123 ms, copy 6,412 ms,
+  rewrite 20,013 ms; bootstrap `sbt benchmark/stage` 4 s; report written 41 s after make start,
+  51 s to process exit), then the 1 GiB Polaris container was OOM-killed (Docker `container oom`
+  event at 06:21:55.779Z), auto-restarted and lost its in-memory catalog (D12). The report
   `bench/results/bench-quick-20261216T062119Z.{md,json,csv}` is a valid `Failed` partial report:
   equivalence `notRun`, 0 measured query rows, aggregates `unavailable`, AC power, no thermal
   warnings. The full measured run has still not completed.
-- Next item: Phase 7 exit gate — get a completed full `make bench-quick` run on AC power with the
-  lid open (≤ 30 min start-to-report, all six queries equivalent, forced-timeout report
-  inspected), then record the numbers in the Measurements log. Resolve the Polaris OOM and
-  in-memory state loss first; after a Polaris reseed, remove stale inventory rows and re-sync
-  (D24) before rerunning, without changing advisor thresholds or the benchmark policy.
-- Blockers: Polaris OOM at its 1 GiB `mem_limit` during stage 6; the restart wiped the in-memory
-  catalog, so `bench_base`/`bench_opt` are no longer visible through Trino until the dataset is
-  re-seeded. Phase 0b residuals remain (peak memory measurement; power/thermal capture now lands
-  in the benchmark report).
+- Timeout-drill regression (P17, 2026-12-16): `LAKEINDEX_BENCH_DEADLINE` is a shrink-only
+  environment override (D36). New automated coverage passes: `benchmark/test` 96 tests in 16
+  suites (env override, executor cancellation, partial-report writing/repeatability, cooperative
+  grace unwinding), live Trino integration test `TrinoTimeoutCancellationItSpec` (4 s shrunk
+  deadline → JDBC cancel → Trino `USER_CANCELED`), and `SparkMaintenanceBackendItSpec` 8 tests
+  including cancellation arriving as a rewrite commit completes (committed snapshot remains valid
+  and is recorded with `cancellationRequested`). The local Polaris catalog was recreated with
+  `make bootstrap` after the OOM restart so these integration tests could run.
+- Next item: Phase 7 exit gate — all four exit-gate conditions remain unticked. Resolve the Polaris
+  OOM and in-memory state loss, re-seed `bench_base`, remove stale inventory rows and re-sync
+  (D24), then get a completed full `make bench-quick` run on AC power with the lid open (≤ 30 min
+  start-to-report, all six queries equivalent, report repeatability on the target laptop) and
+  record the numbers in the Measurements log.
+- Blockers: Polaris OOM at its 1 GiB `mem_limit` during stage 6; after the restart `bench_base`
+  and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
+  recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
+  measurement; power/thermal capture now lands in the benchmark report).
 
 ---
 
@@ -321,8 +329,11 @@ Exit gate:
 - [x] Equivalence check before any performance comparison; invalid comparisons are flagged, not ignored.
   Evidence: `BenchReportAssemblySpec` (mismatch, invalid LIMIT comparison, aggregate suppression).
 - [x] Reduced-repetition rule and deadline cancellation behave as in ARCHITECTURE §10.7.
-  Evidence: `DeadlineWatcherSpec`, `BenchReportAssemblySpec`; live deadline cancellation at 30 s
-  produced the partial report.
+  Evidence: `DeadlineWatcherSpec`, `BenchReportAssemblySpec`, `TimeoutDrillSpec`,
+  `TrinoJdbcExecutorSpec`, `BenchConfigSpec`; `TrinoTimeoutCancellationItSpec` cancelled a live
+  Trino statement through a shrink-only 4 s `LAKEINDEX_BENCH_DEADLINE` and observed
+  `USER_CANCELED`; `SparkMaintenanceBackendItSpec` verified a rewrite commit completing after
+  cancellation stays valid; the live 30 s deadline trial produced the partial report.
 - [x] Report includes everything in ARCHITECTURE §10.8, including power source and thermal state, with
   `unavailable` for missing metrics.
   Evidence: updated report goldens (`ReportSpec`), live partial report with power/thermal and
@@ -339,7 +350,10 @@ Exit gate (all must be true, measured on the target laptop):
 - [ ] Report generation is repeatable; a forced-timeout run produces a valid partial report.
   Evidence (partial, not the measured gate): 30 s `--deadline` trial and 3 s `make bench-quick`
   trial both wrote valid `TimedOut` partial reports (JSON/CSV/Markdown) with completed stages
-  preserved and unavailable tail metrics. The measured full run and repeatability check remain.
+  preserved and unavailable tail metrics; `TimeoutDrillSpec` now verifies valid partial-report
+  files in all three formats and deterministic rendering for a fixed snapshot, and
+  `TrinoTimeoutCancellationItSpec` exercises the shrink-only deadline override against live
+  Trino. The measured full run and target-laptop repeatability check remain.
 - [ ] Results recorded in the Measurements log (honest numbers, including regressions).
 
 ---
@@ -400,6 +414,7 @@ Exit gate (all must be true, measured on the target laptop):
 | D33 | Advisor no-op or an action outside the four copied tables fails `bench-quick` fast: the plan JSON is always written as `bench/results/bench-quick-<stamp>.plan.json`, the partial report carries status `failed` with `noOpReason`/exclusion notes, and the process exits 1 (~3 min into the run instead of wasting the budget on a misleading unsorted comparison) | decided 2026-12-16 |
 | D34 | Benchmark evidence and engine metrics: stage 2 loads only observations persisted since the run start (stale identical fingerprints from earlier runs cannot inflate the benefit estimate) and matches each profiling query's event by Trino query ID with a bounded 30 s wait. Per-execution metrics come from the trino-jdbc 484 `QueryStats` progress monitor; `physicalInputRows` is not exposed by the driver and is joined from persisted engine events by query ID (`unavailable` when missing). Statistics are trusted only when the captured state is `FINISHED`; missing fields are `unavailable`, never guessed | decided 2026-12-16 |
 | D35 | Plan-to-variant bridging resolves each advisor action's sort field by **name** in the `bench_opt` current schema: exactly one match is required and its field ID must equal the plan's field ID (both tables are `SELECT *` CTAS copies of the same column list); missing, ambiguous or mismatched IDs fail closed. The report model gains a `stages` section (planned/elapsed/overrun/contingency per stage); `RunStatus` is `failed` when the equivalence gate fails, and aggregates stay `unavailable` unless the run completed and results were equivalent | decided 2026-12-16 |
+| D36 | Forced-timeout drills use the shrink-only `LAKEINDEX_BENCH_DEADLINE` environment override: it may only lower the parsed `--deadline` (never extend it), malformed values fail closed, and a shrink is recorded in the report notes. Automated regressions verify live Trino statement cancellation (`USER_CANCELED`), cooperative unwinding that lets a completed commit stay valid, and partial-report writing/repeatability. The Phase 7 exit gate stays unticked until a full measured run satisfies all four conditions | decided 2026-12-16 |
 
 ## Measurements log
 
@@ -460,3 +475,7 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Stage durations 1–7 (full run) | unavailable — full run not completed; failed attempt's stages 1–5 recorded above | 2026-12-16 | 7ee93f9 |
 | End-to-end `make bench-quick` wall clock | unavailable — no completed full run; failed attempt wrote its report at 41 s and exited at 51 s | 2026-12-16 | 7ee93f9 |
 | Per-query bytes-read and latency ratio, opt vs base | unavailable — stage 6 failed before measured repetitions completed; report has 0 query rows | 2026-12-16 | 7ee93f9 |
+| Timeout-drill regression unit suites (`benchmark/test`) | 96 tests in 16 suites, 0 failures (was 87 before P17): shrink-only env override, executor statement-cancel wiring, partial-report files/repeatability, cooperative grace unwinding; AC power, no thermal warnings | 2026-12-16 | working tree |
+| Timeout-drill live Trino IT (`benchmark/itestOnly`) | 1 test in 4.7 s; 4 s shrink via `LAKEINDEX_BENCH_DEADLINE`; query cancelled 4,068 ms after watcher start; Trino state `FAILED` with `error_code=USER_CANCELED`; no grace-path halt; AC power, no thermal warnings | 2026-12-16 | working tree |
+| Maintenance Spark IT after timeout-drill regression (`SparkMaintenanceBackendItSpec`) | 8 tests in 26.2 s against live Polaris + RustFS + Trino after `make bootstrap` recreated the Polaris catalog; includes cancellation arriving as the rewrite commit completes: committed snapshot valid, old files removed, `cancellationRequested=true`; AC power, no thermal warnings | 2026-12-16 | working tree |
+| `sbt ci` after timeout-drill regression | fmtCheck + compile + all unit suites green (`benchmark` 96 tests, `workload` 34 tests, other modules unchanged); 3 s warm | 2026-12-16 | working tree |

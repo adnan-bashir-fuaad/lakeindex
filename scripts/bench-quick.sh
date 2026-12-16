@@ -3,6 +3,7 @@
 #
 #   make bench-quick
 #   make bench-quick ARGS="--deadline 90s"      # manual trial / forced-timeout run
+#   LAKEINDEX_BENCH_DEADLINE=30s make bench-quick  # shrink-only env override for a timeout drill
 #
 # Stages 1-7 run in the Scala runner (./lakeindex-bench, staged from the benchmark module)
 # under one monotonic 27-minute deadline enforced by the runner itself. This wrapper handles

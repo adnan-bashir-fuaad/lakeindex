@@ -123,13 +123,27 @@ object BenchQuick {
 
   // --- top-level flow --------------------------------------------------------
 
-  private def run(config: BenchConfig): Int = {
+  private def run(cliConfig: BenchConfig): Int = {
     val clock = Clock.system
     val startedAt = Instant.now()
     val stamp = BenchConfig.stamp(startedAt)
     val cwd = Paths.get(sys.props("user.dir")).toAbsolutePath
     val env = BenchEnvironment.load(sys.env, cwd.resolve(".env"))
     def lookup(key: String): Option[String] = env.get(key)
+
+    val config = BenchConfig.applyEnvironmentOverrides(cliConfig, env) match {
+      case Right(value) => value
+      case Left(message) =>
+        Console.err.println(s"bench-quick: configuration error: $message")
+        return 2
+    }
+    val deadlineOverrideNotes =
+      if (config.deadline != cliConfig.deadline)
+        Vector(
+          s"hard deadline shrunk from ${cliConfig.deadline} to ${config.deadline} by " +
+            BenchConfig.DeadlineEnv
+        )
+      else Vector.empty
 
     val syncConfig = SyncConfig.fromEnv(lookup, "polaris") match {
       case Right(value) => value
@@ -200,7 +214,8 @@ object BenchQuick {
           "jdk" -> Runtime.version().toString
         ),
         configuredRepetitions = config.repetitions,
-        selectedRepetitions = config.repetitions
+        selectedRepetitions = config.repetitions,
+        notes = deadlineOverrideNotes
       )
     )
 
@@ -1000,7 +1015,7 @@ object BenchQuick {
       case NonFatal(_) => None
     }
 
-  private def writeReportFiles(
+  private[bench] def writeReportFiles(
       outputDir: Path,
       stamp: String,
       report: BenchmarkReport
@@ -1028,6 +1043,7 @@ object BenchQuick {
       |
       |  --deadline <dur>      Hard monotonic deadline for stages 1-7 (default: 27m)
       |  --grace <dur>         Unwind grace after the deadline before a forced partial report (default: 90s)
+      |                        (env LAKEINDEX_BENCH_DEADLINE can only shrink --deadline, e.g. 30s)
       |  --workload <dir>      Workload directory (default: bench/tpch-sf1-quick)
       |  --policy <yaml>       Policy YAML (default: bench/tpch-sf1-quick/policy.yaml)
       |  --output <dir>        Report directory (default: bench/results)
