@@ -85,10 +85,11 @@ object Tables {
         )
       )
       val literal: AnyRef = comparison.literal match {
-        case Literal.IntLit(value)    => java.lang.Integer.valueOf(value)
-        case Literal.LongLit(value)   => java.lang.Long.valueOf(value)
-        case Literal.DoubleLit(value) => java.lang.Double.valueOf(value)
-        case Literal.DateLit(day)     => Literal.isoDate(day)
+        case Literal.IntLit(value)     => java.lang.Integer.valueOf(value)
+        case Literal.LongLit(value)    => java.lang.Long.valueOf(value)
+        case Literal.DoubleLit(value)  => java.lang.Double.valueOf(value)
+        case Literal.DateLit(day)      => Literal.isoDate(day)
+        case Literal.TimestampLit(mib) => Literal.isoTimestamp(mib)
       }
       val expression: Expression = comparison.op match {
         case ComparisonOp.Lt => Expressions.lessThan(name, literal)

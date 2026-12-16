@@ -25,8 +25,8 @@ finalized at Gate G5.
 - **Writer study**: 5 deterministically sampled files per table through the Phase 3 Parquet
   inspector (presence and size of ColumnIndex/OffsetIndex).
 - **Numbers generator**: `lakeindex.research.paper.NumbersGenMain` writes
-  `paper/data/numbers.tex` (108 `\newcommand` macros) from the committed CSVs (pilot, sweep,
-  writer study, Trino reference, SF10 metadata potential).
+  `paper/data/numbers.tex` (134 `\newcommand` macros) from the committed CSVs (pilot, sweep,
+  writer study, Trino reference, SF10 metadata potential, taxi sweep).
 - **Stock-Trino reference**: 1 warm-up + 5 measured reps per (table, predicate) with the table
   order alternated, recording wall time and trino-jdbc `physicalInputBytes` / processed rows.
 
@@ -94,6 +94,27 @@ in the warehouse volume (unsorted SF10 ≈ 1.6 GiB plus sorted copy and retained
 Caveat: the page-level byte estimate excludes page headers (slight underestimate); the
 measured SF1 sweep is the authoritative accounting.
 
+## NYC TLC Yellow Taxi gap run (separate; downloads the two monthly files)
+
+```bash
+make paper-taxi
+```
+
+Steps (`scripts/paper-taxi.sh`): (1) download `yellow_tripdata_2024-01.parquet` and
+`yellow_tripdata_2024-02.parquet` from
+`https://d37ci6vzurychx.cloudfront.net/trip-data/` into gitignored
+`paper/data/raw/taxi-download/` (≈ 50 MB each; source/terms in `paper/DATASETS.md`);
+(2) materialize `paper_taxi.yellow` via Spark CTAS from the Parquet directory;
+(3) build `paper_taxi_sorted.yellow` sorted by `tpep_pickup_datetime` (Iceberg Spark rewrite;
+7 input files / 95,426,416 B rewritten); (4) run `TaxiSweepMain` (2 layouts × 7 predicates ×
+L1–L3 = 42 rows, correctness and accounting gates) and copy the summary to
+`paper/data/taxi-sweep.csv`. Re-running drops and recreates the taxi tables.
+
+Measured 2026-12-16: download + two Spark runs + sweep ≈ 4 minutes wall; ≈ 100 MB downloaded;
+≈ 400 MiB extra in the warehouse volume. Note the unsorted table is Spark-written and
+therefore also carries page indexes; its source files preserve the TLC files' implicit time
+order (recorded in the results summary).
+
 ## Outputs
 
 | Path | Committed | Content |
@@ -103,7 +124,9 @@ measured SF1 sweep is the authoritative accounting.
 | `paper/data/writer-study.csv` | yes | 10 rows: 5 sampled files per writer |
 | `paper/data/trino-reference.csv` | yes | 30 rows: 2 layouts × 3 predicates × 5 reps (Trino 484) |
 | `paper/data/sf10-metadata-potential.csv` | yes | 14 rows: 2 layouts × 7 predicates (metadata-only estimates) |
+| `paper/data/taxi-sweep.csv` | yes | 42 rows: NYC TLC Yellow Taxi 2024-01+02, 2 layouts × 7 predicates × L1–L3 |
 | `paper/data/numbers.tex` | yes | generated LaTeX macros (never hand-typed) |
+| `paper/DATASETS.md` | yes | verified sources and license findings (D39) |
 | `paper/results-summary.md` | yes | Gate G4 one-page results summary + proposed thesis |
 | `paper/data/raw/paper-experiments-<stamp>/` | no | `scans.csv`, `sweep.csv`, `trino/`, metadata JSONs |
 

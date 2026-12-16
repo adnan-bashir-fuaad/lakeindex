@@ -25,17 +25,31 @@ object Literal {
   /** Iceberg DATE as days since the Unix epoch (Parquet INT32). */
   final case class DateLit(epochDay: Int) extends Literal
 
+  /** Iceberg TIMESTAMP (without zone) as microseconds since the epoch (Parquet INT64). */
+  final case class TimestampLit(epochMicros: Long) extends Literal
+
   /** ISO `yyyy-MM-dd`, the Iceberg expression literal form for DATE columns. */
   def isoDate(epochDay: Int): String = java.time.LocalDate.ofEpochDay(epochDay.toLong).toString
+
+  /** Iceberg literal string `yyyy-MM-dd'T'HH:mm:ss` (UTC) for a TIMESTAMP column. */
+  def isoTimestamp(epochMicros: Long): String =
+    java.time.LocalDateTime
+      .ofEpochSecond(
+        math.floorDiv(epochMicros, 1000000L),
+        (math.floorMod(epochMicros, 1000000L) * 1000L).toInt,
+        java.time.ZoneOffset.UTC
+      )
+      .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"))
 }
 
 /** One conjunctive comparison on a top-level primitive column, keyed by Iceberg field ID. */
 final case class Comparison(fieldId: FieldId, op: ComparisonOp, literal: Literal) {
   def literalValue: RangeValue = literal match {
-    case Literal.IntLit(value)  => RangeValue.SignedIntegral(value.toLong)
-    case Literal.LongLit(value) => RangeValue.SignedIntegral(value)
-    case Literal.DateLit(day)   => RangeValue.SignedIntegral(day.toLong)
-    case Literal.DoubleLit(v)   => RangeValue.Floating(v)
+    case Literal.IntLit(value)     => RangeValue.SignedIntegral(value.toLong)
+    case Literal.LongLit(value)    => RangeValue.SignedIntegral(value)
+    case Literal.DateLit(day)      => RangeValue.SignedIntegral(day.toLong)
+    case Literal.TimestampLit(mib) => RangeValue.SignedIntegral(mib)
+    case Literal.DoubleLit(v)      => RangeValue.Floating(v)
   }
 
   def opText: String = op match {
@@ -116,12 +130,13 @@ object PredicateValidation {
   /** Fails fast when a literal cannot belong to the column's physical type. */
   def literalFits(physical: PrimitiveTypeName, literal: Literal): Boolean =
     (physical, literal) match {
-      case (PrimitiveTypeName.INT32, _: Literal.IntLit)     => true
-      case (PrimitiveTypeName.INT32, _: Literal.DateLit)    => true
-      case (PrimitiveTypeName.INT64, _: Literal.LongLit)    => true
-      case (PrimitiveTypeName.DOUBLE, _: Literal.DoubleLit) => true
-      case (PrimitiveTypeName.FLOAT, _: Literal.DoubleLit)  => true
-      case _                                                => false
+      case (PrimitiveTypeName.INT32, _: Literal.IntLit)       => true
+      case (PrimitiveTypeName.INT32, _: Literal.DateLit)      => true
+      case (PrimitiveTypeName.INT64, _: Literal.LongLit)      => true
+      case (PrimitiveTypeName.INT64, _: Literal.TimestampLit) => true
+      case (PrimitiveTypeName.DOUBLE, _: Literal.DoubleLit)   => true
+      case (PrimitiveTypeName.FLOAT, _: Literal.DoubleLit)    => true
+      case _                                                  => false
     }
 
   def requireFits(comparison: Comparison, physical: PrimitiveTypeName, columnName: String): Unit =

@@ -154,10 +154,11 @@ object ParquetFilter {
     val predicates = predicate.comparisons.map { comparison =>
       val name = nameOf(comparison.fieldId)
       comparison.literal match {
-        case Literal.IntLit(value)    => intPredicate(name, comparison.op, value)
-        case Literal.DateLit(value)   => intPredicate(name, comparison.op, value)
-        case Literal.LongLit(value)   => longPredicate(name, comparison.op, value)
-        case Literal.DoubleLit(value) => doublePredicate(name, comparison.op, value)
+        case Literal.IntLit(value)     => intPredicate(name, comparison.op, value)
+        case Literal.DateLit(value)    => intPredicate(name, comparison.op, value)
+        case Literal.LongLit(value)    => longPredicate(name, comparison.op, value)
+        case Literal.TimestampLit(mib) => longPredicate(name, comparison.op, mib)
+        case Literal.DoubleLit(value)  => doublePredicate(name, comparison.op, value)
       }
     }
     predicates.reduceLeft((left, right) => FilterApi.and(left, right))

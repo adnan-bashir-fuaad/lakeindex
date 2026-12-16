@@ -3,7 +3,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides paper-smoke paper-clean paper-experiments paper-sf10
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi
 
 doctor:
 	@bash scripts/doctor.sh
@@ -60,3 +60,7 @@ paper-experiments:
 # Phase R gap: SF10 metadata-only pruning analysis (long job; see REPRODUCE.md).
 paper-sf10:
 	@bash scripts/paper-sf10.sh
+
+# Phase R gap: NYC TLC Yellow Taxi real-dataset sweep (downloads 2 monthly files; REPRODUCE.md).
+paper-taxi:
+	@bash scripts/paper-taxi.sh

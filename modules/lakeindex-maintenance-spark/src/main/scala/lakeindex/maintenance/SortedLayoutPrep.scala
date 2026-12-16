@@ -30,7 +30,8 @@ object SortedLayoutPrep {
       sortColumn: Option[String],
       zorderColumns: Vector[String],
       targetFileSizeBytes: Long,
-      extraTableProps: Vector[(String, String)]
+      extraTableProps: Vector[(String, String)],
+      sourceParquet: Option[String] = None
   ) {
     def requiresRewrite: Boolean = sortColumn.isDefined || zorderColumns.nonEmpty
   }
@@ -49,6 +50,7 @@ object SortedLayoutPrep {
             )
       }
     val source = value("--source")
+    val sourceParquet = value("--source-parquet")
     val target = value("--target")
     val sortColumn = value("--sort-column")
     val zorder = value("--zorder")
@@ -68,21 +70,23 @@ object SortedLayoutPrep {
     }
     parsed match {
       case Left(error) => Left(error)
-      case Right(_) if source.isEmpty || target.isEmpty || size <= 0L =>
+      case Right(_)
+          if (source.isDefined == sourceParquet.isDefined) || target.isEmpty || size <= 0L =>
         Left(
-          "usage: SortedLayoutPrep --source ns.table --target ns.table " +
+          "usage: SortedLayoutPrep (--source ns.table | --source-parquet path) --target ns.table " +
             "[--sort-column column | --zorder col1,col2] [--target-file-size-bytes N] " +
             "[--page-row-limit N] [--page-size-bytes N] [--row-group-size-bytes N]"
         )
       case Right(_) =>
         Right(
           Options(
-            source.get,
+            source.getOrElse(""),
             target.get,
             sortColumn,
             zorder,
             size,
-            props.result()
+            props.result(),
+            sourceParquet
           )
         )
     }
@@ -93,7 +97,10 @@ object SortedLayoutPrep {
     */
   def copyStatements(catalog: String, options: Options): Vector[String] = {
     val target = s"$catalog.${options.target}"
-    val source = s"$catalog.${options.source}"
+    val source = options.sourceParquet match {
+      case Some(path) => s"parquet.`$path`"
+      case None       => s"$catalog.${options.source}"
+    }
     val properties =
       Vector(
         "format-version" -> "2",

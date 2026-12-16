@@ -21,10 +21,12 @@ listed here.
 - ~~SF10 metadata-only analysis~~ — measured 2026-12-16 (`make paper-sf10`,
   `paper/data/sf10-metadata-potential.csv`, 14 rows; sorted point 3 of 27 pages, 60,000 rows,
   est. bytes 4,948 → 3,696; unsorted no pruning).
-- G4 gaps still open before G5 / declared as limitations: one real dataset (taxi class, D39
-  open — verify official source and license); six-query TPC-H end-to-end suite; object-store
-  latency/bandwidth model with sensitivity ranges; latency/CPU repetitions of the harness;
-  Hilbert clustering (z-order ran).
+- ~~Real dataset (D39)~~ — NYC TLC Yellow Taxi 2024-01+02 measured 2026-12-16 (`make
+  paper-taxi`, `paper/data/taxi-sweep.csv`, `paper/DATASETS.md` with verified source/terms;
+  no explicit per-dataset license text found — recorded as a limitation).
+- G4 gaps to declare as limitations at G5 unless run: six-query TPC-H end-to-end suite;
+  object-store latency/bandwidth model with sensitivity ranges; latency/CPU repetitions of
+  the harness; Hilbert clustering (z-order ran).
 - G4 metric presentation: `requests` counts stream read calls (not HTTP requests — S3FileIO
   buffers; Thrift page-index decoding is byte-wise); `pages_total` is 0 when a writer emitted no
   OffsetIndex (Trino files). Decide how to present both in the paper without overstating.

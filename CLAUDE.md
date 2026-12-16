@@ -60,6 +60,7 @@ make paper-smoke                      # toolchain smoke documents
 make paper-clean                      # remove LaTeX build outputs
 make paper-experiments                # SF1 pilot scans + writer study (needs infra + bench-seed)
 make paper-sf10                       # SF10 metadata-only pruning analysis (long job)
+make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloads 2 files)
 ```
 
 ## 2. Hard constraints

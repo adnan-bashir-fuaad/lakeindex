@@ -102,12 +102,32 @@ measured SF1 sweep remains the authoritative accounting.
   selective and correlated predicates on sorted files; its marginal byte value shrinks as
   selectivity rises because file-level pruning already removes most data.
 
+## Real dataset — NYC TLC Yellow Taxi (`paper/data/taxi-sweep.csv`, `paper/DATASETS.md`)
+
+Yellow Taxi 2024-01 + 2024-02 (5,972,150 rows; source and license findings in
+`paper/DATASETS.md`). Both layouts are Spark-written so both carry page indexes: the
+"unsorted" table preserves the source files' implicit time order — real ingestion is often
+roughly time-ordered — and the sorted copy is ordered by `tpep_pickup_datetime`. 42 rows
+(2 layouts × 7 predicates × L1–L3), both gates green.
+
+- Sorted pickup-minute (5,077 matches): L1 2,673,358 B / 1,090,322 rows / 55 pages → **L3
+  827,047 B / 40,000 rows / 2 pages** (−69 % bytes, −96 % rows; index 1,883 B).
+- pickup-2h / 14h: L1 2,536,530 B → L3 774,762 / 836,756 B (1 / 3 pages).
+- pickup-6d (≈10 %): 2,536,530 → 1,823,776 B (28 pages, 560,000 rows).
+- pickup-30d (≈48 %): 7,721,541 → 7,458,488 B (145 of 154 pages; file pruning did most).
+- correlated `tpep_dropoff_datetime` 14h: 3,803,842 → **1,581,755 B** (8 pages, 160,000 rows).
+- conjunction (6d + fare ∈ [10, 30)): 3,721,550 → 2,506,847 B (56 of 100 pages).
+- Unsorted (page indexes present, implicit time order): pickup-minute L1 11,662,554 B /
+  2,984,472 rows → **L3 3,551,490 B / 140,000 rows / 7 pages** — page pruning pays even
+  without an explicit sort when the source data is time-ordered; sorted file pruning then
+  cuts the L1 baseline further (2.67 MB).
+
 ## Not run / gaps (before submission or declared as limitations)
 
-One real dataset (taxi class, D39 open — official source and license to verify); six-query
-TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity ranges;
-latency/CPU repetitions of the harness; Hilbert clustering. (The stock-Trino end-to-end
-reference and the SF10 metadata-only analysis have been measured — see above.)
+Six-query TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity
+ranges; latency/CPU repetitions of the harness; Hilbert clustering (z-order ran).
+(The stock-Trino end-to-end reference, the SF10 metadata-only analysis and the NYC TLC taxi
+real-dataset sweep have been measured — see above.)
 
 ## Proposed thesis (D40) — choice (b): conditional gains
 

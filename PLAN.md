@@ -46,13 +46,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
 - Research paper track (Phase R, 2026-12-16): **G4 approved (b) conditional gains (D40)**; key
-  gaps being run before G5. Done: SF1 factor sweep (147 rows, gates green), `numbers.tex`
-  generator (108 macros, deterministic; paper compiles), stock-Trino 484 end-to-end reference
-  (`paper/data/trino-reference.csv`), **SF10 metadata-only analysis** (`make paper-sf10`,
-  `paper/data/sf10-metadata-potential.csv`: sorted point 3 of 27 pages / 60,000 of 523,208
-  rows, est. bytes 4,948 → 3,696; unsorted no pruning). Still open before G5: one real dataset
-  (D39), six-query end-to-end suite, object-store latency model. The product-track next item
-  above is unchanged.
+  gaps done: SF1 factor sweep (147 rows), `numbers.tex` generator (134 macros, deterministic),
+  stock-Trino 484 end-to-end reference, SF10 metadata-only analysis, and the real dataset
+  (D39: NYC TLC Yellow Taxi 2024-01+02, 42 rows, gates green, `paper/data/taxi-sweep.csv`,
+  `paper/DATASETS.md`). Remaining gaps to declare as limitations at G5 unless run: six-query
+  TPC-H end-to-end suite, object-store latency/bandwidth model (and harness latency reps),
+  Hilbert clustering. Ready for **G5** (paper body, figures, slides) on go-ahead. The
+  product-track next item above is unchanged.
 
 ---
 
@@ -477,11 +477,13 @@ items.
   processed rows / median 42.3 ms vs unsorted 13,032,995 B / 6,001,215 rows / 67.0 ms. SF10
   metadata-only analysis DONE (2026-12-16, `make paper-sf10`, `paper/data/sf10-metadata-
   potential.csv`): 14 rows; sorted point 1 file / 3 of 27 pages / 60,000 rows, est. bytes
-  4,948 → 3,696; unsorted no pruning (90,954,257 B, 59,986,052 rows). NOT RUN and blocking
-  full completion of this item: the real dataset (D39 open — source/license verification
-  pending), the six-query TPC-H end-to-end suite, Hilbert clustering (z-order ran) and the
-  object-store latency/bandwidth model. These must be run or declared as limitations before
-  submission.
+  4,948 → 3,696; unsorted no pruning (90,954,257 B, 59,986,052 rows). Real dataset DONE
+  (2026-12-16, D39, `make paper-taxi`, `paper/data/taxi-sweep.csv`, `paper/DATASETS.md`):
+  NYC TLC Yellow Taxi 2024-01+02, 5,972,150 rows, 42 rows both gates green; sorted
+  pickup-minute 2,673,358 → 827,047 B (55 → 2 pages, 1,090,322 → 40,000 rows); unsorted
+  (page indexes present, implicit time order) 11,662,554 → 3,551,490 B. NOT RUN and to be
+  declared as limitations unless run before submission: the six-query TPC-H end-to-end
+  suite, Hilbert clustering (z-order ran) and the object-store latency/bandwidth model.
 - [x] R4.2 (G4) `numbers.tex` generator (Scala tool writing \newcommand macros from `paper/data/`
   CSVs; never hand-typed). Verify: regeneration reproduces; paper compiles using macros.
   Evidence: `lakeindex.research.paper.NumbersGenMain` writes 93 macros to
@@ -547,7 +549,7 @@ items.
 | D36 | Forced-timeout drills use the shrink-only `LAKEINDEX_BENCH_DEADLINE` environment override: it may only lower the parsed `--deadline` (never extend it), malformed values fail closed, and a shrink is recorded in the report notes. Automated regressions verify live Trino statement cancellation (`USER_CANCELED`), cooperative unwinding that lets a completed commit stay valid, and partial-report writing/repeatability. The Phase 7 exit gate stays unticked until a full measured run satisfies all four conditions | decided 2026-12-16 |
 | D37 | LaTeX toolchain for the research paper: TeX Live 2026, user install at `~/texlive` (pdfTeX 3.141592653-2.6-1.40.29; pdflatex, bibtex, lualatex present; beamer, tikz/pgf 3.1.12, pgfplots 1.18.2, listings, booktabs, natbib present; no latexmk, no xelatex). The brief assumed Tectonic was installed — it is not (PATH, Homebrew, cargo all empty); the user chose TeX Live instead. Pinned as `TEXLIVE_VERSION` in `versions.env`; builds use the classic pdflatex → bibtex → pdflatex × 2 recipe via `scripts/build-tex.sh`; BibTeX (not biber), no shell-escape, `listings` not `minted`. Installed via tlmgr on 2026-12-16 because the official CIDR class requires them: newtx (`newtxmath.sty`), inconsolata (`zi4.sty`), acmart (`ACM-Reference-Format.bst`) | decided 2026-12-16 |
 | D38 | Research-paper venue: **CIDR 2028** (user decision 2026-12-16); PVLDB rolling submission recorded as fallback. As of 2026-12-16 no CIDR 2028 call exists (`cidrdb.org/cidr2028/` 404); the latest official CIDR 2027 call and class (`cidr-2027.cls`, verbatim at `paper/cidr-2027.cls`) are the working template — ≤6 pages including references and appendix, ACM sigconf, single-blind, deadline 2026-08-04 (passed). Verified facts in `paper/VENUE.md`; submission deadline open until the CIDR 2028 call is published | venue decided 2026-12-16; deadline open |
-| D39 | Real-world dataset for RQ2 (realistic skew/time correlation, e.g. taxi-trip class): open — must pass official-source and license verification before use in any run; anything unobtainable is documented as such | open |
+| D39 | Real-world dataset for RQ2: **NYC TLC Yellow Taxi trip records**, months 2024-01 and 2024-02 (5,972,150 rows), official source https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page and Parquet URLs on d37ci6vzurychx.cloudfront.net verified 2026-12-16. License: TLC page states no explicit license (accuracy disclaimer only); NYC Open Data Law says city data is "open by default" (nyc.gov opendata page); the city Terms of Use reserves City IP generally and states no explicit open-data license — recorded honestly in `paper/DATASETS.md`; used for research with attribution | decided 2026-12-16 |
 | D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | decided (b) conditional gains 2026-12-16 (user approval); gaps to run first: SF10 metadata-only, real dataset (D39), Trino reference (done 2026-12-16) |
 
 ## Measurements log
@@ -624,3 +626,4 @@ Only measured values go here. Include date, git commit, container runtime and po
 | `numbers.tex` generator (`NumbersGenMain`) | 93 `\newcommand` macros from pilot/sweep/writer/Trino-reference CSVs (was 74 before the Trino section); two runs byte-identical (`cmp`); `make paper` PDF contains the expanded value 5172 for `\PilotSortedPointPagesBytes` | 2026-12-16 | working tree |
 | Stock-Trino 484 end-to-end reference (trino-jdbc, 1 warm-up + 5 reps, alternating table order; `paper/data/trino-reference.csv`) | 30 rows all `FINISHED`, counts correct (2,550 / 75,292 / 546,395). Point: unsorted 13,032,995 B / 6,001,215 processed rows / median 67.0 ms (CPU 23–73 ms) → sorted 53,285 B / 20,000 rows / 42.3 ms (CPU 2–3 ms), −99.6 % bytes. Month: 13,032,995 B / 6,001,215 rows / 63.2 ms → 53,431 B / 100,000 rows / 41.6 ms. Discount: 6,653,862 B → 3,099,278 B, median 53.3 → 68.3 ms. Confirms stock Trino 484 page-prunes through the column index on Spark-written files and cannot on Trino-written files. AC power, no thermal warnings; local RustFS; single-run session, not randomized beyond alternating table order | 2026-12-16 | working tree |
 | SF10 metadata-only pruning potential (`make paper-sf10`; `paper/data/sf10-metadata-potential.csv`, footers + page indexes only) | TPCH SF10 lineitem 59,986,052 rows; unsorted 107 files (Trino CTAS, no page indexes): no pruning at any level, 90,954,257 B est. Sorted (118 input files / 1,684,577,279 B rewritten, 16 MiB files, 1 RG, 27 pages/file): point 1 file/523,208 rows, 3 of 27 pages, 60,000 rows kept, est. bytes 4,948 → 3,696 (+665 index B); 1 %: 2 files, 59→33 pages, 10,171 → 8,818 B; 10 %: 12 files, 359→323 pages, 61,322 → 59,437 B; 50 %: 53 files, 1,610→1,606 pages, 272,137 → 271,932 B; receipt-1 %: 3 files, 89→69 pages, 1,254,438 → 981,475 B; conj: 718→646 pages, 3,175,211 → 2,860,686 B. Job ≈ 3 min wall (Spark rewrite uptime 86 s; analysis 6 s); page-byte estimate excludes page headers (slight underestimate). AC power, no thermal warnings | 2026-12-16 | working tree |
+| NYC TLC Yellow Taxi real-dataset sweep (`make paper-taxi`; `paper/data/taxi-sweep.csv`; 2024-01+02, 5,972,150 rows; 42 rows, both gates green) | Sorted by tpep_pickup_datetime (7 input files / 95,426,416 B rewritten): pickup-minute: L1 2,673,358 B / 1,090,322 rows / 55 pages → L3 827,047 B / 40,000 rows / 2 pages (index 1,883 B); 2h/14h: L1 2,536,530 → 774,762 / 836,756 B (1/3 pages); 6d (≈10 %): → 1,823,776 B (28 pages, 560,000 rows); 30d (≈48 %): 7,721,541 → 7,458,488 B (145/154 pages); dropoff-14h: 3,803,842 → 1,581,755 B (8 pages, 160,000 rows); conj-6d-fare: 3,721,550 → 2,506,847 B (56/100 pages). Unsorted table (Spark-written, page indexes present, implicit source time order): pickup-minute L1 11,662,554 B / 2,984,472 rows → L3 3,551,490 B / 140,000 rows / 7 pages. Run ≈ 4 min incl. download | 2026-12-16 | working tree |

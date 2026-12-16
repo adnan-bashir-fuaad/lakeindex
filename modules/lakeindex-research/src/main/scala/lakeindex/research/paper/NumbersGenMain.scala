@@ -524,6 +524,42 @@ object NumbersGenMain {
         sf10Cell("unsorted", "shipdate-point", "rows_total").toString
     }
 
+    // --- NYC TLC taxi real-dataset sweep ----------------------------------
+    val taxiPath = dataDir.resolve("taxi-sweep.csv")
+    if (Files.isRegularFile(taxiPath)) {
+      val taxi = parseCsv(taxiPath)
+      def taxiRow(layout: String, predicate: String, level: String): Map[String, String] =
+        taxi.select("layout" -> layout, "predicate" -> predicate, "level" -> level)
+      def taxiCell(layout: String, predicate: String, level: String, column: String): String =
+        taxiRow(layout, predicate, level).getOrElse(column, "-1")
+      macros += "TaxiRows" -> taxi.rows.headOption.flatMap(_.get("table_rows")).getOrElse("-1")
+      val predicates = Vector(
+        ("Minute", "pickup-minute"),
+        ("TwoHours", "pickup-2h"),
+        ("FourteenHours", "pickup-14h"),
+        ("SixDays", "pickup-6d"),
+        ("ThirtyDays", "pickup-30d"),
+        ("Dropoff", "dropoff-14h"),
+        ("ConjFare", "conj-6d-fare")
+      )
+      predicates.foreach { case (suffix, predicate) =>
+        macros += s"TaxiSorted${suffix}FilesBytes" ->
+          taxiCell("sorted", predicate, "L1-files", "bytes_fetched")
+        macros += s"TaxiSorted${suffix}PagesBytes" ->
+          taxiCell("sorted", predicate, "L3-pages", "bytes_fetched")
+        macros += s"TaxiSorted${suffix}Matches" ->
+          taxiCell("sorted", predicate, "L3-pages", "rows_matched")
+      }
+      macros += "TaxiSortedMinuteFilesRows" ->
+        taxiCell("sorted", "pickup-minute", "L1-files", "rows_decoded")
+      macros += "TaxiSortedMinutePagesRows" ->
+        taxiCell("sorted", "pickup-minute", "L3-pages", "rows_decoded")
+      macros += "TaxiUnsortedMinuteFilesBytes" ->
+        taxiCell("unsorted", "pickup-minute", "L1-files", "bytes_fetched")
+      macros += "TaxiUnsortedMinuteRows" ->
+        taxiCell("unsorted", "pickup-minute", "L1-files", "rows_decoded")
+    }
+
     // --- derived percentages ----------------------------------------------
     def pct(numerator: Long, denominator: Long): String =
       if (denominator == 0L) "0.0" else f"${100.0d * numerator / denominator}%.1f"
