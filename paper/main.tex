@@ -1,0 +1,63 @@
+% LakeIndex research paper.
+% Class: official CIDR template cidr-2027.cls, copied verbatim from the CIDR 2027 call for
+% papers (https://www.cidrdb.org/cidr2027/cfp.html, accessed 2026-12-16; see paper/VENUE.md).
+% CIDR 2028 had no published call or template on that date (D38): this is the latest official
+% class and is replaced if the CIDR 2028 call ships a different one. Never hand-edit the class.
+% Build: make paper  (scripts/build-tex.sh: pdflatex -> bibtex -> pdflatex x2, TeX Live 2026).
+% Compatibility preload: the official 2021 class loads hyperxmp before hyperref, but the TeX Live
+% 2026 hyperxmp refuses to load unless hyperref comes first. Preloading hyperref with the class's
+% own options avoids editing the official class (which must stay verbatim).
+\PassOptionsToPackage{bookmarksnumbered,unicode}{hyperref}
+\RequirePackage{hyperref}
+\documentclass[sigconf]{cidr-2027}
+
+\setcopyright{iw3c2w3}
+
+\title{Page-Level Pruning for Apache Iceberg Tables: Benefit, Cost, and Today's Readers}
+
+\author{TODO Author Name}
+\affiliation{%
+  \institution{TODO Affiliation}
+  \city{TODO City}
+  \country{TODO Country}}
+\email{TODO@example.invalid}
+
+\begin{document}
+
+\begin{abstract}
+TODO: written only after Gate G4 fixes the thesis; no result numbers exist yet, and none may
+appear here until they come from a file in \texttt{paper/data/}.
+\end{abstract}
+
+\keywords{TODO}
+
+\maketitle
+
+\section{Introduction}
+TODO.
+
+\section{Background}
+TODO.
+
+\section{Approach}
+TODO.
+
+\section{Methodology}
+TODO.
+
+\section{Results}
+TODO.
+
+\section{Discussion}
+TODO.
+
+\section{Related Work}
+TODO.
+
+\section{Conclusion}
+TODO.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{refs}
+
+\end{document}
