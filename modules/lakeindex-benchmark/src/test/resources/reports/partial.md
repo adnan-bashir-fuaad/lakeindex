@@ -69,6 +69,18 @@
 | Bytes-read reduction | unavailable (requires completed baseline and optimized measurements) |
 | Latency ratio | unavailable (requires completed baseline and optimized measurements) |
 
+## Stages
+
+| Stage | Planned | Elapsed | Overrun | Contingency consumed | Contingency remaining | Exceeded contingency | Completed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| preflight | 90000 ms | 4200 ms | 0 ms | 0 ms | 180000 ms | false | true |
+| profiling | 90000 ms | 5100 ms | 0 ms | 0 ms | 180000 ms | false | true |
+| plan | 120000 ms | 3100 ms | 0 ms | 0 ms | 180000 ms | false | true |
+| copy | 180000 ms | 18500 ms | 0 ms | 0 ms | 180000 ms | false | true |
+| rewrite | 360000 ms | 41000 ms | 0 ms | 0 ms | 180000 ms | false | true |
+| measure | 480000 ms | unavailable (stage cancelled at the hard deadline) | unavailable (stage cancelled at the hard deadline) | unavailable (stage cancelled at the hard deadline) | unavailable (stage cancelled at the hard deadline) | false | false |
+| report | 120000 ms | 900 ms | 0 ms | 0 ms | 0 ms | false | true |
+
 ## Warnings
 
 | Warning | Value |

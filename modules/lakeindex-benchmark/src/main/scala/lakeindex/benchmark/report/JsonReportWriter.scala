@@ -60,6 +60,7 @@ object JsonReportWriter {
         "bytesReadReduction" -> metric(report.aggregates.bytesReadReduction),
         "latencyRatio" -> metric(report.aggregates.latencyRatio)
       ),
+      "stages" -> Json.Arr(report.stages.map(stageJson)),
       "warnings" -> obj(
         "reducedRepetitions" -> Json.Bool(report.warnings.reducedRepetitions),
         "suspectThermalState" -> Json.Bool(report.warnings.suspectThermalState),
@@ -100,6 +101,18 @@ object JsonReportWriter {
       "bytes" -> metric(rewrite.bytes),
       "durationMs" -> metric(rewrite.durationMs),
       "outputFileCount" -> metric(rewrite.outputFileCount)
+    )
+
+  private def stageJson(stage: StageReport): Json =
+    obj(
+      "stage" -> Json.Str(stage.stage),
+      "plannedMs" -> metric(stage.plannedMs),
+      "elapsedMs" -> metric(stage.elapsedMs),
+      "overrunMs" -> metric(stage.overrunMs),
+      "contingencyConsumedMs" -> metric(stage.contingencyConsumedMs),
+      "contingencyRemainingMs" -> metric(stage.contingencyRemainingMs),
+      "exceededContingency" -> Json.Bool(stage.exceededContingency),
+      "completed" -> Json.Bool(stage.completed)
     )
 
   private def metric(value: Metric): Json =

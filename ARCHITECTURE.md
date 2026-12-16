@@ -450,6 +450,22 @@ Equivalence is checked before any performance comparison:
 5. Record per table: file count and bytes, size distribution, row-group count, range overlap for
    workload predicate columns, rewrite bytes and time.
 
+Phase 7 implementation: the runner (`lakeindex.benchmark.bench.BenchQuick`, staged as
+`./lakeindex-bench` by `sbt benchmark/stage` and launched by `scripts/bench-quick.sh` under
+`caffeinate -is`) executes stages 1–7 in one process under a single monotonic 27-minute deadline.
+Stage 2's completed events are the only advisor evidence: observations are loaded since the run
+started, so stale events with identical fingerprints from earlier runs cannot inflate the estimate,
+and the runner waits (bounded, 30 s) for each profiling query's event by Trino query ID. The plan is
+written next to the report as `bench-quick-<stamp>.plan.json`; a no-op plan or an action outside the
+four copied tables fails the run fast with a written report. Stage 5 resolves each plan action onto
+`bench_opt` by the sort field's **name** in the variant's current schema, requiring exactly one
+match whose field ID equals the plan's (the copy is `SELECT *` of the same column list; a mismatch
+fails closed). Per-execution engine metrics come from the trino-jdbc progress monitor (`QueryStats`:
+elapsed, CPU, physical and processed bytes, processed rows, planning+analysis, queue); the driver
+does not expose `physicalInputRows`, so that field is joined from the persisted engine event by
+query ID and stays `unavailable` when the event is missing. Captured statistics are trusted only
+when the query state is `FINISHED`.
+
 ### 10.6 Time budget (the 30-minute contract)
 
 Wall clock from `make bench-quick` start to report written must not exceed **30 minutes** on the
@@ -482,6 +498,18 @@ and Phase 7 (PLAN Measurements log).
   Do not kill a commit in flight — wait a short grace period, since an Iceberg commit is atomic
   and leaves either the old or the new snapshot. Then write a partial report with completed
   stages, in-flight work and an explicit timeout status.
+
+Phase 7 implementation: a `DeadlineWatcher` daemon fires the shared `CancellationToken` once at
+expiry; the token cancels Spark rewrite jobs cooperatively and cancels the active Trino statement
+through the JDBC executor. The run then has a 90-second grace to unwind and write its report; if
+the grace expires first, the watcher writes the partial report from a synchronized state snapshot
+and terminates the process. The per-repetition estimate for the reduced-repetition rule is
+measured from the profiling pass (2 × Σ stage-2 elapsed × 1.5 safety factor), and repetitions are
+only ever reduced (minimum 1) and flagged. Equivalence is computed from whatever paired
+repetitions exist, including in a timed-out run, and is always evaluated before aggregates;
+aggregates stay `unavailable` unless the run completed and the results were equivalent. The
+report carries a stages section with each stage's planned allocation, elapsed time, overrun and
+consumed contingency, and `RunStatus` is `Failed` whenever the equivalence gate fails.
 
 ### 10.8 Report contents
 Git commit and dependency versions; host (OS, chip, memory), container VM memory, power source and
@@ -523,6 +551,13 @@ reference machine, Colima with `vz` configured at 12 GiB reports about 11.65 GiB
 roughly 354 MiB is reserved by the VM/kernel. `make doctor` checks the configured allocation when
 Colima exposes it and otherwise allows a documented 0.5 GiB overhead tolerance. The 12 GiB cap
 refers to the configured allocation.
+
+Benchmark run: `make bench-quick` uses one host JVM for the whole evaluation (`./lakeindex-bench`,
+heap 3 GiB via `-Xmx3g`, with the JDK module opens Spark 4.1 needs in local mode). That JVM hosts
+the control-plane roles (telemetry receiver, JDBC profiling and measurement, report assembly) and
+the in-process Spark `local[4]` for stage 5. Spark is stopped at the end of stage 5, before the
+paired query phase of stage 6, so Spark maintenance and Trino query phases still never run
+concurrently. Peak memory for this profile remains a Phase 0b residual.
 
 ### 11.2 Disk and I/O
 1 TB is ample for SF1 (the dataset is well under a few GiB). Use named volumes inside the VM for

@@ -18,16 +18,19 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Phase: **Phase 6 complete** — Spark sort/bin-pack rewrite execution through Iceberg's
-  `RewriteDataFiles` action, policy target file size, before/after snapshot verification,
-  cooperative cancellation and position/equality delete fixtures pass against the live stack.
-- Next item: Phase 7 — the quick benchmark pipeline and report (stages 1–7, shared deadline,
-  partial report).
-- Blockers: Phase 0b residuals remain (peak memory measurement, power/thermal capture in the run
-  script, and the new clock-skew preflight). Spark 4.1 rewrite visibility through Polaris is
-  resolved. The Phase 6 gate ran on battery and its timings are marked suspect; maintenance and
-  benchmark runs need AC power and an open lid so the Colima VM clock stays inside Iceberg's
-  one-minute commit tolerance (D31).
+- Phase: **Phase 7 implemented (unit- and trial-verified)** — `make bench-quick` runs stages 1–7
+  under one monotonic 27-minute deadline with partial reports, forced-timeout handling, per-stage
+  timing records and the `caffeinate` wrapper. Verified by `sbt benchmark/test` (87 tests, 12
+  suites), a 30 s forced-timeout trial through `./lakeindex-bench` (stages 1–5 completed, valid
+  `TimedOut` partial report) and a 3 s trial through `make bench-quick` (doctor → stage →
+  caffeinate → report). The full measured run has not been executed yet.
+- Next item: Phase 7 exit gate — the full `make bench-quick` run on AC power with the lid open
+  (≤ 30 min start-to-report, all six queries equivalent, forced-timeout report inspected), then
+  record the numbers in the Measurements log.
+- Blockers: Phase 0b residuals remain (peak memory measurement; power/thermal capture now lands
+  in the benchmark report). The local stack is on battery, so the trial reports are marked
+  suspect; the full run needs AC power and an open lid so the Colima VM clock stays inside
+  Iceberg's one-minute commit tolerance (D31).
 
 ---
 
@@ -294,16 +297,33 @@ Exit gate:
 
 ## Phase 7 — Quick benchmark pipeline and report
 
-- [ ] `make bench-quick` implements stages 1–7 of the contract with the shared deadline.
-- [ ] Stage 4: drop/recreate `bench_opt` and copy `lineitem`, `orders`, `customer`, `part` by CTAS with
+- [x] `make bench-quick` implements stages 1–7 of the contract with the shared deadline.
+  Evidence (2026-12-16): `lakeindex.benchmark.bench.BenchQuick` + `scripts/bench-quick.sh`;
+  `sbt benchmark/test` 87 tests green; 30 s forced-timeout trial ran stages 1–5 live and produced a
+  `TimedOut` partial report; 3 s trial through `make bench-quick` exercised doctor → stage →
+  caffeinate → report.
+- [x] Stage 4: drop/recreate `bench_opt` and copy `lineitem`, `orders`, `customer`, `part` by CTAS with
   the same `target_max_file_size` as the seed (D3); no views; safe on re-run (idempotent).
-- [ ] Stage 2: profiling pass whose events feed the advisor and serve as the baseline warm-up.
-- [ ] Stage 6: `bench_opt` warm-up, then alternating-order repetitions; every repetition recorded.
-- [ ] Equivalence check before any performance comparison; invalid comparisons are flagged, not ignored.
-- [ ] Reduced-repetition rule and deadline cancellation behave as in ARCHITECTURE §10.7.
-- [ ] Report includes everything in ARCHITECTURE §10.8, including power source and thermal state, with
+  Evidence: `StageCopySqlSpec`; trial copied the four tables in 6,005 ms from
+  `bench/tpch-sf1-quick/opt-tables.conf`.
+- [x] Stage 2: profiling pass whose events feed the advisor and serve as the baseline warm-up.
+  Evidence: trial's run-scoped observations produced the Phase 5 plan id `7a2f7835…` with
+  2 actions.
+- [x] Stage 6: `bench_opt` warm-up, then alternating-order repetitions; every repetition recorded.
+  Unit-verified (`AlternationOrderSpec`, `BenchReportAssemblySpec`); the live full pass is part of
+  the exit gate and did not run in the permissive trial.
+- [x] Equivalence check before any performance comparison; invalid comparisons are flagged, not ignored.
+  Evidence: `BenchReportAssemblySpec` (mismatch, invalid LIMIT comparison, aggregate suppression).
+- [x] Reduced-repetition rule and deadline cancellation behave as in ARCHITECTURE §10.7.
+  Evidence: `DeadlineWatcherSpec`, `BenchReportAssemblySpec`; live deadline cancellation at 30 s
+  produced the partial report.
+- [x] Report includes everything in ARCHITECTURE §10.8, including power source and thermal state, with
   `unavailable` for missing metrics.
-- [ ] `caffeinate` wrapper; AC-power and thermal checks; suspect flag.
+  Evidence: updated report goldens (`ReportSpec`), live partial report with power/thermal and
+  explicit `unavailable` reasons; stage timings added to the report (`StageReport`).
+- [x] `caffeinate` wrapper; AC-power and thermal checks; suspect flag.
+  Evidence: `scripts/bench-quick.sh`; trial ran under `caffeinate -is`, doctor warned battery and
+  the report carried `suspectThermalState=true`; `PowerThermalSpec`.
 - [ ] (optional, off by default) `bench_ctrl` bin-pack-only control variant (D11).
   Verify: `sbt benchmark/test`; `make bench-quick` executed and its report inspected
 
@@ -311,6 +331,9 @@ Exit gate (all must be true, measured on the target laptop):
 - [ ] Wall clock ≤ 30 minutes from `make bench-quick` start to report written.
 - [ ] All six queries are equivalent between variants.
 - [ ] Report generation is repeatable; a forced-timeout run produces a valid partial report.
+  Evidence (partial, not the measured gate): 30 s `--deadline` trial and 3 s `make bench-quick`
+  trial both wrote valid `TimedOut` partial reports (JSON/CSV/Markdown) with completed stages
+  preserved and unavailable tail metrics. The measured full run and repeatability check remain.
 - [ ] Results recorded in the Measurements log (honest numbers, including regressions).
 
 ---
@@ -367,6 +390,10 @@ Exit gate (all must be true, measured on the target laptop):
 | D29 | Cooperative cancellation uses a `CancellationToken` shared with the deadline runner. The Spark backend records a job group and tag and registers a `SparkListener` that cancels active Iceberg `REWRITE-DATA-FILES-*` jobs with `SparkContext.cancelJob`; it never interrupts a thread, stops the context or kills a commit. Partial progress is off, so a cancelled or failed rewrite leaves the old complete snapshot. If cancellation arrives after the commit started, the commit finishes and the verified result records `cancellationRequested`. A pre-cancelled token returns `RewriteCancelled` without touching the table | decided 2026-12-15 |
 | D30 | Phase 6 host profile: `local[4]`, 3 GiB driver heap, 8 shuffle partitions, UI off, `/tmp/lakeindex-spark`, 4 concurrent file-group rewrites. `spark.driver.memory` is advisory in local mode, so the launcher and forked test JVM pass `-Xmx3g`; `maintenanceSpark` tests fork with the JDK 21 `--add-opens` set Spark needs. Scala is pinned to 2.13.18 (Spark 4.1.4's scala-library) and `jackson-module-scala` to 2.22.3 to match the databind pin. The in-process backend uses the `iceberg-spark` module artifact; the shaded `iceberg-spark-runtime` bundle remains the spark-submit deployment option | decided 2026-12-15 |
 | D31 | Iceberg rejects a commit whose update timestamp is more than one minute before the last snapshot-log timestamp; Polaris enforces this on the REST commit. The Phase 6 run exposed ~18-minute skew after lid-closed battery sleep, which fails every commit even when all client writes are host-side. Maintenance and benchmark phases therefore run on AC power with the lid open; `make doctor` checks host/Trino clock skew, and the Phase 6 fixture writes all snapshots from the host JVM and keeps Trino read-only so the correctness gate has fewer clock boundaries | decided 2026-12-15 |
+| D32 | Phase 7 runner layout: one host JVM (`./lakeindex-bench`, staged by `sbt benchmark/stage` with `-Xmx3g` and the Spark module opens) hosts the control-plane roles and the in-process Spark `local[4]` for stage 5; Spark is stopped at the end of stage 5 before the stage-6 query phase, so maintenance and paired queries still never run concurrently (ARCHITECTURE §11.1 updated). `scripts/bench-quick.sh` runs doctor (abort on FAIL, battery only warns), stages via `sbt -batch benchmark/stage` (timed as bootstrap, outside the runner's deadline), and wraps the runner in `caffeinate -is`. The deadline state machine (`DeadlineWatcher`) fires the shared `CancellationToken` at 27 min, gives a 90 s grace, then writes a partial report from the synchronized state snapshot and halts | decided 2026-12-16 |
+| D33 | Advisor no-op or an action outside the four copied tables fails `bench-quick` fast: the plan JSON is always written as `bench/results/bench-quick-<stamp>.plan.json`, the partial report carries status `failed` with `noOpReason`/exclusion notes, and the process exits 1 (~3 min into the run instead of wasting the budget on a misleading unsorted comparison) | decided 2026-12-16 |
+| D34 | Benchmark evidence and engine metrics: stage 2 loads only observations persisted since the run start (stale identical fingerprints from earlier runs cannot inflate the benefit estimate) and matches each profiling query's event by Trino query ID with a bounded 30 s wait. Per-execution metrics come from the trino-jdbc 484 `QueryStats` progress monitor; `physicalInputRows` is not exposed by the driver and is joined from persisted engine events by query ID (`unavailable` when missing). Statistics are trusted only when the captured state is `FINISHED`; missing fields are `unavailable`, never guessed | decided 2026-12-16 |
+| D35 | Plan-to-variant bridging resolves each advisor action's sort field by **name** in the `bench_opt` current schema: exactly one match is required and its field ID must equal the plan's field ID (both tables are `SELECT *` CTAS copies of the same column list); missing, ambiguous or mismatched IDs fail closed. The report model gains a `stages` section (planned/elapsed/overrun/contingency per stage); `RunStatus` is `failed` when the equivalence gate fails, and aggregates stay `unavailable` unless the run completed and results were equivalent | decided 2026-12-16 |
 
 ## Measurements log
 
@@ -416,6 +443,9 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Maintenance suite after Phase 6 rewrite (`sbt maintenanceSpark/itestOnly`) | 23 tests in 2 suites, 0 failures in 27.9 s against real Polaris/Iceberg/Trino: the 7 rewrite tests plus the 16 conflict-policy tests | 2026-12-15 | working tree |
 | `sbt -J-Xmx4g evicted` | 7 s; selects `jackson-module-scala` 2.22.3, Scala 2.13.18 and Parquet 1.18.2 (`parquet-common`/`format-structures`) over Iceberg/Spark 1.17.1/1.16.0. The rewrite gate exercised the selected set. The default 1 GiB sbt launcher heap OOMs on this graph | 2026-12-15 | working tree |
 | Full `sbt itest` after Phase 6 | 36 integration tests in 3 suites, 0 failures: metadata 8, maintenance 23, control-plane 5; the other modules have no integration-tagged tests | 2026-12-15 | working tree |
+| Benchmark unit suite (`sbt benchmark/test`) | 87 tests in 12 suites, 0 failures: deadline/stage budgets, alternation order, copy DDL, rewrite-target resolution, power/thermal parsing, report assembly (completed, timed-out, no-op, equivalence failure, unavailable metrics) and updated report goldens | 2026-12-16 | b317713 (working tree) |
+| Forced-timeout trial (`./lakeindex-bench --deadline 30s`, live stack) | stages 1–5 completed: preflight 858 ms, profiling 3,360 ms, plan 121 ms (plan id `7a2f7835…`, 2 actions), copy 6,005 ms, rewrite 19,773 ms (`lineitem` 15→9 files, 152,046,944→148,326,120 B, 13,685 ms; `orders` 3→2 files, 35,241,777→36,564,057 B, 3,544 ms); stage 6 cancelled at the 30 s deadline; valid `TimedOut` partial report (JSON/CSV/Markdown), equivalence `notRun`, `suspectThermalState=true` (battery power). Benchmark-only tables; not a full run | 2026-12-16 | b317713 (working tree) |
+| `make bench-quick` wrapper trial (`ARGS="--deadline 3s"`) | doctor 6 pass / 1 warning (battery), `sbt benchmark/stage` 4 s bootstrap, runner under `caffeinate -is`, timed out at 3 s with a `TimedOut` partial report, exit 1 | 2026-12-16 | b317713 (working tree) |
 | Peak memory: Trino / Polaris / PostgreSQL / RustFS | unavailable | | |
 | Peak memory: Spark job / LakeIndex JVM | unavailable | | |
 | Stage durations 1–7 (full run) | unavailable | | |

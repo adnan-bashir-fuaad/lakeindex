@@ -29,6 +29,77 @@ lazy val commonSettings = Seq(
   itestOnly := (Test / testOnly).toTask(s" -- -n $IntegrationTagName").value
 )
 
+/** Stage a self-contained launcher: the module jar plus its dependency classpath under
+  * `target/<libDirName>/lib`, and a `./<launcherName>` script that loads `.env` defaults.
+  */
+def stageLauncher(
+    launcherName: String,
+    libDirName: String,
+    jvmOptions: String,
+    mainClass: String
+) = Def.task {
+  val log = streams.value.log
+  val root = (ThisBuild / baseDirectory).value
+  val moduleJar = (Compile / packageBin).value
+  val dependencyJars = (Compile / dependencyClasspath).value.files.filter(_.isFile)
+  val libDir = root / "target" / libDirName / "lib"
+  IO.delete(libDir)
+  IO.createDirectory(libDir)
+  (dependencyJars :+ moduleJar).foreach { jar =>
+    IO.copyFile(jar, libDir / jar.getName)
+  }
+  val launcher = root / launcherName
+  val template =
+    """#!/bin/sh
+      |set -eu
+      |SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+      |# Local configuration defaults from .env. Explicitly exported variables win; values are
+      |# never printed by the launcher itself (see --show-config for the redacted view).
+      |if [ -f "$SELF_DIR/.env" ]; then
+      |  while IFS= read -r line || [ -n "$line" ]; do
+      |    case "$line" in '' | '#'*) continue ;; esac
+      |    key=${line%%=*}
+      |    case "$key" in *[!A-Za-z0-9_]*) continue ;; esac
+      |    value=${line#*=}
+      |    eval "current=\${$key-}"
+      |    [ -n "$current" ] || export "$key=$value"
+      |  done < "$SELF_DIR/.env"
+      |fi
+      |if [ -n "${JAVA_HOME:-}" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
+      |exec "$JAVA" __JVM_OPTIONS__-cp "$SELF_DIR/target/__LIB_DIR__/lib/*" __MAIN_CLASS__ "$@"
+      |""".stripMargin
+  val rendered = template
+    .replace("__JVM_OPTIONS__", jvmOptions)
+    .replace("__LIB_DIR__", libDirName)
+    .replace("__MAIN_CLASS__", mainClass)
+  IO.write(launcher, rendered)
+  launcher.setExecutable(true)
+  log.info(s"Staged launcher at $launcher")
+  launcher
+}
+
+/** Host profile for the benchmark runner JVM (ARCHITECTURE §11.1): 3 GiB heap and the JDK module
+  * opens Spark 4.1 needs in local mode, matching the maintenance test JVM.
+  */
+val BenchJvmOptions: String =
+  Seq(
+    "-Xmx3g",
+    "-XX:+UseG1GC",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
+  ).mkString(" ") + " "
+
 lazy val model = (project in file("modules/lakeindex-model"))
   .settings(commonSettings, name := "lakeindex-model")
 
@@ -148,43 +219,7 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
       )
       Seq(output)
     }.taskValue,
-    stage := {
-      val log = streams.value.log
-      val root = (ThisBuild / baseDirectory).value
-      val moduleJar = (Compile / packageBin).value
-      val dependencyJars = (Compile / dependencyClasspath).value.files.filter(_.isFile)
-      val libDir = root / "target" / "stage" / "lib"
-      IO.delete(libDir)
-      IO.createDirectory(libDir)
-      (dependencyJars :+ moduleJar).foreach { jar =>
-        IO.copyFile(jar, libDir / jar.getName)
-      }
-      val launcher = root / "lakeindex"
-      IO.write(
-        launcher,
-        """#!/bin/sh
-          |set -eu
-          |SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-          |# Local configuration defaults from .env. Explicitly exported variables win; values are
-          |# never printed by the launcher itself (see --show-config for the redacted view).
-          |if [ -f "$SELF_DIR/.env" ]; then
-          |  while IFS= read -r line || [ -n "$line" ]; do
-          |    case "$line" in '' | '#'*) continue ;; esac
-          |    key=${line%%=*}
-          |    case "$key" in *[!A-Za-z0-9_]*) continue ;; esac
-          |    value=${line#*=}
-          |    eval "current=\${$key-}"
-          |    [ -n "$current" ] || export "$key=$value"
-          |  done < "$SELF_DIR/.env"
-          |fi
-          |if [ -n "${JAVA_HOME:-}" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
-          |exec "$JAVA" -cp "$SELF_DIR/target/stage/lib/*" lakeindex.controlplane.Main "$@"
-          |""".stripMargin
-      )
-      launcher.setExecutable(true)
-      log.info(s"Staged launcher at $launcher")
-      launcher
-    }
+    stage := stageLauncher("lakeindex", "stage", "", "lakeindex.controlplane.Main").value
   )
 
 lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
@@ -192,7 +227,13 @@ lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
   .settings(
     commonSettings,
     name := "lakeindex-benchmark",
-    libraryDependencies += Deps.trinoJdbc
+    libraryDependencies += Deps.trinoJdbc,
+    stage := stageLauncher(
+      "lakeindex-bench",
+      "bench-stage",
+      BenchJvmOptions,
+      "lakeindex.benchmark.bench.BenchQuick"
+    ).value
   )
 
 lazy val root = (project in file("."))

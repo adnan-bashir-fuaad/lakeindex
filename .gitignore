@@ -9,6 +9,7 @@ project/project/
 .vscode/
 .DS_Store
 /lakeindex
+/lakeindex-bench
 
 # Local-only infrastructure secrets and rendered configs.
 .env

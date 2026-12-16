@@ -2,6 +2,64 @@ package lakeindex.benchmark.report
 
 object ReportFixtures {
 
+  private def ms(value: Double): Metric = Metric.measured(value, "ms")
+
+  private def completedStage(
+      stage: String,
+      plannedMs: Double,
+      elapsedMs: Double
+  ): StageReport = {
+    val overrun = math.max(0.0, elapsedMs - plannedMs)
+    StageReport(
+      stage = stage,
+      plannedMs = ms(plannedMs),
+      elapsedMs = ms(elapsedMs),
+      overrunMs = ms(overrun),
+      contingencyConsumedMs = ms(0),
+      contingencyRemainingMs = ms(180000),
+      exceededContingency = false,
+      completed = true
+    )
+  }
+
+  val fullStages: Vector[StageReport] = Vector(
+    completedStage("preflight", 90000, 4200),
+    completedStage("profiling", 90000, 5100),
+    completedStage("plan", 120000, 3100),
+    completedStage("copy", 180000, 18500),
+    completedStage("rewrite", 360000, 41000),
+    completedStage("measure", 480000, 14200),
+    completedStage("report", 120000, 800)
+  )
+
+  val partialStages: Vector[StageReport] = Vector(
+    completedStage("preflight", 90000, 4200),
+    completedStage("profiling", 90000, 5100),
+    completedStage("plan", 120000, 3100),
+    completedStage("copy", 180000, 18500),
+    completedStage("rewrite", 360000, 41000),
+    StageReport(
+      stage = "measure",
+      plannedMs = ms(480000),
+      elapsedMs = Metric.unavailable("stage cancelled at the hard deadline"),
+      overrunMs = Metric.unavailable("stage cancelled at the hard deadline"),
+      contingencyConsumedMs = Metric.unavailable("stage cancelled at the hard deadline"),
+      contingencyRemainingMs = Metric.unavailable("stage cancelled at the hard deadline"),
+      exceededContingency = false,
+      completed = false
+    ),
+    StageReport(
+      stage = "report",
+      plannedMs = ms(120000),
+      elapsedMs = ms(900),
+      overrunMs = ms(0),
+      contingencyConsumedMs = ms(0),
+      contingencyRemainingMs = ms(0),
+      exceededContingency = false,
+      completed = true
+    )
+  )
+
   def full: BenchmarkReport =
     BenchmarkReport(
       generatedAt = "2026-01-15T10:00:00Z",
@@ -109,6 +167,7 @@ object ReportFixtures {
         bytesReadReduction = Metric.measured(0.24, "ratio"),
         latencyRatio = Metric.measured(0.81, "ratio")
       ),
+      stages = fullStages,
       warnings = ReportWarnings(
         reducedRepetitions = false,
         suspectThermalState = false,
@@ -161,6 +220,7 @@ object ReportFixtures {
           "requires completed baseline and optimized measurements"
         )
       ),
+      stages = partialStages,
       warnings = ReportWarnings(
         reducedRepetitions = true,
         suspectThermalState = true,

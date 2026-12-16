@@ -255,6 +255,218 @@
       "unit": "ratio"
     }
   },
+  "stages": [
+    {
+      "stage": "preflight",
+      "plannedMs": {
+        "status": "measured",
+        "value": 90000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 4200,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    },
+    {
+      "stage": "profiling",
+      "plannedMs": {
+        "status": "measured",
+        "value": 90000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 5100,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    },
+    {
+      "stage": "plan",
+      "plannedMs": {
+        "status": "measured",
+        "value": 120000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 3100,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    },
+    {
+      "stage": "copy",
+      "plannedMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 18500,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    },
+    {
+      "stage": "rewrite",
+      "plannedMs": {
+        "status": "measured",
+        "value": 360000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 41000,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    },
+    {
+      "stage": "measure",
+      "plannedMs": {
+        "status": "measured",
+        "value": 480000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 14200,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    },
+    {
+      "stage": "report",
+      "plannedMs": {
+        "status": "measured",
+        "value": 120000,
+        "unit": "ms"
+      },
+      "elapsedMs": {
+        "status": "measured",
+        "value": 800,
+        "unit": "ms"
+      },
+      "overrunMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyConsumedMs": {
+        "status": "measured",
+        "value": 0,
+        "unit": "ms"
+      },
+      "contingencyRemainingMs": {
+        "status": "measured",
+        "value": 180000,
+        "unit": "ms"
+      },
+      "exceededContingency": false,
+      "completed": true
+    }
+  ],
   "warnings": {
     "reducedRepetitions": false,
     "suspectThermalState": false,

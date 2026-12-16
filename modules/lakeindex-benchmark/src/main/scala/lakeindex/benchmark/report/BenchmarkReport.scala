@@ -93,6 +93,22 @@ final case class RewriteReport(
 
 final case class AggregateReport(bytesReadReduction: Metric, latencyRatio: Metric)
 
+/** One pipeline stage as recorded by the deadline runner (ARCHITECTURE §10.6).
+  *
+  * `plannedMs` is the allocation from the budget table; an incomplete stage has no elapsed time and
+  * reports its metrics as unavailable instead of zero.
+  */
+final case class StageReport(
+    stage: String,
+    plannedMs: Metric,
+    elapsedMs: Metric,
+    overrunMs: Metric,
+    contingencyConsumedMs: Metric,
+    contingencyRemainingMs: Metric,
+    exceededContingency: Boolean,
+    completed: Boolean
+)
+
 final case class ReportWarnings(
     reducedRepetitions: Boolean,
     suspectThermalState: Boolean,
@@ -116,6 +132,7 @@ final case class BenchmarkReport(
     tables: Vector[TableReport],
     rewrites: Vector[RewriteReport],
     aggregates: AggregateReport,
+    stages: Vector[StageReport],
     warnings: ReportWarnings,
     status: RunStatus
 )

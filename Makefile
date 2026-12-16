@@ -26,7 +26,7 @@ bench-seed:
 	@bash scripts/bench-seed.sh
 
 bench-quick:
-	@echo "not implemented: bench-quick (Phase 7)"
+	@ARGS='$(ARGS)' bash scripts/bench-quick.sh
 
 bench-clean:
 	@if [ "$(CONFIRM)" != "yes" ]; then \

@@ -24,6 +24,7 @@ object CsvReportWriter {
     appendTables(rows, report)
     appendRewrites(rows, report)
     appendAggregates(rows, report)
+    appendStages(rows, report)
     appendWarnings(rows, report)
 
     rows.result().map(row => row.map(csvField).mkString(",")).mkString("\n") + "\n"
@@ -211,6 +212,35 @@ object CsvReportWriter {
     )
     rows += metricRow("aggregate", "all", "latency_ratio", report.aggregates.latencyRatio)
   }
+
+  private def appendStages(
+      rows: Builder[Vector[String], Vector[Vector[String]]],
+      report: BenchmarkReport
+  ): Unit =
+    report.stages.foreach { stage =>
+      rows += metricRow("stage", stage.stage, "planned_ms", stage.plannedMs)
+      rows += metricRow("stage", stage.stage, "elapsed_ms", stage.elapsedMs)
+      rows += metricRow("stage", stage.stage, "overrun_ms", stage.overrunMs)
+      rows += metricRow(
+        "stage",
+        stage.stage,
+        "contingency_consumed_ms",
+        stage.contingencyConsumedMs
+      )
+      rows += metricRow(
+        "stage",
+        stage.stage,
+        "contingency_remaining_ms",
+        stage.contingencyRemainingMs
+      )
+      rows += valueRow(
+        "stage",
+        stage.stage,
+        "exceeded_contingency",
+        stage.exceededContingency.toString
+      )
+      rows += valueRow("stage", stage.stage, "completed", stage.completed.toString)
+    }
 
   private def appendWarnings(
       rows: Builder[Vector[String], Vector[Vector[String]]],

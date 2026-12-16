@@ -19,6 +19,7 @@ object MarkdownReportWriter {
     appendTables(builder, report)
     appendRewrites(builder, report)
     appendAggregates(builder, report)
+    appendStages(builder, report)
     appendWarnings(builder, report)
 
     builder.result()
@@ -203,6 +204,35 @@ object MarkdownReportWriter {
         ),
         Vector("Latency ratio", ReportFormatting.metric(report.aggregates.latencyRatio))
       )
+    )
+  }
+
+  private def appendStages(builder: StringBuilder, report: BenchmarkReport): Unit = {
+    builder.append("## Stages\n\n")
+    appendTable(
+      builder,
+      Vector(
+        "Stage",
+        "Planned",
+        "Elapsed",
+        "Overrun",
+        "Contingency consumed",
+        "Contingency remaining",
+        "Exceeded contingency",
+        "Completed"
+      ),
+      report.stages.map { stage =>
+        Vector(
+          stage.stage,
+          ReportFormatting.metric(stage.plannedMs),
+          ReportFormatting.metric(stage.elapsedMs),
+          ReportFormatting.metric(stage.overrunMs),
+          ReportFormatting.metric(stage.contingencyConsumedMs),
+          ReportFormatting.metric(stage.contingencyRemainingMs),
+          stage.exceededContingency.toString,
+          stage.completed.toString
+        )
+      }
     )
   }
 
