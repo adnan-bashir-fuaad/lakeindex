@@ -112,12 +112,18 @@ object Dependencies {
     /** Parquet InputFile/SeekableInputStream abstractions; no Hadoop client is required. */
     val parquetCommon: ModuleID = "org.apache.parquet" % "parquet-common" % Versions.parquet
 
-    /** Writer used only to build test fixtures with known statistics. */
+    /** Parquet reader/writer runtime: Phase 3 test fixtures and the paper harness (research). */
     val parquetHadoop: ModuleID =
-      "org.apache.parquet" % "parquet-hadoop" % Versions.parquet % Test
+      "org.apache.parquet" % "parquet-hadoop" % Versions.parquet
 
-    /** Hadoop API types parquet-mr's writer signatures reference; test fixtures only. */
+    /** Hadoop API types parquet-hadoop signatures reference; fixtures and the research harness. */
     val hadoopClientApi: ModuleID =
-      "org.apache.hadoop" % "hadoop-client-api" % Versions.hadoopClient % Test
+      "org.apache.hadoop" % "hadoop-client-api" % Versions.hadoopClient
+
+    /** Shaded Hadoop runtime (woodstox and friends) needed when parquet-hadoop opens a reader
+      * through its Hadoop configuration path (research harness only; no cluster code).
+      */
+    val hadoopClientRuntime: ModuleID =
+      "org.apache.hadoop" % "hadoop-client-runtime" % Versions.hadoopClient
   }
 }

@@ -45,13 +45,15 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
-- Research paper track (Phase R, 2026-12-16): G2 complete — `paper/refs.bib` has 23 verified
-  entries (BibTeX-checked), `paper/related-work-notes.md` holds related work, the status-quo
-  table and the gap statement. Key correction: Trino 484's Iceberg connector DOES wire the
-  Parquet column index (`parquet_use_column_index`); Athena supports column indexing on Iceberg
-  (release note 2025-11-21); DuckDB 2.0 reads and writes the page index; Iceberg 1.12.0's own
-  reader is row-group-only. Awaiting go-ahead for G3 (harness + SF1 pilot). The product-track
-  next item above is unchanged.
+- Research paper track (Phase R, 2026-12-16): G3 complete — `lakeindex-research` module
+  (17 tests: page-index decode, conservative pruning, harness L1–L3, accounting), `make
+  paper-experiments` (namespace + Spark-sorted copy + SF1 pilot + writer study, ~1 min), gates
+  green on real data (correctness + file-size accounting cross-check). Writer study: Trino 484
+  emits NO page indexes (0/16 chunks), Spark/Iceberg 1.12.0 emits both on every chunk (16/16,
+  ~0.11 % of data bytes). Pilot headline: page pruning cuts sorted `l_shipdate` point lookup
+  701,235 → 20,000 rows decoded and 36 → 1 pages (6,806 → 5,172 bytes incl. 916 index bytes);
+  uncorrelated `l_discount` pays +10,514 index bytes with no data savings. Awaiting go-ahead for
+  G4 (full factor sweep + thesis decision). The product-track next item above is unchanged.
 
 ---
 
@@ -436,24 +438,36 @@ items.
   writer emission pending R3.5.
 - [x] G2 — STOP: literature notes, gap statement, status-quo table.
 
-- [ ] R3.1 (G3) new sbt module `lakeindex-research` (depends on model, catalog-iceberg, parquet;
-  nothing depends on it; versions only via Dependencies.scala). Verify: `sbt "research/test"`;
-  `sbt -J-Xmx4g evicted`.
-- [ ] R3.2 (G3) ColumnIndex/OffsetIndex parsing on top of the Phase 3 presence detection (D18:
-  structures not parsed yet); parquet-mr 1.18.2 APIs verified from source. Verify: fixture tests
-  with known page statistics.
-- [ ] R3.3 (G3) I/O-accounting scan harness L1 (Iceberg Java `TableScan` planning) → L2 (+
-  row-group stats) → L3 (+ page-level), instrumented input stream (bytes, ranged reads, requests),
-  counters for files/row groups/pages/rows decoded; correctness gate identical to full scan incl.
-  null, NaN, truncated-stats property tests (CLAUDE.md §3). Verify: `sbt "research/test"`.
-- [ ] R3.4 (G3) SF1 pilot: a few predicates × 3 levels × 2 layouts; independent accounting
-  cross-check; per-run metadata JSON; raw output under gitignored `paper/data/raw/`. Verify:
-  correctness gate green; pilot numbers in Measurements log.
-- [ ] R3.5 (G3) writer study: Trino- and Spark-written files via the Phase 3 inspector —
-  page-index presence and index-size ratio. Verify: `paper/data/` summary CSV.
-- [ ] R3.6 (G3) `make paper-experiments` + `REPRODUCE.md`; CLAUDE.md gains the
-  `make paper-experiments` line. Verify: target runs.
-- [ ] G3 — STOP: raw pilot numbers, accounting check, correctness gate.
+- [x] R3.1 (G3) new sbt module `lakeindex-research` (depends on model, catalog-iceberg, metadata
+  for SyncConfig, parquet; nothing depends on it; versions only via Dependencies.scala).
+  Verify: `sbt "research/test"` (17 tests in 4 suites, 0.55 s); `sbt -J-Xmx4g evicted` (no new
+  eviction of pinned artifacts; parquet-hadoop 1.18.2, hadoop-client-api/runtime 3.3.0,
+  jackson-databind 2.22.3). Evidence: `modules/lakeindex-research`.
+- [x] R3.2 (G3) ColumnIndex/OffsetIndex parsing on top of the Phase 3 presence detection (D18:
+  structures not parsed yet); parquet-mr 1.18.2 APIs verified from source/jar (readColumnIndex /
+  readOffsetIndex, ColumnIndexFilter + SynchronizingColumnReader). Verify: fixture tests with
+  known page statistics (`PageIndexSpec`: page geometry, bounds values, all-null pages, NaN and
+  binary bound rejection).
+- [x] R3.3 (G3) I/O-accounting scan harness L1 (Iceberg Java `TableScan` planning) → L2 (+
+  row-group stats) → L3 (+ page-level), instrumented input stream (bytes, read calls), counters
+  for files/row groups/pages/rows decoded; correctness gate identical to full scan incl. null,
+  NaN, truncated-stats rules (CLAUDE.md §3). Verify: `sbt "research/test"` — `ScanHarnessSpec`:
+  L1/L2/L3 prune files/row groups/pages; two-column conjunction alignment; NaN rows; 25 random
+  fixtures/predicates all equal the full scan; accounting equals chunk-size arithmetic.
+- [x] R3.4 (G3) SF1 pilot: 3 predicates × L0–L3 × 2 layouts; independent accounting cross-check
+  (L1 data bytes vs footer chunk arithmetic, all rows `accounting_ok=true`); per-run metadata
+  JSON; raw output under gitignored `paper/data/raw/`. Verify: correctness gate green
+  (`make paper-experiments` exit 0); pilot numbers in Measurements log; summary at
+  `paper/data/pilot-summary.csv` (24 rows).
+- [x] R3.5 (G3) writer study: Trino- and Spark-written files via the Phase 3 inspector —
+  page-index presence and index-size ratio. Verify: `paper/data/writer-study.csv` — Trino-written
+  files 0/16 chunks with ColumnIndex/OffsetIndex; Spark/Iceberg-written files 16/16, index
+  ≈ 0.11 % of data chunk bytes.
+- [x] R3.6 (G3) `make paper-experiments` + `REPRODUCE.md`; CLAUDE.md gains the
+  `make paper-experiments` line. Verify: `make paper-experiments` exit 0 (2026-12-16);
+  REPRODUCE.md documents commands, runtime (~1 min warm), disk (~300 MiB sorted table), gates
+  and metric caveats.
+- [x] G3 — STOP: raw pilot numbers, accounting check, correctness gate.
 
 - [ ] R4.1 (G4) full factor sweep: layouts (unsorted, sorted, optional multi-column clustering),
   page size/page-row limits, row-group size, file size (16 vs 128 MiB), predicate types and
@@ -586,3 +600,10 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Timeout-drill live Trino IT (`benchmark/itestOnly`) | 1 test in 4.7 s; 4 s shrink via `LAKEINDEX_BENCH_DEADLINE`; query cancelled 4,068 ms after watcher start; Trino state `FAILED` with `error_code=USER_CANCELED`; no grace-path halt; AC power, no thermal warnings | 2026-12-16 | working tree |
 | Maintenance Spark IT after timeout-drill regression (`SparkMaintenanceBackendItSpec`) | 8 tests in 26.2 s against live Polaris + RustFS + Trino after `make bootstrap` recreated the Polaris catalog; includes cancellation arriving as the rewrite commit completes: committed snapshot valid, old files removed, `cancellationRequested=true`; AC power, no thermal warnings | 2026-12-16 | working tree |
 | `sbt ci` after timeout-drill regression | fmtCheck + compile + all unit suites green (`benchmark` 96 tests, `workload` 34 tests, other modules unchanged); 3 s warm | 2026-12-16 | working tree |
+| `sbt ci` after Phase R G3 (research module) | fmtCheck + compile + all unit suites green; `research` 17 tests in 4 suites (0.55 s), other modules unchanged | 2026-12-16 | working tree (644a93d + G3 changes) |
+| SF1 sorted-layout prep (`SortedLayoutPrep`, Spark 4.1.4 / Iceberg 1.12.0) | CTAS copy of `bench_base.lineitem` + sort rewrite on `l_shipdate` into `paper.lineitem_sorted`: 18 input files rewritten, 160,278,222 rewritten bytes; final table 9 files (pilot L0 files_planned); Spark task 26 s incl. CTAS (AC power, no thermal warnings; not a latency measurement) | 2026-12-16 | working tree |
+| SF1 pilot — unsorted Trino-written `lineitem` (15 files / 15 RGs, no page indexes) | L1 = L2 = L3 for all predicates (`shipdate-day` 2,550 matched; `shipdate-month` 75,292; `discount-eq` 546,395; all equal to L0); rows decoded 6,001,215 at every level; data bytes 9,100,915 (`l_shipdate` column, 15 files; total 9,131,734 incl. 30,819 footer) and 2,627,854 (`l_discount`); 0 row groups stats-pruned, 0 pages (no OffsetIndex written); correctness_ok and accounting_ok true on all 12 rows | 2026-12-16 | working tree |
+| SF1 pilot — sorted `paper.lineitem_sorted` (9 files × 1 RG × 36 pages for `l_shipdate`) | `shipdate-day`: L0 9 files / 305 pages / 60,556 B; L1 files_planned 1, 701,235 rows decoded, 36 pages, 6,806 B (3,359 data); L2 identical to L1 (single RG per file, 0 RG pruned); L3 1 page, 20,000 rows decoded, 809 data + 916 index + 3,447 footer = 5,172 B; matched 2,550 at every level. `shipdate-month`: L1 6,806 B → L3 5 pages / 100,000 rows / 1,100 data + 916 index (5,463 B total); matched 75,292. `discount-eq` (uncorrelated): L1 = L2 2,676,758 B; L3 2,687,272 B (adds 10,514 index bytes, 0 data saved, 6,376 read calls vs 139); matched 546,395. Page-index net benefit positive for sorted selective `l_shipdate`, negative for uncorrelated `l_discount`. Correctness_ok and accounting_ok true on all 12 rows | 2026-12-16 | working tree |
+| SF1 pilot — accounting cross-check and read-call caveat | All 24 pilot rows: `bytes_fetched = footer_bytes + index_bytes + data_bytes`; L1 `data_bytes` exactly equals the footer-declared compressed chunk sizes of the predicate columns (independent uncounted layout pass), e.g. unsorted `l_shipdate` 9,100,915 B. `requests` counts stream read calls, not HTTP requests (S3FileIO buffering; Thrift page-index decoding is byte-wise → L3 sorted day 708 calls for 5,172 B); bytes are deterministic across repeats, read-call counts vary ±3 % | 2026-12-16 | working tree |
+| Writer study (Phase 3 inspector, 5 sampled files per table) | Trino 484 writer (`bench_base.lineitem`): 0/16 column chunks with ColumnIndex or OffsetIndex (0 index bytes). Spark/Iceberg 1.12.0 writer (`paper.lineitem_sorted`): 16/16 chunks with both structures; ColumnIndex 9,256–11,273 B and OffsetIndex 6,942–8,534 B per ~15 MiB file; total index ratio 0.1073 %–0.1118 % of data chunk bytes | 2026-12-16 | working tree |
+| `sbt -J-Xmx4g evicted` after research module | Only previously selected versions win (jackson 2.22.3, slf4j 2.0.18 over older, guava 33.3.0-jre over 14.0-rc1, etc.); no pinned artifact displaced by parquet-hadoop/hadoop-client 3.3.0 additions | 2026-12-16 | working tree |

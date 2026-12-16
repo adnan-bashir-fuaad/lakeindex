@@ -11,8 +11,15 @@ listed here.
 - G5 check: ACM-Reference-Format prints the `note = {verified ...}` field in the rendered
   bibliography (observed in the G2 BibTeX check). Decide how to suppress verification notes in
   the final PDF while keeping them in `refs.bib` (e.g. strip notes into a temp .bib during build).
-- Writer emission of ColumnIndex/OffsetIndex on our stack: measured at R3.5 (documented options
-  state no default).
+- ~~Writer emission of ColumnIndex/OffsetIndex~~ — measured at R3.5 (2026-12-16): Trino 484
+  writer emits none (0/16 chunks); Spark/Iceberg 1.12.0 emits both on every chunk (16/16,
+  ~0.11 % of data chunk bytes). See `paper/data/writer-study.csv`.
+- G4 metric presentation: `requests` counts stream read calls (not HTTP requests — S3FileIO
+  buffers; Thrift page-index decoding is byte-wise); `pages_total` is 0 when a writer emitted no
+  OffsetIndex (Trino files). Decide how to present both in the paper without overstating.
+- G4 factor note: at the 16 MiB file profile each file is one row group (parquet-mr 128 MB
+  default row-group size), so L2 row-group pruning adds nothing beyond file pruning in the
+  pilot; the row-group-size sweep must cover this explicitly.
 - Unverified leads kept out of the citations: Sun et al. SIGMOD 2014 (DBLP blocked, Semantic
   Scholar rate-limited), the "Trino reader overview" page (not located), FloeScan/FloeDB (no
   public source found), a Firebolt file-format specification (none public). Re-check or drop

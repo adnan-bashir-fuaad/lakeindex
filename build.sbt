@@ -119,8 +119,8 @@ lazy val parquet = (project in file("modules/lakeindex-parquet"))
     libraryDependencies ++= Seq(
       Deps.parquetCommon,
       Deps.parquetFormatStructures,
-      Deps.parquetHadoop,
-      Deps.hadoopClientApi
+      Deps.parquetHadoop % Test,
+      Deps.hadoopClientApi % Test
     ),
     // Fixture writers and temp files are shared per suite; run suites serially.
     Test / parallelExecution := false
@@ -156,6 +156,25 @@ lazy val advisor = (project in file("modules/lakeindex-advisor"))
     libraryDependencies += Deps.jacksonDatabind
   )
 
+/** Host JVM options for Spark 4.1 in local mode (heap + JDK module opens, ARCHITECTURE §11.1). */
+val SparkHostJvmOptions: Seq[String] = Seq(
+  "-Xmx3g",
+  "-XX:+UseG1GC",
+  "-Dio.netty.tryReflectionSetAccessible=true",
+  "--add-opens=java.base/java.lang=ALL-UNNAMED",
+  "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+  "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+  "--add-opens=java.base/java.io=ALL-UNNAMED",
+  "--add-opens=java.base/java.net=ALL-UNNAMED",
+  "--add-opens=java.base/java.nio=ALL-UNNAMED",
+  "--add-opens=java.base/java.util=ALL-UNNAMED",
+  "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+  "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+  "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+  "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+  "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
+)
+
 lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spark"))
   // `test->test` exposes the live-stack fixture and Trino JDBC helper for the conflict-policy ITs.
   .dependsOn(advisor, metadata % "test->test")
@@ -177,23 +196,10 @@ lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spar
     // `spark.driver.memory` is ignored in local mode, so the forked test JVM carries the 3 GiB.
     Test / fork := true,
     Test / parallelExecution := false,
-    Test / javaOptions ++= Seq(
-      "-Xmx3g",
-      "-XX:+UseG1GC",
-      "-Dio.netty.tryReflectionSetAccessible=true",
-      "--add-opens=java.base/java.lang=ALL-UNNAMED",
-      "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
-      "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
-      "--add-opens=java.base/java.io=ALL-UNNAMED",
-      "--add-opens=java.base/java.net=ALL-UNNAMED",
-      "--add-opens=java.base/java.nio=ALL-UNNAMED",
-      "--add-opens=java.base/java.util=ALL-UNNAMED",
-      "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
-      "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
-      "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
-      "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
-      "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
-    )
+    Test / javaOptions ++= SparkHostJvmOptions,
+    // Paper layout prep (Phase R) runs the same Spark action from `main`; fork it the same way.
+    Compile / run / fork := true,
+    Compile / run / javaOptions ++= SparkHostJvmOptions
   )
 
 lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
@@ -236,6 +242,23 @@ lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
     ).value
   )
 
+// Paper harness (Phase R, PLAN R3): depends inward on model, catalog-iceberg, metadata (config)
+// and parquet (Phase 3 inspector); nothing depends on it. Spark stays out of this module.
+lazy val research = (project in file("modules/lakeindex-research"))
+  .dependsOn(model, catalogIceberg, metadata, parquet)
+  .settings(
+    commonSettings,
+    name := "lakeindex-research",
+    libraryDependencies ++= Seq(
+      Deps.parquetHadoop,
+      Deps.hadoopClientApi,
+      Deps.hadoopClientRuntime,
+      Deps.jacksonDatabind
+    ),
+    // Fixture files are shared per suite; run suites serially.
+    Test / parallelExecution := false
+  )
+
 lazy val root = (project in file("."))
   .aggregate(
     model,
@@ -246,7 +269,8 @@ lazy val root = (project in file("."))
     advisor,
     maintenanceSpark,
     controlPlane,
-    benchmark
+    benchmark,
+    research
   )
   .settings(
     name := "lakeindex",
@@ -266,6 +290,7 @@ addCommandAlias(
     advisor,
     maintenanceSpark,
     controlPlane,
-    benchmark
+    benchmark,
+    research
   ).map(project => s";${project.id}/itestOnly").mkString
 )

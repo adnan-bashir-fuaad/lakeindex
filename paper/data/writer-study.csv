@@ -1,0 +1,11 @@
+label,table,file,file_bytes,row_groups,column_chunks_with_field_id,chunks_with_column_index,chunks_with_offset_index,column_index_bytes,offset_index_bytes,data_chunk_bytes,index_ratio
+trino,bench_base.lineitem,s3://warehouse/bench_base/lineitem-71052d6899634e0ba0e2a324a113c4f2/data/20261215_142507_01904_6szht-0fb0f899-3632-49f1-bf98-03f9f0689b60.parquet,5983574,1,16,0,0,0,0,5981488,0.000000
+trino,bench_base.lineitem,s3://warehouse/bench_base/lineitem-71052d6899634e0ba0e2a324a113c4f2/data/20261215_142507_01904_6szht-4991d11c-0e6a-4e1d-9ece-d0e20b7f4e62.parquet,7814411,1,16,0,0,0,0,7812364,0.000000
+trino,bench_base.lineitem,s3://warehouse/bench_base/lineitem-71052d6899634e0ba0e2a324a113c4f2/data/20261215_142507_01904_6szht-65af2401-05f2-4cdf-8ac2-6996d11b60e7.parquet,11605324,1,16,0,0,0,0,11603226,0.000000
+trino,bench_base.lineitem,s3://warehouse/bench_base/lineitem-71052d6899634e0ba0e2a324a113c4f2/data/20261215_142507_01904_6szht-850fe824-c68c-4f46-88d0-0a4238085604.parquet,15964313,1,16,0,0,0,0,15962261,0.000000
+trino,bench_base.lineitem,s3://warehouse/bench_base/lineitem-71052d6899634e0ba0e2a324a113c4f2/data/20261215_142507_01904_6szht-e23a544c-941a-4bde-acb4-173cace22e58.parquet,15964613,1,16,0,0,0,0,15962546,0.000000
+spark,paper.lineitem_sorted,s3://warehouse/paper/lineitem_sorted/data/00000-14-045ba458-c08d-4335-a985-57a513cbf54a-0-00001.parquet,15819420,1,16,16,16,9692,7419,15798815,0.001083
+spark,paper.lineitem_sorted,s3://warehouse/paper/lineitem_sorted/data/00001-15-045ba458-c08d-4335-a985-57a513cbf54a-0-00001.parquet,15893431,1,16,16,16,9731,7416,15872814,0.001080
+spark,paper.lineitem_sorted,s3://warehouse/paper/lineitem_sorted/data/00003-17-045ba458-c08d-4335-a985-57a513cbf54a-0-00001.parquet,14509090,1,16,16,16,9256,6942,14489433,0.001118
+spark,paper.lineitem_sorted,s3://warehouse/paper/lineitem_sorted/data/00005-19-045ba458-c08d-4335-a985-57a513cbf54a-0-00001.parquet,16889721,1,16,16,16,10263,7844,16868153,0.001073
+spark,paper.lineitem_sorted,s3://warehouse/paper/lineitem_sorted/data/00007-21-045ba458-c08d-4335-a985-57a513cbf54a-0-00001.parquet,18344449,1,16,16,16,11273,8534,18321160,0.001081

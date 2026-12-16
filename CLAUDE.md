@@ -58,6 +58,7 @@ make paper                            # paper/ via TeX Live 2026 (pdflatex + bib
 make slides                           # presentation/ via TeX Live
 make paper-smoke                      # toolchain smoke documents
 make paper-clean                      # remove LaTeX build outputs
+make paper-experiments                # SF1 pilot scans + writer study (needs infra + bench-seed)
 ```
 
 ## 2. Hard constraints
