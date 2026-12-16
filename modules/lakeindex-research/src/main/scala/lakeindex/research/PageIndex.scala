@@ -11,7 +11,8 @@ final case class PageBounds(nullPage: Boolean, lower: Option[RangeValue], upper:
 final case class ChunkPageIndex(
     pages: Vector[PageBounds],
     firstRowIndex: Vector[Long],
-    rowCounts: Vector[Int]
+    rowCounts: Vector[Int],
+    compressedSizes: Vector[Int]
 ) {
   def pageCount: Int = pages.length
 }
@@ -56,7 +57,9 @@ object PageIndexes {
       val last = offsetIndex.getLastRowIndex(i, totalRows)
       math.max(0L, last - onlyFirstRow(offsetIndex, i) + 1L).toInt
     }
-    Some(ChunkPageIndex(pages, firstRows, rowCounts))
+    val compressedSizes =
+      (0 until pageCount).toVector.map(i => offsetIndex.getCompressedPageSize(i))
+    Some(ChunkPageIndex(pages, firstRows, rowCounts, compressedSizes))
   }
 
   private def onlyFirstRow(

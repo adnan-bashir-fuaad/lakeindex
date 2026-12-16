@@ -483,6 +483,47 @@ object NumbersGenMain {
       macros += "TrinoSortedPointSavedPct" -> f"$savedPct%.1f"
     }
 
+    // --- SF10 metadata-only potential -------------------------------------
+    val sf10Path = dataDir.resolve("sf10-metadata-potential.csv")
+    if (Files.isRegularFile(sf10Path)) {
+      val sf10 = parseCsv(sf10Path)
+      def sf10Cell(layout: String, predicate: String, column: String): Long =
+        sf10
+          .select("layout" -> layout, "predicate" -> predicate)
+          .getOrElse(column, "-1")
+          .toLong
+      macros += "SfTenSortedPointFiles" ->
+        sf10Cell("sorted", "shipdate-point", "files_planned").toString
+      macros += "SfTenSortedPointRowGroups" ->
+        sf10Cell("sorted", "shipdate-point", "row_groups_total").toString
+      macros += "SfTenSortedPointPagesTotal" ->
+        sf10Cell("sorted", "shipdate-point", "pages_total").toString
+      macros += "SfTenSortedPointPagesKept" ->
+        sf10Cell("sorted", "shipdate-point", "pages_kept").toString
+      macros += "SfTenSortedPointRowsTotal" ->
+        sf10Cell("sorted", "shipdate-point", "rows_total").toString
+      macros += "SfTenSortedPointRowsKept" ->
+        sf10Cell("sorted", "shipdate-point", "rows_kept_pages").toString
+      macros += "SfTenSortedPointBytesLOne" ->
+        sf10Cell("sorted", "shipdate-point", "bytes_l1_est").toString
+      macros += "SfTenSortedPointBytesLThree" ->
+        sf10Cell("sorted", "shipdate-point", "bytes_l3_est").toString
+      macros += "SfTenSortedOnePctPagesKept" ->
+        sf10Cell("sorted", "shipdate-1pct", "pages_kept").toString
+      macros += "SfTenSortedOnePctBytesLOne" ->
+        sf10Cell("sorted", "shipdate-1pct", "bytes_l1_est").toString
+      macros += "SfTenSortedOnePctBytesLThree" ->
+        sf10Cell("sorted", "shipdate-1pct", "bytes_l3_est").toString
+      macros += "SfTenSortedTenPctBytesLOne" ->
+        sf10Cell("sorted", "shipdate-10pct", "bytes_l1_est").toString
+      macros += "SfTenSortedTenPctBytesLThree" ->
+        sf10Cell("sorted", "shipdate-10pct", "bytes_l3_est").toString
+      macros += "SfTenUnsortedPointBytesLOne" ->
+        sf10Cell("unsorted", "shipdate-point", "bytes_l1_est").toString
+      macros += "SfTenUnsortedPointRows" ->
+        sf10Cell("unsorted", "shipdate-point", "rows_total").toString
+    }
+
     // --- derived percentages ----------------------------------------------
     def pct(numerator: Long, denominator: Long): String =
       if (denominator == 0L) "0.0" else f"${100.0d * numerator / denominator}%.1f"

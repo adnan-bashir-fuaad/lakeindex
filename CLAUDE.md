@@ -59,6 +59,7 @@ make slides                           # presentation/ via TeX Live
 make paper-smoke                      # toolchain smoke documents
 make paper-clean                      # remove LaTeX build outputs
 make paper-experiments                # SF1 pilot scans + writer study (needs infra + bench-seed)
+make paper-sf10                       # SF10 metadata-only pruning analysis (long job)
 ```
 
 ## 2. Hard constraints

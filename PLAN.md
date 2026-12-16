@@ -46,12 +46,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
 - Research paper track (Phase R, 2026-12-16): **G4 approved (b) conditional gains (D40)**; key
-  gaps being run before G5. Done so far: SF1 factor sweep (147 rows, gates green),
-  `numbers.tex` generator (93 macros, deterministic; paper compiles), stock-Trino 484
-  end-to-end reference (30 rows: sorted point 53,285 B / 20,000 rows / 42.3 ms vs unsorted
-  13,032,995 B / 6,001,215 rows / 67.0 ms; `paper/data/trino-reference.csv`). Still open before
-  G5: SF10 metadata-only analysis, one real dataset (D39), six-query end-to-end suite,
-  object-store latency model. The product-track next item above is unchanged.
+  gaps being run before G5. Done: SF1 factor sweep (147 rows, gates green), `numbers.tex`
+  generator (108 macros, deterministic; paper compiles), stock-Trino 484 end-to-end reference
+  (`paper/data/trino-reference.csv`), **SF10 metadata-only analysis** (`make paper-sf10`,
+  `paper/data/sf10-metadata-potential.csv`: sorted point 3 of 27 pages / 60,000 of 523,208
+  rows, est. bytes 4,948 → 3,696; unsorted no pruning). Still open before G5: one real dataset
+  (D39), six-query end-to-end suite, object-store latency model. The product-track next item
+  above is unchanged.
 
 ---
 
@@ -473,11 +474,14 @@ items.
   `paper/data/sweep-summary.csv`, gates green; numbers in `paper/results-summary.md` and the
   Measurements log. Stock-Trino end-to-end reference DONE (2026-12-16): 30 rows in
   `paper/data/trino-reference.csv`, all FINISHED and correct; sorted point 53,285 B / 20,000
-  processed rows / median 42.3 ms vs unsorted 13,032,995 B / 6,001,215 rows / 67.0 ms. NOT RUN
-  and blocking full completion of this item: SF10 metadata-only analysis (+ selected
-  end-to-end), the real dataset (D39 open — source/license verification pending), the
-  six-query TPC-H end-to-end suite, Hilbert clustering (z-order ran) and the object-store
-  latency/bandwidth model. These must be run or declared as limitations before submission.
+  processed rows / median 42.3 ms vs unsorted 13,032,995 B / 6,001,215 rows / 67.0 ms. SF10
+  metadata-only analysis DONE (2026-12-16, `make paper-sf10`, `paper/data/sf10-metadata-
+  potential.csv`): 14 rows; sorted point 1 file / 3 of 27 pages / 60,000 rows, est. bytes
+  4,948 → 3,696; unsorted no pruning (90,954,257 B, 59,986,052 rows). NOT RUN and blocking
+  full completion of this item: the real dataset (D39 open — source/license verification
+  pending), the six-query TPC-H end-to-end suite, Hilbert clustering (z-order ran) and the
+  object-store latency/bandwidth model. These must be run or declared as limitations before
+  submission.
 - [x] R4.2 (G4) `numbers.tex` generator (Scala tool writing \newcommand macros from `paper/data/`
   CSVs; never hand-typed). Verify: regeneration reproduces; paper compiles using macros.
   Evidence: `lakeindex.research.paper.NumbersGenMain` writes 93 macros to
@@ -619,3 +623,4 @@ Only measured values go here. Include date, git commit, container runtime and po
 | G4 factor sweep (SF1, 7 layouts × 7 predicates × L1–L3, 147 rows, `paper/data/sweep-summary.csv`) | Gates green on all rows (correctness + accounting). sorted point: L1 6,806 → L3 5,172 B (−24.0 %), rows 701,235 → 20,000 (−97.1 %), pages 36 → 1; sorted 1 %: 6,806 → 5,390 B (4 pp, 80,000 rows); sorted 10 %: 6,806 → 7,529 B (negative); sorted 50 %: 39,752 → 41,915 B (negative); correlated receipt-1 %: 555,449 → 108,829 B (8 pp, 160,000 rows); prl5000/prl2000 point L3: 7,290 / 11,039 B (worse than default 5,172, index 3,064 / 6,930 B); rg4m: L1 16,165 → L2 13,432 → L3 13,236 B (point) and 521,856 → 191,203 → 131,741 B (receipt-1 %); 128m: 19,295 → 10,493 B (point, index 4,103 B), 10 % 36,938 → 22,720 B; zorder conj: 22,752 → 13,956 B vs sorted conj 315,971 → 299,678 B; zorder point L1 186,526 → L3 99,071 B; unsorted all levels equal (l_shipdate 9,131,734 B, discount-eq 2,658,673 B) | 2026-12-16 | working tree |
 | `numbers.tex` generator (`NumbersGenMain`) | 93 `\newcommand` macros from pilot/sweep/writer/Trino-reference CSVs (was 74 before the Trino section); two runs byte-identical (`cmp`); `make paper` PDF contains the expanded value 5172 for `\PilotSortedPointPagesBytes` | 2026-12-16 | working tree |
 | Stock-Trino 484 end-to-end reference (trino-jdbc, 1 warm-up + 5 reps, alternating table order; `paper/data/trino-reference.csv`) | 30 rows all `FINISHED`, counts correct (2,550 / 75,292 / 546,395). Point: unsorted 13,032,995 B / 6,001,215 processed rows / median 67.0 ms (CPU 23–73 ms) → sorted 53,285 B / 20,000 rows / 42.3 ms (CPU 2–3 ms), −99.6 % bytes. Month: 13,032,995 B / 6,001,215 rows / 63.2 ms → 53,431 B / 100,000 rows / 41.6 ms. Discount: 6,653,862 B → 3,099,278 B, median 53.3 → 68.3 ms. Confirms stock Trino 484 page-prunes through the column index on Spark-written files and cannot on Trino-written files. AC power, no thermal warnings; local RustFS; single-run session, not randomized beyond alternating table order | 2026-12-16 | working tree |
+| SF10 metadata-only pruning potential (`make paper-sf10`; `paper/data/sf10-metadata-potential.csv`, footers + page indexes only) | TPCH SF10 lineitem 59,986,052 rows; unsorted 107 files (Trino CTAS, no page indexes): no pruning at any level, 90,954,257 B est. Sorted (118 input files / 1,684,577,279 B rewritten, 16 MiB files, 1 RG, 27 pages/file): point 1 file/523,208 rows, 3 of 27 pages, 60,000 rows kept, est. bytes 4,948 → 3,696 (+665 index B); 1 %: 2 files, 59→33 pages, 10,171 → 8,818 B; 10 %: 12 files, 359→323 pages, 61,322 → 59,437 B; 50 %: 53 files, 1,610→1,606 pages, 272,137 → 271,932 B; receipt-1 %: 3 files, 89→69 pages, 1,254,438 → 981,475 B; conj: 718→646 pages, 3,175,211 → 2,860,686 B. Job ≈ 3 min wall (Spark rewrite uptime 86 s; analysis 6 s); page-byte estimate excludes page headers (slight underestimate). AC power, no thermal warnings | 2026-12-16 | working tree |

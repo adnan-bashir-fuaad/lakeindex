@@ -79,12 +79,35 @@ on all 24 pilot rows and all 147 sweep rows.
 - Confirms stock Trino 484's Iceberg connector uses the Parquet column index on Spark-written
   files (matching harness L3 behaviour) and cannot on Trino-written files (no page index).
 
+## SF10 metadata-only pruning potential (`paper/data/sf10-metadata-potential.csv`)
+
+TPC-H SF10 `lineitem` (59,986,052 rows) materialized via Trino CTAS (107 files) and rewritten
+sorted by `l_shipdate` (118 input files / 1.68 GB rewritten). Estimates from footers and page
+indexes only — never data pages; page bytes exclude page headers (slight underestimate); the
+measured SF1 sweep remains the authoritative accounting.
+
+- Unsorted (Trino writer, no page indexes): no pruning at any level — 107/107 files,
+  107/107 row groups, 59,986,052 rows, 90,954,257 B (`l_shipdate` chunk bytes + footers).
+- Sorted (16 MiB files, 1 RG each, 27 pages per file for `l_shipdate`):
+  - point: file pruning keeps 1 file (523,208 rows); L3 keeps 3 of 27 pages, 60,000 rows;
+    bytes 4,948 → **3,696** (+665 index bytes).
+  - 1 %: 2 files, 59 → 33 pages, 643,208 rows kept; 10,171 → 8,818 B.
+  - 10 %: 12 files, 359 → 323 pages, 6,353,833 rows kept; 61,322 → 59,437 B.
+  - 50 %: 53 files, 1,610 → 1,606 pages; 272,137 → 271,932 B (file pruning already did the
+    work at high selectivity).
+  - correlated `l_receiptdate` 1 %: 3 files, 89 → 69 pages, 1,361,078 rows; 1,254,438 →
+    981,475 B.
+  - conjunction: 12 files, 718 → 646 pages; 3,175,211 → 2,860,686 B.
+- Same qualitative pattern as the measured SF1 sweep at 10× row count: page pruning pays for
+  selective and correlated predicates on sorted files; its marginal byte value shrinks as
+  selectivity rises because file-level pruning already removes most data.
+
 ## Not run / gaps (before submission or declared as limitations)
 
-SF10 metadata-only analysis and selected end-to-end; one real dataset (taxi class, D39 open);
-six-query TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity ranges;
+One real dataset (taxi class, D39 open — official source and license to verify); six-query
+TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity ranges;
 latency/CPU repetitions of the harness; Hilbert clustering. (The stock-Trino end-to-end
-reference has been measured — see above.)
+reference and the SF10 metadata-only analysis have been measured — see above.)
 
 ## Proposed thesis (D40) — choice (b): conditional gains
 

@@ -25,8 +25,8 @@ finalized at Gate G5.
 - **Writer study**: 5 deterministically sampled files per table through the Phase 3 Parquet
   inspector (presence and size of ColumnIndex/OffsetIndex).
 - **Numbers generator**: `lakeindex.research.paper.NumbersGenMain` writes
-  `paper/data/numbers.tex` (93 `\newcommand` macros) from the committed CSVs (pilot, sweep,
-  writer study, Trino reference).
+  `paper/data/numbers.tex` (108 `\newcommand` macros) from the committed CSVs (pilot, sweep,
+  writer study, Trino reference, SF10 metadata potential).
 - **Stock-Trino reference**: 1 warm-up + 5 measured reps per (table, predicate) with the table
   order alternated, recording wall time and trino-jdbc `physicalInputBytes` / processed rows.
 
@@ -73,6 +73,27 @@ Steps (sequential; Spark prep and the scan harness never run concurrently with T
 Overrides (environment): `UNSORTED_TABLE`, `SORTED_NAMESPACE`, `SORT_COLUMN`, `SAMPLE_FILES`,
 `TARGET_FILE_SIZE`, `BIG_FILE_SIZE`.
 
+## SF10 metadata-only gap run (separate, long job)
+
+```bash
+make paper-sf10
+```
+
+Steps (script `scripts/paper-sf10.sh`): (1) create namespace `paper_sf10` and materialize
+TPC-H SF10 `lineitem` (59,986,052 rows) via Trino CTAS from `tpch.sf10.lineitem` with the same
+column aliases as `bench/tpch-sf1-quick/seed-tables.conf` and the 16 MiB target; (2) create
+namespace `paper_sf10_sorted`; (3) build the sorted copy `paper_sf10_sorted.lineitem` with
+`SortedLayoutPrep --sort-column l_shipdate`; (4) run `MetadataPotentialMain`, which reads only
+footers and page indexes (never data pages) and writes `paper/data/sf10-metadata-potential.csv`
+(2 layouts × 7 predicates; estimated L1/L2/L3 bytes, kept rows/row groups/pages, index bytes).
+Re-running drops and recreates the SF10 tables.
+
+Measured 2026-12-16: **~3 minutes** wall (CTAS seconds; Spark sort rewrite of 118 input files /
+1.68 GB ≈ 86 s of Spark uptime plus sbt startup; metadata analysis 6 s). Disk: ≈ 3.3 GiB extra
+in the warehouse volume (unsorted SF10 ≈ 1.6 GiB plus sorted copy and retained CTAS snapshot).
+Caveat: the page-level byte estimate excludes page headers (slight underestimate); the
+measured SF1 sweep is the authoritative accounting.
+
 ## Outputs
 
 | Path | Committed | Content |
@@ -81,6 +102,7 @@ Overrides (environment): `UNSORTED_TABLE`, `SORTED_NAMESPACE`, `SORT_COLUMN`, `S
 | `paper/data/sweep-summary.csv` | yes | 147 rows: 7 layouts × 7 predicates × L1–L3 |
 | `paper/data/writer-study.csv` | yes | 10 rows: 5 sampled files per writer |
 | `paper/data/trino-reference.csv` | yes | 30 rows: 2 layouts × 3 predicates × 5 reps (Trino 484) |
+| `paper/data/sf10-metadata-potential.csv` | yes | 14 rows: 2 layouts × 7 predicates (metadata-only estimates) |
 | `paper/data/numbers.tex` | yes | generated LaTeX macros (never hand-typed) |
 | `paper/results-summary.md` | yes | Gate G4 one-page results summary + proposed thesis |
 | `paper/data/raw/paper-experiments-<stamp>/` | no | `scans.csv`, `sweep.csv`, `trino/`, metadata JSONs |

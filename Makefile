@@ -3,7 +3,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides paper-smoke paper-clean paper-experiments
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides paper-smoke paper-clean paper-experiments paper-sf10
 
 doctor:
 	@bash scripts/doctor.sh
@@ -56,3 +56,7 @@ paper-clean:
 # Phase R experiments: SF1 pilot scans + writer study (needs infra up + bench-seed; see REPRODUCE.md).
 paper-experiments:
 	@bash scripts/paper-experiments.sh
+
+# Phase R gap: SF10 metadata-only pruning analysis (long job; see REPRODUCE.md).
+paper-sf10:
+	@bash scripts/paper-sf10.sh
