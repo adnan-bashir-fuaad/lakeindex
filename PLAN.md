@@ -45,12 +45,13 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
-- Research paper track (Phase R, 2026-12-16): G4 STOP — SF1 factor sweep complete (147 rows,
-  gates green), `numbers.tex` generator done (74 macros, deterministic, paper compiles), one-page
-  summary in `paper/results-summary.md` with proposed thesis **(b) conditional gains**; awaiting
-  user approval of the thesis (D40/R4.3) before any paper body. Not run yet and listed as
-  gaps: SF10 metadata-only, real dataset (D39), Trino end-to-end reference, six-query end-to-end
-  suite, latency/object-store cost model. The product-track next item above is unchanged.
+- Research paper track (Phase R, 2026-12-16): **G4 approved (b) conditional gains (D40)**; key
+  gaps being run before G5. Done so far: SF1 factor sweep (147 rows, gates green),
+  `numbers.tex` generator (93 macros, deterministic; paper compiles), stock-Trino 484
+  end-to-end reference (30 rows: sorted point 53,285 B / 20,000 rows / 42.3 ms vs unsorted
+  13,032,995 B / 6,001,215 rows / 67.0 ms; `paper/data/trino-reference.csv`). Still open before
+  G5: SF10 metadata-only analysis, one real dataset (D39), six-query end-to-end suite,
+  object-store latency model. The product-track next item above is unchanged.
 
 ---
 
@@ -470,20 +471,23 @@ items.
   sorted_prl5000, sorted_prl2000, sorted_rg4m, sorted_128m, zorder) × 7 predicates (point,
   0.1/1/10/50 % ranges, correlated l_receiptdate, two-column conjunction) × L1–L3 = 147 rows in
   `paper/data/sweep-summary.csv`, gates green; numbers in `paper/results-summary.md` and the
-  Measurements log. NOT RUN and blocking full completion of this item: SF10 metadata-only
-  analysis (+ selected end-to-end), the real dataset (D39 open — source/license verification
-  pending), stock-Trino end-to-end reference, the six-query TPC-H end-to-end suite, Hilbert
-  clustering (z-order ran), latency/CPU repetitions (median/IQR) and the object-store
+  Measurements log. Stock-Trino end-to-end reference DONE (2026-12-16): 30 rows in
+  `paper/data/trino-reference.csv`, all FINISHED and correct; sorted point 53,285 B / 20,000
+  processed rows / median 42.3 ms vs unsorted 13,032,995 B / 6,001,215 rows / 67.0 ms. NOT RUN
+  and blocking full completion of this item: SF10 metadata-only analysis (+ selected
+  end-to-end), the real dataset (D39 open — source/license verification pending), the
+  six-query TPC-H end-to-end suite, Hilbert clustering (z-order ran) and the object-store
   latency/bandwidth model. These must be run or declared as limitations before submission.
 - [x] R4.2 (G4) `numbers.tex` generator (Scala tool writing \newcommand macros from `paper/data/`
   CSVs; never hand-typed). Verify: regeneration reproduces; paper compiles using macros.
-  Evidence: `lakeindex.research.paper.NumbersGenMain` writes 74 macros to
-  `paper/data/numbers.tex`; two runs byte-identical (cmp); `make paper` builds with
-  `\input{data/numbers}` and `\PilotSortedPointPagesBytes` expands to 5172 in the PDF.
-- [ ] R4.3 (G4) one-page results summary + proposed thesis (a/b/c); user approval before any paper
-  body (D40). Verify: user approval recorded. Evidence so far: `paper/results-summary.md`
-  written; proposed thesis (b) conditional gains; awaiting user approval.
-- [ ] G4 — STOP: results summary, thesis choice. Report delivered; awaiting approval.
+  Evidence: `lakeindex.research.paper.NumbersGenMain` writes 93 macros to
+  `paper/data/numbers.tex` (pilot, sweep, writer study, Trino reference); two runs
+  byte-identical (cmp); `make paper` builds with `\input{data/numbers}` and
+  `\PilotSortedPointPagesBytes` expands to 5172 in the PDF.
+- [x] R4.3 (G4) one-page results summary + proposed thesis (a/b/c); user approval before any paper
+  body (D40). Verify: user approval recorded. Evidence: `paper/results-summary.md`; user
+  approved thesis (b) conditional gains on 2026-12-16 and chose to run the key gaps first.
+- [x] G4 — STOP: results summary, thesis choice. Approved (b) 2026-12-16.
 
 - [ ] R5.1 (G5) paper sections per the brief's structure; TikZ F1–F4 from CSV; `paper/CLAIMS.md`
   covers every number; no TODO left in the body; page budget respected.
@@ -540,7 +544,7 @@ items.
 | D37 | LaTeX toolchain for the research paper: TeX Live 2026, user install at `~/texlive` (pdfTeX 3.141592653-2.6-1.40.29; pdflatex, bibtex, lualatex present; beamer, tikz/pgf 3.1.12, pgfplots 1.18.2, listings, booktabs, natbib present; no latexmk, no xelatex). The brief assumed Tectonic was installed — it is not (PATH, Homebrew, cargo all empty); the user chose TeX Live instead. Pinned as `TEXLIVE_VERSION` in `versions.env`; builds use the classic pdflatex → bibtex → pdflatex × 2 recipe via `scripts/build-tex.sh`; BibTeX (not biber), no shell-escape, `listings` not `minted`. Installed via tlmgr on 2026-12-16 because the official CIDR class requires them: newtx (`newtxmath.sty`), inconsolata (`zi4.sty`), acmart (`ACM-Reference-Format.bst`) | decided 2026-12-16 |
 | D38 | Research-paper venue: **CIDR 2028** (user decision 2026-12-16); PVLDB rolling submission recorded as fallback. As of 2026-12-16 no CIDR 2028 call exists (`cidrdb.org/cidr2028/` 404); the latest official CIDR 2027 call and class (`cidr-2027.cls`, verbatim at `paper/cidr-2027.cls`) are the working template — ≤6 pages including references and appendix, ACM sigconf, single-blind, deadline 2026-08-04 (passed). Verified facts in `paper/VENUE.md`; submission deadline open until the CIDR 2028 call is published | venue decided 2026-12-16; deadline open |
 | D39 | Real-world dataset for RQ2 (realistic skew/time correlation, e.g. taxi-trip class): open — must pass official-source and license verification before use in any run; anything unobtainable is documented as such | open |
-| D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | open |
+| D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | decided (b) conditional gains 2026-12-16 (user approval); gaps to run first: SF10 metadata-only, real dataset (D39), Trino reference (done 2026-12-16) |
 
 ## Measurements log
 
@@ -613,4 +617,5 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Writer study (Phase 3 inspector, 5 sampled files per table) | Trino 484 writer (`bench_base.lineitem`): 0/16 column chunks with ColumnIndex or OffsetIndex (0 index bytes). Spark/Iceberg 1.12.0 writer (`paper.lineitem_sorted`): 16/16 chunks with both structures; ColumnIndex 9,256–11,273 B and OffsetIndex 6,942–8,534 B per ~15 MiB file; total index ratio 0.1073 %–0.1118 % of data chunk bytes | 2026-12-16 | working tree |
 | `sbt -J-Xmx4g evicted` after research module | Only previously selected versions win (jackson 2.22.3, slf4j 2.0.18 over older, guava 33.3.0-jre over 14.0-rc1, etc.); no pinned artifact displaced by parquet-hadoop/hadoop-client 3.3.0 additions | 2026-12-16 | working tree |
 | G4 factor sweep (SF1, 7 layouts × 7 predicates × L1–L3, 147 rows, `paper/data/sweep-summary.csv`) | Gates green on all rows (correctness + accounting). sorted point: L1 6,806 → L3 5,172 B (−24.0 %), rows 701,235 → 20,000 (−97.1 %), pages 36 → 1; sorted 1 %: 6,806 → 5,390 B (4 pp, 80,000 rows); sorted 10 %: 6,806 → 7,529 B (negative); sorted 50 %: 39,752 → 41,915 B (negative); correlated receipt-1 %: 555,449 → 108,829 B (8 pp, 160,000 rows); prl5000/prl2000 point L3: 7,290 / 11,039 B (worse than default 5,172, index 3,064 / 6,930 B); rg4m: L1 16,165 → L2 13,432 → L3 13,236 B (point) and 521,856 → 191,203 → 131,741 B (receipt-1 %); 128m: 19,295 → 10,493 B (point, index 4,103 B), 10 % 36,938 → 22,720 B; zorder conj: 22,752 → 13,956 B vs sorted conj 315,971 → 299,678 B; zorder point L1 186,526 → L3 99,071 B; unsorted all levels equal (l_shipdate 9,131,734 B, discount-eq 2,658,673 B) | 2026-12-16 | working tree |
-| `numbers.tex` generator (`NumbersGenMain`) | 74 `\newcommand` macros from pilot/sweep/writer CSVs; two runs byte-identical (`cmp`); `make paper` PDF contains the expanded value 5172 for `\PilotSortedPointPagesBytes` | 2026-12-16 | working tree |
+| `numbers.tex` generator (`NumbersGenMain`) | 93 `\newcommand` macros from pilot/sweep/writer/Trino-reference CSVs (was 74 before the Trino section); two runs byte-identical (`cmp`); `make paper` PDF contains the expanded value 5172 for `\PilotSortedPointPagesBytes` | 2026-12-16 | working tree |
+| Stock-Trino 484 end-to-end reference (trino-jdbc, 1 warm-up + 5 reps, alternating table order; `paper/data/trino-reference.csv`) | 30 rows all `FINISHED`, counts correct (2,550 / 75,292 / 546,395). Point: unsorted 13,032,995 B / 6,001,215 processed rows / median 67.0 ms (CPU 23–73 ms) → sorted 53,285 B / 20,000 rows / 42.3 ms (CPU 2–3 ms), −99.6 % bytes. Month: 13,032,995 B / 6,001,215 rows / 63.2 ms → 53,431 B / 100,000 rows / 41.6 ms. Discount: 6,653,862 B → 3,099,278 B, median 53.3 → 68.3 ms. Confirms stock Trino 484 page-prunes through the column index on Spark-written files and cannot on Trino-written files. AC power, no thermal warnings; local RustFS; single-run session, not randomized beyond alternating table order | 2026-12-16 | working tree |

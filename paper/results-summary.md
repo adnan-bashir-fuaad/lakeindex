@@ -66,12 +66,25 @@ on all 24 pilot rows and all 147 sweep rows.
   byte-wise); local RustFS has no latency, so the object-store cost model and latency metrics are
   not measured yet.
 
+## Stock-Trino end-to-end reference (Trino 484, trino-jdbc stats, 5 reps, alternating order)
+
+`paper/data/trino-reference.csv` (30 rows, all `FINISHED`, counts correct):
+
+- point: unsorted 13,032,995 B / 6,001,215 rows processed / median 67.0 ms → sorted
+  **53,285 B / 20,000 rows / 42.3 ms** (−99.6 % bytes; CPU 35–73 ms → 2–3 ms).
+- month: unsorted 13,032,995 B / 6,001,215 rows / 63.2 ms → sorted **53,431 B / 100,000 rows /
+  41.6 ms**.
+- discount: unsorted 6,653,862 B → sorted 3,099,278 B (no page pruning; fewer files), median
+  53.3 → 68.3 ms (sorted slightly slower).
+- Confirms stock Trino 484's Iceberg connector uses the Parquet column index on Spark-written
+  files (matching harness L3 behaviour) and cannot on Trino-written files (no page index).
+
 ## Not run / gaps (before submission or declared as limitations)
 
 SF10 metadata-only analysis and selected end-to-end; one real dataset (taxi class, D39 open);
-stock-Trino end-to-end reference (latency / `physicalInputBytes`); six-query TPC-H end-to-end
-suite; object-store latency/bandwidth model with sensitivity ranges; latency/CPU repetitions
-(median/IQR) with power/thermal recording; concurrent/multi-column Hilbert clustering.
+six-query TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity ranges;
+latency/CPU repetitions of the harness; Hilbert clustering. (The stock-Trino end-to-end
+reference has been measured — see above.)
 
 ## Proposed thesis (D40) — choice (b): conditional gains
 

@@ -25,7 +25,10 @@ finalized at Gate G5.
 - **Writer study**: 5 deterministically sampled files per table through the Phase 3 Parquet
   inspector (presence and size of ColumnIndex/OffsetIndex).
 - **Numbers generator**: `lakeindex.research.paper.NumbersGenMain` writes
-  `paper/data/numbers.tex` (74 `\newcommand` macros) from the three committed CSVs.
+  `paper/data/numbers.tex` (93 `\newcommand` macros) from the committed CSVs (pilot, sweep,
+  writer study, Trino reference).
+- **Stock-Trino reference**: 1 warm-up + 5 measured reps per (table, predicate) with the table
+  order alternated, recording wall time and trino-jdbc `physicalInputBytes` / processed rows.
 
 ## Prerequisites (one-time, outside the experiment runtime)
 
@@ -60,7 +63,11 @@ Steps (sequential; Spark prep and the scan harness never run concurrently with T
 4. `research/runMain lakeindex.research.pilot.SweepMain --layouts ...` — 147 sweep scans with
    the same gates.
 5. `research/runMain lakeindex.research.pilot.WriterStudyMain ...` — writer study.
-6. `research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data` — regenerate
+6. `research/runMain lakeindex.research.pilot.TrinoReferenceMain --tables
+   unsorted=iceberg.bench_base.lineitem,sorted=iceberg.paper.lineitem_sorted --reps 5 ...` —
+   stock-Trino 484 end-to-end reference (1 warm-up + 5 measured reps per table/query, table
+   order alternated; elapsed and `physicalInputBytes` from the trino-jdbc progress monitor).
+7. `research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data` — regenerate
    `numbers.tex` (deterministic: re-running reproduces the file byte-for-byte).
 
 Overrides (environment): `UNSORTED_TABLE`, `SORTED_NAMESPACE`, `SORT_COLUMN`, `SAMPLE_FILES`,
@@ -73,9 +80,10 @@ Overrides (environment): `UNSORTED_TABLE`, `SORTED_NAMESPACE`, `SORT_COLUMN`, `S
 | `paper/data/pilot-summary.csv` | yes | 24 rows: layout, predicate, level, counters, accounting, gates |
 | `paper/data/sweep-summary.csv` | yes | 147 rows: 7 layouts × 7 predicates × L1–L3 |
 | `paper/data/writer-study.csv` | yes | 10 rows: 5 sampled files per writer |
+| `paper/data/trino-reference.csv` | yes | 30 rows: 2 layouts × 3 predicates × 5 reps (Trino 484) |
 | `paper/data/numbers.tex` | yes | generated LaTeX macros (never hand-typed) |
 | `paper/results-summary.md` | yes | Gate G4 one-page results summary + proposed thesis |
-| `paper/data/raw/paper-experiments-<stamp>/` | no | `scans.csv`, `sweep.csv`, metadata JSONs |
+| `paper/data/raw/paper-experiments-<stamp>/` | no | `scans.csv`, `sweep.csv`, `trino/`, metadata JSONs |
 
 ## Expected runtime and disk use (MacBook Air M5, AC power, measured 2026-12-16)
 

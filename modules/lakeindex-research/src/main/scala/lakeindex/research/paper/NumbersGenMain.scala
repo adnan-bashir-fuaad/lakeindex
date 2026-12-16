@@ -435,6 +435,54 @@ object NumbersGenMain {
       "bytes_fetched"
     ).toString
 
+    // --- stock-Trino end-to-end reference ---------------------------------
+    val trinoPath = dataDir.resolve("trino-reference.csv")
+    if (Files.isRegularFile(trinoPath)) {
+      val trino = parseCsv(trinoPath)
+      def trinoBytes(label: String, query: String): Long =
+        trino
+          .select("table_label" -> label, "query" -> query, "rep" -> "1")
+          .getOrElse("physical_input_bytes", "-1")
+          .toLong
+      def trinoRows(label: String, query: String): String =
+        trino
+          .where("table_label" -> label, "query" -> query)
+          .headOption
+          .flatMap(_.get("processed_input_rows"))
+          .getOrElse("-1")
+      def trinoMedianMs(label: String, query: String): String = {
+        val values = trino
+          .where("table_label" -> label, "query" -> query)
+          .map(row => row("elapsed_ms").toDouble)
+          .sorted
+        val n = values.length
+        val median =
+          if (n == 0) 0.0d
+          else if (n % 2 == 1) values(n / 2)
+          else (values(n / 2 - 1) + values(n / 2)) / 2.0d
+        f"$median%.1f"
+      }
+      val queries = Vector(
+        ("Point", "shipdate-day"),
+        ("Month", "shipdate-month"),
+        ("Discount", "discount-eq")
+      )
+      queries.foreach { case (suffix, query) =>
+        macros += s"TrinoSorted${suffix}Bytes" -> trinoBytes("sorted", query).toString
+        macros += s"TrinoUnsorted${suffix}Bytes" -> trinoBytes("unsorted", query).toString
+        macros += s"TrinoSorted${suffix}Rows" -> trinoRows("sorted", query)
+        macros += s"TrinoUnsorted${suffix}Rows" -> trinoRows("unsorted", query)
+        macros += s"TrinoSorted${suffix}MedianMs" -> trinoMedianMs("sorted", query)
+        macros += s"TrinoUnsorted${suffix}MedianMs" -> trinoMedianMs("unsorted", query)
+      }
+      val unsortedBytes = trinoBytes("unsorted", "shipdate-day")
+      val sortedBytes = trinoBytes("sorted", "shipdate-day")
+      val savedPct =
+        if (unsortedBytes <= 0L) 0.0d
+        else 100.0d * (unsortedBytes - sortedBytes).toDouble / unsortedBytes.toDouble
+      macros += "TrinoSortedPointSavedPct" -> f"$savedPct%.1f"
+    }
+
     // --- derived percentages ----------------------------------------------
     def pct(numerator: Long, denominator: Long): String =
       if (denominator == 0L) "0.0" else f"${100.0d * numerator / denominator}%.1f"

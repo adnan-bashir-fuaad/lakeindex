@@ -253,7 +253,9 @@ lazy val research = (project in file("modules/lakeindex-research"))
       Deps.parquetHadoop,
       Deps.hadoopClientApi,
       Deps.hadoopClientRuntime,
-      Deps.jacksonDatabind
+      Deps.jacksonDatabind,
+      // Stock-Trino end-to-end reference runs (JDBC driver only; never Trino server classes).
+      Deps.trinoJdbc
     ),
     // Fixture files are shared per suite; run suites serially.
     Test / parallelExecution := false

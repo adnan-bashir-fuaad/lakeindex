@@ -62,10 +62,10 @@ prep_layout() {
     --source $UNSORTED_TABLE --target $target $*"
 }
 
-echo "== [1/6] ensure namespace '$SORTED_NAMESPACE'"
+echo "== [1/7] ensure namespace '$SORTED_NAMESPACE'"
 "$SBT" -batch "research/runMain lakeindex.research.pilot.EnsureNamespaceMain $SORTED_NAMESPACE"
 
-echo "== [2/6] prepare layouts: sorted variants, z-order"
+echo "== [2/7] prepare layouts: sorted variants, z-order"
 prep_layout paper.lineitem_sorted --sort-column "$SORT_COLUMN" --target-file-size-bytes "$TARGET_FILE_SIZE"
 prep_layout paper.lineitem_sorted_prl5000 --sort-column "$SORT_COLUMN" --page-row-limit 5000
 prep_layout paper.lineitem_sorted_prl2000 --sort-column "$SORT_COLUMN" --page-row-limit 2000
@@ -73,12 +73,12 @@ prep_layout paper.lineitem_sorted_rg4m --sort-column "$SORT_COLUMN" --row-group-
 prep_layout paper.lineitem_sorted_128m --sort-column "$SORT_COLUMN" --target-file-size-bytes "$BIG_FILE_SIZE"
 prep_layout paper.lineitem_zorder --zorder l_shipdate,l_discount
 
-echo "== [3/6] pilot scans (L0-L3 x 3 predicates x 2 base layouts)"
+echo "== [3/7] pilot scans (L0-L3 x 3 predicates x 2 base layouts)"
 "$SBT" -batch "research/runMain lakeindex.research.pilot.PilotMain \
   --unsorted $UNSORTED_TABLE --sorted paper.lineitem_sorted --out $RAW_DIR --tag paper-experiments-$STAMP"
 cp "$RAW_DIR/scans.csv" "$SUMMARY_CSV"
 
-echo "== [4/6] G4 factor sweep (7 layouts x 7 predicates x L1-L3)"
+echo "== [4/7] G4 factor sweep (7 layouts x 7 predicates x L1-L3)"
 SWEEP_LAYOUTS="unsorted=$UNSORTED_TABLE"
 SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted=paper.lineitem_sorted"
 SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted_prl5000=paper.lineitem_sorted_prl5000"
@@ -90,14 +90,21 @@ SWEEP_LAYOUTS="$SWEEP_LAYOUTS,zorder=paper.lineitem_zorder"
   --layouts $SWEEP_LAYOUTS --out $RAW_DIR --tag paper-sweep-$STAMP"
 cp "$RAW_DIR/sweep.csv" "$SWEEP_CSV"
 
-echo "== [5/6] writer study ($SAMPLE_FILES files per table)"
+echo "== [5/7] writer study ($SAMPLE_FILES files per table)"
 "$SBT" -batch "research/runMain lakeindex.research.pilot.WriterStudyMain \
   --tables trino:$UNSORTED_TABLE,spark:paper.lineitem_sorted --sample $SAMPLE_FILES \
   --out $WRITER_CSV --metadata $RAW_DIR/writer-study-metadata.json --tag writer-study-$STAMP"
 
-echo "== [6/6] generate paper/data/numbers.tex"
+echo "== [6/7] stock-Trino reference (unsorted vs sorted, 5 reps)"
+TRINO_RAW_DIR="$RAW_DIR/trino"
+"$SBT" -batch "research/runMain lakeindex.research.pilot.TrinoReferenceMain \
+  --tables unsorted=iceberg.$UNSORTED_TABLE,sorted=iceberg.paper.lineitem_sorted \
+  --out $TRINO_RAW_DIR --reps 5 --tag trino-reference-$STAMP"
+cp "$TRINO_RAW_DIR/trino-reference.csv" paper/data/trino-reference.csv
+
+echo "== [7/7] generate paper/data/numbers.tex"
 "$SBT" -batch "research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data"
 
 echo "== done"
 echo "raw:     $RAW_DIR"
-echo "summary: $SUMMARY_CSV, $SWEEP_CSV, $WRITER_CSV, paper/data/numbers.tex"
+echo "summary: $SUMMARY_CSV, $SWEEP_CSV, $WRITER_CSV, paper/data/trino-reference.csv, paper/data/numbers.tex"

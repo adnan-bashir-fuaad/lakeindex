@@ -14,14 +14,14 @@ listed here.
 - ~~Writer emission of ColumnIndex/OffsetIndex~~ — measured at R3.5 (2026-12-16): Trino 484
   writer emits none (0/16 chunks); Spark/Iceberg 1.12.0 emits both on every chunk (16/16,
   ~0.11 % of data chunk bytes). See `paper/data/writer-study.csv`.
-- **G4 thesis approval pending (D40/R4.3)**: proposed thesis (b) "conditional gains" in
-  `paper/results-summary.md`; awaiting user approval before any paper body.
-- G4 gaps not run yet (must be run or declared limitations before submission): SF10 metadata-only
-  analysis (+ selected end-to-end); one real dataset (taxi class, D39 open — verify official
-  source and license); stock-Trino end-to-end reference (latency / `physicalInputBytes`);
-  six-query TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity
-  ranges; latency/CPU repetitions (median/IQR) with power/thermal recording; Hilbert clustering
-  (z-order ran).
+- ~~G4 thesis approval~~ — approved (b) conditional gains on 2026-12-16; paper body may start
+  in G5.
+- ~~Stock-Trino end-to-end reference~~ — measured 2026-12-16 (`paper/data/trino-reference.csv`;
+  30 rows, 5 reps, alternating order).
+- G4 gaps still open before G5 / declared as limitations: SF10 metadata-only analysis (+
+  selected end-to-end); one real dataset (taxi class, D39 open — verify official source and
+  license); six-query TPC-H end-to-end suite; object-store latency/bandwidth model with
+  sensitivity ranges; latency/CPU repetitions of the harness; Hilbert clustering (z-order ran).
 - G4 metric presentation: `requests` counts stream read calls (not HTTP requests — S3FileIO
   buffers; Thrift page-index decoding is byte-wise); `pages_total` is 0 when a writer emitted no
   OffsetIndex (Trino files). Decide how to present both in the paper without overstating.
