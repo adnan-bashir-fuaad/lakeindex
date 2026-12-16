@@ -1,0 +1,13 @@
+\documentclass{article}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}[every node/.style={draw,rounded corners,font=\small}]
+  \node (a) at (0,0) {Table metadata};
+  \node (b) at (3,0) {Manifest list};
+  \node (c) at (6,0) {Manifests};
+  \node (d) at (9,0) {Data files};
+  \draw[->] (a) -- (b);
+  \draw[->] (b) -- (c);
+  \draw[->] (c) -- (d);
+\end{tikzpicture}
+\end{document}

@@ -15,3 +15,21 @@ project/project/
 .env
 infra/generated/
 bench/results/
+
+# Research paper (Phase R): raw experiment output stays local; summary CSVs are committed.
+paper/data/raw/
+
+# LaTeX build artifacts (TeX Live via scripts/build-tex.sh).
+*.aux
+*.log
+*.bbl
+*.blg
+*.toc
+*.nav
+*.snm
+*.vrb
+*.synctex.gz
+paper/**/*.out
+presentation/**/*.out
+paper/**/*.pdf
+presentation/**/*.pdf

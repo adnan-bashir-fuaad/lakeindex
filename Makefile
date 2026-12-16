@@ -3,7 +3,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides paper-smoke paper-clean
 
 doctor:
 	@bash scripts/doctor.sh
@@ -34,3 +34,21 @@ bench-clean:
 		exit 1; \
 	fi
 	@echo "not implemented: bench-clean (Phase 7)"
+
+# --- research paper (Phase R; contract: paper/BRIEF.md; TeX Live, PLAN D37) ---
+paper:
+	@bash scripts/build-tex.sh paper/main.tex
+
+slides:
+	@bash scripts/build-tex.sh presentation/slides.tex
+
+paper-smoke:
+	@bash scripts/build-tex.sh paper/smoke/tikz.tex
+	@bash scripts/build-tex.sh paper/smoke/pgfplots.tex
+	@bash scripts/build-tex.sh paper/smoke/citations.tex
+	@bash scripts/build-tex.sh paper/smoke/beamer.tex
+
+paper-clean:
+	@find paper presentation \( -name '*.aux' -o -name '*.log' -o -name '*.bbl' -o -name '*.blg' \
+		-o -name '*.out' -o -name '*.toc' -o -name '*.nav' -o -name '*.snm' -o -name '*.vrb' \
+		-o -name '*.synctex.gz' -o -name '*.pdf' \) -delete
