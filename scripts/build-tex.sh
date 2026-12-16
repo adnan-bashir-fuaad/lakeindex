@@ -18,6 +18,11 @@ name="$(basename "$src" .tex)"
 
 (
   cd "$dir"
+  # A stale .bbl from an earlier run is parsed by the first pdflatex pass; drop it whenever the
+  # document has a bibliography so BibTeX always regenerates it from the current .bib.
+  if grep -q '\\bibliography{' "$name.tex" 2>/dev/null; then
+    rm -f "$name.bbl"
+  fi
   run_tex() {
     if ! pdflatex -interaction=nonstopmode -halt-on-error -file-line-error "$name.tex" >"$name.pdflatex.out" 2>&1; then
       tail -n 30 "$name.pdflatex.out"

@@ -99,5 +99,6 @@ next volume — check its page when needed).
 
 ## Author block
 
-- `paper/main.tex` uses `TODO` placeholders for name, affiliation, and email (awaiting the user;
-  never guessed).
+- Supplied by the user on 2026-12-16: Shekh Ahammed Adnan Bashir · CSE, BUET ·
+  1018052026@grad.cse.buet.ac.bd. Set in `paper/main.tex`; `\city{Dhaka}` / `\country{Bangladesh}`
+  added to satisfy the class and can be reworded on request. Target confirmed: CIDR 2028.
