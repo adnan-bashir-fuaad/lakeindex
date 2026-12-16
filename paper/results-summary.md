@@ -1,0 +1,90 @@
+# Results summary — Gate G4 (2026-12-16)
+
+**Data**: TPC-H SF1 `lineitem` (6,001,215 rows, ~145 MiB). Unsorted layout: `bench_base.lineitem`
+(15 files, Trino-written). Sorted/clustered layouts: Spark/Iceberg 1.12.0 rewrites in the `paper`
+namespace (9 files unless noted). Machine: MacBook Air M5, AC power, no thermal warnings; local
+RustFS (no object-store network latency). Every number below is a value in
+`paper/data/{pilot-summary,sweep-summary,writer-study}.csv`; `paper/data/numbers.tex` (74
+generated macros) carries them into LaTeX. Gates: `correctness_ok` and `accounting_ok` are true
+on all 24 pilot rows and all 147 sweep rows.
+
+## RQ4 — status quo (writer study, 5 sampled files per writer)
+
+- **Trino 484 writer**: 0/80 column chunks have ColumnIndex or OffsetIndex.
+- **Spark/Iceberg 1.12.0 (parquet-mr 1.18.2)**: 80/80 chunks have both; ColumnIndex
+  9,256–11,273 B and OffsetIndex 6,942–8,534 B per ~15 MiB file; **0.107–0.112 %** of data-chunk
+  bytes.
+- (G2) Trino 484's Iceberg connector wires `parquet_use_column_index` into its reader; Athena
+  supports column indexing on Iceberg (2025-11-21); DuckDB 2.0 reads and writes the page index;
+  Iceberg 1.12.0's own reader is row-group-only.
+
+## RQ1 — benefit beyond Iceberg file-level + Parquet row-group pruning
+
+- **Unsorted (Trino-written, no page indexes)**: no pruning at any level — L1 = L2 = L3
+  (`l_shipdate` point: 9,131,734 B fetched, 6,001,215 rows decoded; `l_discount = 0.05`:
+  2,658,673 B).
+- **Sorted by `l_shipdate`** (9 files, 1 RG each, 36 pages per file for `l_shipdate`; default
+  writer settings, 20,000 rows/page):
+  - point (`l_shipdate = 1995-06-15`, 2,550 rows): L1 6,806 B / 701,235 rows / 36 pages →
+    **L3 5,172 B** (809 data + 916 index + 3,447 footer) / **20,000 rows / 1 page** —
+    **−24.0 % bytes, −97.1 % rows decoded**, +916 index bytes.
+  - 1 % range: L1 6,806 → L3 5,390 B (4 pages, 80,000 rows).
+  - 10 % range: L1 6,806 → **L3 7,529 B** (33 pages) — index cost exceeds byte savings.
+  - 50 % range: L1 39,752 → **L3 41,915 B** — negative.
+  - correlated column `l_receiptdate` (1 %, table sorted on `l_shipdate`): L1 555,449 →
+    **L3 108,829 B** (8 pages, 160,000 rows) — large gain from correlation.
+  - two-column conjunction (`l_shipdate` 10 % AND `l_discount = 0.05`): sorted L1 315,971 →
+    L3 299,678 B; **z-order(`l_shipdate`,`l_discount`)** L1 22,752 → L3 13,956 B (file-level
+    pruning of z-order bands dominates).
+- Bytes saved are modest because the compressed sorted date column is tiny (~3.3 KB for 701k
+  rows in one file); the dominant effect is on **rows decoded / pages touched** (decode and read
+  amplification), not bytes.
+
+## RQ2 — dependence on layout and physical tuning
+
+- **Page-row limit** (default 20,000 → 5,000 → 2,000): page pruning gets finer (point:
+  36 pages → 2 → 2; rows decoded 20,000 → 10,000 → 4,000) but index bytes grow faster
+  (916 → 3,064 → 6,930 B) and L1 bytes grow (6,806 → 10,842 → 18,208 B); total L3 bytes are
+  **worse** (5,172 → 7,290 → 11,039 B). No byte win at SF1.
+- **Row-group size 4 MiB** (6 RGs/file): L2 now prunes row groups — point L1 16,165 → L2 13,432
+  → L3 13,236 B; correlated 1 % L1 521,856 → L2 191,203 → L3 131,741 B. Row-group pruning
+  captures much of the gain; page pruning adds a smaller increment.
+- **File size 128 MiB** (2 files, 1 RG, 159 pages): file pruning selects half the table
+  (3.17M rows, L1 19,295 B) → L3 10,493 B (index 4,103 B). Larger files mean larger index cost
+  per selected file; page pruning recovers much of the weaker file pruning.
+- **Layout**: sorted makes single-column page pruning effective; z-order makes conjunctive
+  predicates effective at file level; layouts whose files carry no page indexes (unsorted
+  Trino-written) get nothing.
+
+## RQ3 — cost and net benefit
+
+- Index cost is small per file (16–20 KB; 0.11 % of data bytes) but is paid wherever a file is
+  opened. Net positive for point / 1 % sorted queries and the correlated 1 % predicate; net
+  negative at ≥ 10 % selectivity on this data and for uncorrelated predicates (`l_discount = 0.05`
+  on sorted: +10,514 index bytes, 0 data saved).
+- Caveats: `requests` counts stream read calls (not HTTP requests; Thrift index parsing is
+  byte-wise); local RustFS has no latency, so the object-store cost model and latency metrics are
+  not measured yet.
+
+## Not run / gaps (before submission or declared as limitations)
+
+SF10 metadata-only analysis and selected end-to-end; one real dataset (taxi class, D39 open);
+stock-Trino end-to-end reference (latency / `physicalInputBytes`); six-query TPC-H end-to-end
+suite; object-store latency/bandwidth model with sensitivity ranges; latency/CPU repetitions
+(median/IQR) with power/thermal recording; concurrent/multi-column Hilbert clustering.
+
+## Proposed thesis (D40) — choice (b): conditional gains
+
+**"When do page indexes help Iceberg?"** Page-level pruning through Parquet's
+ColumnIndex/OffsetIndex gives material reductions in rows decoded and pages touched for selective
+predicates on sorted (or z-order-clustered) Iceberg tables whose files carry page indexes — with
+modest-to-material byte savings (24 % at a point lookup, 80 % for a correlated 1 % predicate) —
+but the byte-level net benefit is conditional: it turns negative at higher selectivity (≥ 10 % on
+SF1), for uncorrelated predicates, and whenever writers omit page indexes (Trino 484 does); and
+smaller row groups already capture part of the gain through row-group pruning.
+
+This is an Experiment/Analysis/Benchmark-style paper, not a "material net gains everywhere"
+regular paper: the honest core is the measured boundary between where page indexes pay and where
+they cost.
+
+**Awaiting user approval of the thesis before any paper body (PLAN R4.3).**

@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Phase R paper experiments (PLAN R3.4-R3.6): SF1 pilot scans + writer study.
+# Phase R paper experiments (PLAN R3-R4): layout preparation, SF1 pilot scans, G4 factor sweep,
+# writer study, and the generated paper/data/numbers.tex.
 #
 # Preconditions: infra up (`make infra-up`), Polaris bootstrapped (`make bootstrap`),
 # SF1 seeded (`make bench-seed`). Spark (layout prep) and the scan harness never run at the
 # same time as Trino queries; nothing here starts Trino work.
 #
 # Outputs:
-#   paper/data/raw/paper-experiments-<stamp>/scans.csv + metadata.json (+ writer-study metadata)
-#   paper/data/pilot-summary.csv      (committed summary of the pilot scans)
-#   paper/data/writer-study.csv       (committed summary of the writer study)
+#   paper/data/raw/paper-experiments-<stamp>/ (scans.csv, sweep.csv, metadata JSONs)
+#   paper/data/pilot-summary.csv      (pilot scans: 2 layouts x 3 predicates x L0-L3)
+#   paper/data/sweep-summary.csv      (factor sweep: layouts x 7 predicates x L1-L3)
+#   paper/data/writer-study.csv       (Trino vs Spark writer page-index presence/size)
+#   paper/data/numbers.tex            (generated \newcommand macros from the CSVs)
 set -euo pipefail
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -38,37 +41,63 @@ fi
 
 UNSORTED_TABLE="${UNSORTED_TABLE:-bench_base.lineitem}"
 SORTED_NAMESPACE="${SORTED_NAMESPACE:-paper}"
-SORTED_TABLE="${SORTED_TABLE:-paper.lineitem_sorted}"
 SORT_COLUMN="${SORT_COLUMN:-l_shipdate}"
 SAMPLE_FILES="${SAMPLE_FILES:-5}"
 TARGET_FILE_SIZE="${TARGET_FILE_SIZE:-16777216}"
+BIG_FILE_SIZE="${BIG_FILE_SIZE:-134217728}"
 
 cd "$ROOT_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 RAW_DIR="paper/data/raw/paper-experiments-$STAMP"
 mkdir -p "$RAW_DIR"
 SUMMARY_CSV="paper/data/pilot-summary.csv"
+SWEEP_CSV="paper/data/sweep-summary.csv"
 WRITER_CSV="paper/data/writer-study.csv"
 
-echo "== [1/5] ensure namespace '$SORTED_NAMESPACE'"
+prep_layout() {
+  # $1 = target table, rest = SortedLayoutPrep layout flags
+  local target="$1"
+  shift
+  "$SBT" -batch "maintenanceSpark/runMain lakeindex.maintenance.SortedLayoutPrep \
+    --source $UNSORTED_TABLE --target $target $*"
+}
+
+echo "== [1/6] ensure namespace '$SORTED_NAMESPACE'"
 "$SBT" -batch "research/runMain lakeindex.research.pilot.EnsureNamespaceMain $SORTED_NAMESPACE"
 
-echo "== [2/5] prepare sorted layout $SORTED_TABLE (sort by $SORT_COLUMN, target $TARGET_FILE_SIZE B)"
-"$SBT" -batch "maintenanceSpark/runMain lakeindex.maintenance.SortedLayoutPrep \
-  --source $UNSORTED_TABLE --target $SORTED_TABLE --sort-column $SORT_COLUMN \
-  --target-file-size-bytes $TARGET_FILE_SIZE"
+echo "== [2/6] prepare layouts: sorted variants, z-order"
+prep_layout paper.lineitem_sorted --sort-column "$SORT_COLUMN" --target-file-size-bytes "$TARGET_FILE_SIZE"
+prep_layout paper.lineitem_sorted_prl5000 --sort-column "$SORT_COLUMN" --page-row-limit 5000
+prep_layout paper.lineitem_sorted_prl2000 --sort-column "$SORT_COLUMN" --page-row-limit 2000
+prep_layout paper.lineitem_sorted_rg4m --sort-column "$SORT_COLUMN" --row-group-size-bytes 4194304
+prep_layout paper.lineitem_sorted_128m --sort-column "$SORT_COLUMN" --target-file-size-bytes "$BIG_FILE_SIZE"
+prep_layout paper.lineitem_zorder --zorder l_shipdate,l_discount
 
-echo "== [3/5] pilot scans (L0-L3 x 3 predicates x 2 layouts)"
+echo "== [3/6] pilot scans (L0-L3 x 3 predicates x 2 base layouts)"
 "$SBT" -batch "research/runMain lakeindex.research.pilot.PilotMain \
-  --unsorted $UNSORTED_TABLE --sorted $SORTED_TABLE --out $RAW_DIR --tag paper-experiments-$STAMP"
+  --unsorted $UNSORTED_TABLE --sorted paper.lineitem_sorted --out $RAW_DIR --tag paper-experiments-$STAMP"
 cp "$RAW_DIR/scans.csv" "$SUMMARY_CSV"
 
-echo "== [4/5] writer study ($SAMPLE_FILES files per table)"
+echo "== [4/6] G4 factor sweep (7 layouts x 7 predicates x L1-L3)"
+SWEEP_LAYOUTS="unsorted=$UNSORTED_TABLE"
+SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted=paper.lineitem_sorted"
+SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted_prl5000=paper.lineitem_sorted_prl5000"
+SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted_prl2000=paper.lineitem_sorted_prl2000"
+SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted_rg4m=paper.lineitem_sorted_rg4m"
+SWEEP_LAYOUTS="$SWEEP_LAYOUTS,sorted_128m=paper.lineitem_sorted_128m"
+SWEEP_LAYOUTS="$SWEEP_LAYOUTS,zorder=paper.lineitem_zorder"
+"$SBT" -batch "research/runMain lakeindex.research.pilot.SweepMain \
+  --layouts $SWEEP_LAYOUTS --out $RAW_DIR --tag paper-sweep-$STAMP"
+cp "$RAW_DIR/sweep.csv" "$SWEEP_CSV"
+
+echo "== [5/6] writer study ($SAMPLE_FILES files per table)"
 "$SBT" -batch "research/runMain lakeindex.research.pilot.WriterStudyMain \
-  --tables trino:$UNSORTED_TABLE,spark:$SORTED_TABLE --sample $SAMPLE_FILES \
+  --tables trino:$UNSORTED_TABLE,spark:paper.lineitem_sorted --sample $SAMPLE_FILES \
   --out $WRITER_CSV --metadata $RAW_DIR/writer-study-metadata.json --tag writer-study-$STAMP"
 
-echo "== [5/5] done"
+echo "== [6/6] generate paper/data/numbers.tex"
+"$SBT" -batch "research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data"
+
+echo "== done"
 echo "raw:     $RAW_DIR"
-echo "summary: $SUMMARY_CSV"
-echo "writer:  $WRITER_CSV"
+echo "summary: $SUMMARY_CSV, $SWEEP_CSV, $WRITER_CSV, paper/data/numbers.tex"

@@ -45,15 +45,12 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
-- Research paper track (Phase R, 2026-12-16): G3 complete — `lakeindex-research` module
-  (17 tests: page-index decode, conservative pruning, harness L1–L3, accounting), `make
-  paper-experiments` (namespace + Spark-sorted copy + SF1 pilot + writer study, ~1 min), gates
-  green on real data (correctness + file-size accounting cross-check). Writer study: Trino 484
-  emits NO page indexes (0/16 chunks), Spark/Iceberg 1.12.0 emits both on every chunk (16/16,
-  ~0.11 % of data bytes). Pilot headline: page pruning cuts sorted `l_shipdate` point lookup
-  701,235 → 20,000 rows decoded and 36 → 1 pages (6,806 → 5,172 bytes incl. 916 index bytes);
-  uncorrelated `l_discount` pays +10,514 index bytes with no data savings. Awaiting go-ahead for
-  G4 (full factor sweep + thesis decision). The product-track next item above is unchanged.
+- Research paper track (Phase R, 2026-12-16): G4 STOP — SF1 factor sweep complete (147 rows,
+  gates green), `numbers.tex` generator done (74 macros, deterministic, paper compiles), one-page
+  summary in `paper/results-summary.md` with proposed thesis **(b) conditional gains**; awaiting
+  user approval of the thesis (D40/R4.3) before any paper body. Not run yet and listed as
+  gaps: SF10 metadata-only, real dataset (D39), Trino end-to-end reference, six-query end-to-end
+  suite, latency/object-store cost model. The product-track next item above is unchanged.
 
 ---
 
@@ -469,16 +466,24 @@ items.
   and metric caveats.
 - [x] G3 — STOP: raw pilot numbers, accounting check, correctness gate.
 
-- [ ] R4.1 (G4) full factor sweep: layouts (unsorted, sorted, optional multi-column clustering),
-  page size/page-row limits, row-group size, file size (16 vs 128 MiB), predicate types and
-  selectivities (0.1 %–50 %, correlated column, conjunctions, six-query suite); SF1 end-to-end;
-  SF10 metadata-only (+ selected end-to-end if feasible, checkpoint/resume); one real dataset with
-  verified official source and license (D39).
-- [ ] R4.2 (G4) `numbers.tex` generator (Scala tool writing \newcommand macros from `paper/data/`
+- [!] R4.1 (G4) full factor sweep — SF1 harness sweep DONE: 7 layouts (unsorted, sorted,
+  sorted_prl5000, sorted_prl2000, sorted_rg4m, sorted_128m, zorder) × 7 predicates (point,
+  0.1/1/10/50 % ranges, correlated l_receiptdate, two-column conjunction) × L1–L3 = 147 rows in
+  `paper/data/sweep-summary.csv`, gates green; numbers in `paper/results-summary.md` and the
+  Measurements log. NOT RUN and blocking full completion of this item: SF10 metadata-only
+  analysis (+ selected end-to-end), the real dataset (D39 open — source/license verification
+  pending), stock-Trino end-to-end reference, the six-query TPC-H end-to-end suite, Hilbert
+  clustering (z-order ran), latency/CPU repetitions (median/IQR) and the object-store
+  latency/bandwidth model. These must be run or declared as limitations before submission.
+- [x] R4.2 (G4) `numbers.tex` generator (Scala tool writing \newcommand macros from `paper/data/`
   CSVs; never hand-typed). Verify: regeneration reproduces; paper compiles using macros.
+  Evidence: `lakeindex.research.paper.NumbersGenMain` writes 74 macros to
+  `paper/data/numbers.tex`; two runs byte-identical (cmp); `make paper` builds with
+  `\input{data/numbers}` and `\PilotSortedPointPagesBytes` expands to 5172 in the PDF.
 - [ ] R4.3 (G4) one-page results summary + proposed thesis (a/b/c); user approval before any paper
-  body (D40). Verify: user approval recorded.
-- [ ] G4 — STOP: results summary, thesis choice.
+  body (D40). Verify: user approval recorded. Evidence so far: `paper/results-summary.md`
+  written; proposed thesis (b) conditional gains; awaiting user approval.
+- [ ] G4 — STOP: results summary, thesis choice. Report delivered; awaiting approval.
 
 - [ ] R5.1 (G5) paper sections per the brief's structure; TikZ F1–F4 from CSV; `paper/CLAIMS.md`
   covers every number; no TODO left in the body; page budget respected.
@@ -607,3 +612,5 @@ Only measured values go here. Include date, git commit, container runtime and po
 | SF1 pilot — accounting cross-check and read-call caveat | All 24 pilot rows: `bytes_fetched = footer_bytes + index_bytes + data_bytes`; L1 `data_bytes` exactly equals the footer-declared compressed chunk sizes of the predicate columns (independent uncounted layout pass), e.g. unsorted `l_shipdate` 9,100,915 B. `requests` counts stream read calls, not HTTP requests (S3FileIO buffering; Thrift page-index decoding is byte-wise → L3 sorted day 708 calls for 5,172 B); bytes are deterministic across repeats, read-call counts vary ±3 % | 2026-12-16 | working tree |
 | Writer study (Phase 3 inspector, 5 sampled files per table) | Trino 484 writer (`bench_base.lineitem`): 0/16 column chunks with ColumnIndex or OffsetIndex (0 index bytes). Spark/Iceberg 1.12.0 writer (`paper.lineitem_sorted`): 16/16 chunks with both structures; ColumnIndex 9,256–11,273 B and OffsetIndex 6,942–8,534 B per ~15 MiB file; total index ratio 0.1073 %–0.1118 % of data chunk bytes | 2026-12-16 | working tree |
 | `sbt -J-Xmx4g evicted` after research module | Only previously selected versions win (jackson 2.22.3, slf4j 2.0.18 over older, guava 33.3.0-jre over 14.0-rc1, etc.); no pinned artifact displaced by parquet-hadoop/hadoop-client 3.3.0 additions | 2026-12-16 | working tree |
+| G4 factor sweep (SF1, 7 layouts × 7 predicates × L1–L3, 147 rows, `paper/data/sweep-summary.csv`) | Gates green on all rows (correctness + accounting). sorted point: L1 6,806 → L3 5,172 B (−24.0 %), rows 701,235 → 20,000 (−97.1 %), pages 36 → 1; sorted 1 %: 6,806 → 5,390 B (4 pp, 80,000 rows); sorted 10 %: 6,806 → 7,529 B (negative); sorted 50 %: 39,752 → 41,915 B (negative); correlated receipt-1 %: 555,449 → 108,829 B (8 pp, 160,000 rows); prl5000/prl2000 point L3: 7,290 / 11,039 B (worse than default 5,172, index 3,064 / 6,930 B); rg4m: L1 16,165 → L2 13,432 → L3 13,236 B (point) and 521,856 → 191,203 → 131,741 B (receipt-1 %); 128m: 19,295 → 10,493 B (point, index 4,103 B), 10 % 36,938 → 22,720 B; zorder conj: 22,752 → 13,956 B vs sorted conj 315,971 → 299,678 B; zorder point L1 186,526 → L3 99,071 B; unsorted all levels equal (l_shipdate 9,131,734 B, discount-eq 2,658,673 B) | 2026-12-16 | working tree |
+| `numbers.tex` generator (`NumbersGenMain`) | 74 `\newcommand` macros from pilot/sweep/writer CSVs; two runs byte-identical (`cmp`); `make paper` PDF contains the expanded value 5172 for `\PilotSortedPointPagesBytes` | 2026-12-16 | working tree |

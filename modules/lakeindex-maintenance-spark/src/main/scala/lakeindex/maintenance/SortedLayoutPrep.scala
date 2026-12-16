@@ -9,56 +9,105 @@ import org.apache.spark.sql.connector.catalog.{Identifier, TableCatalog}
 
 import lakeindex.metadata.config.SyncConfig
 
-/** Paper-experiment preparation (Phase R, B1): create a sorted copy of a source table using
-  * Iceberg's Spark `RewriteDataFiles` action with a sort order.
+/** Paper-experiment layout preparation (Phase R): create a rewritten copy of a source table with
+  * Iceberg's Spark `RewriteDataFiles` action — sort order, z-order, or plain copy — configured like
+  * the product maintenance backend (PLAN D27: partial progress off, rewrite-all, target file size,
+  * 4 concurrent groups).
   *
-  * This runs Iceberg's own Spark action configured like the product maintenance backend (PLAN D27:
-  * partial progress off, rewrite-all, target file size, 4 concurrent groups) for the paper's
-  * sorted-layout baseline. Spark stays in this module; the scan harness lives in
-  * `lakeindex-research` and never depends on Spark.
+  * Writer-layout table properties can be set on the copy before the rewrite so the same action
+  * writes the files with a different page/row-group geometry: `--page-row-limit N`
+  * (`write.parquet.page-row-limit`), `--page-size-bytes N` (`write.parquet.page-size-bytes`),
+  * `--row-group-size-bytes N` (`write.parquet.row-group-size-bytes`).
+  *
+  * Spark stays in this module; the scan harness lives in `lakeindex-research` and never depends on
+  * Spark.
   */
 object SortedLayoutPrep {
 
   final case class Options(
       source: String,
       target: String,
-      sortColumn: String,
-      targetFileSizeBytes: Long
-  )
+      sortColumn: Option[String],
+      zorderColumns: Vector[String],
+      targetFileSizeBytes: Long,
+      extraTableProps: Vector[(String, String)]
+  ) {
+    def requiresRewrite: Boolean = sortColumn.isDefined || zorderColumns.nonEmpty
+  }
 
   def parse(args: List[String]): Either[String, Options] = {
     def value(flag: String): Option[String] = args.dropWhile(_ != flag).drop(1).headOption
+    def positiveLong(flag: String): Either[String, Option[Long]] =
+      value(flag) match {
+        case None => Right(None)
+        case Some(text) =>
+          text.toLongOption
+            .filter(_ > 0L)
+            .map(v => Right(Some(v)))
+            .getOrElse(
+              Left(s"$flag must be a positive integer (was '$text')")
+            )
+      }
     val source = value("--source")
     val target = value("--target")
     val sortColumn = value("--sort-column")
+    val zorder = value("--zorder")
+      .map(_.split(',').toVector.map(_.trim).filter(_.nonEmpty))
+      .getOrElse(Vector.empty)
     val size = value("--target-file-size-bytes").map(_.toLong).getOrElse(16L * 1024L * 1024L)
-    (source, target, sortColumn) match {
-      case (Some(sourceRef), Some(targetRef), Some(column)) if size > 0L =>
-        Right(Options(sourceRef, targetRef, column, size))
-      case _ =>
+    val props = Vector.newBuilder[(String, String)]
+    val parsed: Either[String, Option[Long]] = for {
+      pageRowLimit <- positiveLong("--page-row-limit")
+      pageSizeBytes <- positiveLong("--page-size-bytes")
+      rowGroupSizeBytes <- positiveLong("--row-group-size-bytes")
+    } yield {
+      pageRowLimit.foreach(v => props += ("write.parquet.page-row-limit" -> v.toString))
+      pageSizeBytes.foreach(v => props += ("write.parquet.page-size-bytes" -> v.toString))
+      rowGroupSizeBytes.foreach(v => props += ("write.parquet.row-group-size-bytes" -> v.toString))
+      None
+    }
+    parsed match {
+      case Left(error) => Left(error)
+      case Right(_) if source.isEmpty || target.isEmpty || size <= 0L =>
         Left(
-          "usage: SortedLayoutPrep --source ns.table --target ns.table --sort-column column " +
-            "[--target-file-size-bytes N]"
+          "usage: SortedLayoutPrep --source ns.table --target ns.table " +
+            "[--sort-column column | --zorder col1,col2] [--target-file-size-bytes N] " +
+            "[--page-row-limit N] [--page-size-bytes N] [--row-group-size-bytes N]"
+        )
+      case Right(_) =>
+        Right(
+          Options(
+            source.get,
+            target.get,
+            sortColumn,
+            zorder,
+            size,
+            props.result()
+          )
         )
     }
   }
 
   /** Copy statements run through the Spark catalog `catalog` mapped to Polaris: idempotent drop and
-    * a CTAS copy with the benchmark small-file target.
+    * a CTAS copy with the benchmark small-file target and optional writer properties.
     */
   def copyStatements(catalog: String, options: Options): Vector[String] = {
     val target = s"$catalog.${options.target}"
     val source = s"$catalog.${options.source}"
+    val properties =
+      Vector(
+        "format-version" -> "2",
+        "write.target-file-size-bytes" -> options.targetFileSizeBytes.toString
+      ) ++ options.extraTableProps
+    val propsSql = properties.map { case (key, value) => s"'$key'='$value'" }.mkString(", ")
     Vector(
       s"DROP TABLE IF EXISTS $target",
-      s"""CREATE TABLE $target USING iceberg
-         |TBLPROPERTIES ('format-version'='2', 'write.target-file-size-bytes'='${options.targetFileSizeBytes}')
-         |AS SELECT * FROM $source""".stripMargin
+      s"CREATE TABLE $target USING iceberg TBLPROPERTIES ($propsSql) AS SELECT * FROM $source"
     )
   }
 
-  /** Iceberg's sort rewrite through the Java action (no SQL procedure parser involved). */
-  def runSortRewrite(spark: SparkSession, catalog: String, options: Options): (Long, Long) = {
+  /** Iceberg's rewrite action through the Java API (no SQL procedure parser involved). */
+  def runRewrite(spark: SparkSession, catalog: String, options: Options): (Long, Long) = {
     val dot = options.target.indexOf('.')
     val namespace = options.target.substring(0, dot)
     val tableName = options.target.substring(dot + 1)
@@ -70,11 +119,7 @@ object SortedLayoutPrep {
     val table =
       Spark3Util.toIcebergTable(sparkCatalog.loadTable(Identifier.of(Array(namespace), tableName)))
     table.refresh()
-    val order = SortOrder
-      .builderFor(table.schema())
-      .asc(options.sortColumn, NullOrder.NULLS_LAST)
-      .build()
-    val result = SparkActions
+    val base = SparkActions
       .get(spark)
       .rewriteDataFiles(table)
       .option(RewriteDataFiles.PARTIAL_PROGRESS_ENABLED, "false")
@@ -84,8 +129,19 @@ object SortedLayoutPrep {
       .option(SizeBasedFileRewritePlanner.REWRITE_ALL, "true")
       .option(RewriteDataFiles.USE_STARTING_SEQUENCE_NUMBER, "false")
       .option(RewriteDataFiles.REMOVE_DANGLING_DELETES, "true")
-      .sort(order)
-      .execute()
+    val action =
+      if (options.zorderColumns.nonEmpty) base.zOrder(options.zorderColumns: _*)
+      else
+        options.sortColumn match {
+          case Some(column) =>
+            val order = SortOrder
+              .builderFor(table.schema())
+              .asc(column, NullOrder.NULLS_LAST)
+              .build()
+            base.sort(order)
+          case None => base
+        }
+    val result = action.execute()
     (result.rewrittenDataFilesCount(), result.rewrittenBytesCount())
   }
 
@@ -107,11 +163,20 @@ object SortedLayoutPrep {
         val rows = spark.sql(sql).collect()
         rows.take(1).foreach(row => println(s"sorted-layout-prep: ${row.toString}"))
       }
-      val (rewrittenFiles, rewrittenBytes) = runSortRewrite(spark, settings.catalogName, options)
-      println(
-        s"sorted-layout-prep: ${options.target} sorted by ${options.sortColumn} " +
-          s"($rewrittenFiles output files, $rewrittenBytes rewritten bytes)"
-      )
+      if (options.requiresRewrite) {
+        val (rewrittenFiles, rewrittenBytes) =
+          runRewrite(spark, settings.catalogName, options)
+        val description =
+          options.sortColumn
+            .map(c => s"sorted by $c")
+            .getOrElse(
+              s"z-ordered by ${options.zorderColumns.mkString(",")}"
+            )
+        println(
+          s"sorted-layout-prep: ${options.target} $description " +
+            s"($rewrittenFiles input files rewritten, $rewrittenBytes rewritten bytes)"
+        )
+      } else println(s"sorted-layout-prep: ${options.target} copied without rewrite")
     } finally spark.stop()
   }
 }

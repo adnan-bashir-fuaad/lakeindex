@@ -1,0 +1,474 @@
+package lakeindex.research.paper
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path, Paths}
+
+/** Generates `paper/data/numbers.tex` from the committed CSV summaries (PLAN R4.2).
+  *
+  * Paper numbers are injected as `\newcommand` macros and never typed by hand: every macro below is
+  * computed from a row of `pilot-summary.csv`, `sweep-summary.csv` or `writer-study.csv`.
+  * Regeneration is deterministic (fixed macro order, no timestamps) so re-running the tool
+  * reproduces the file byte-for-byte.
+  */
+object NumbersGenMain {
+
+  final case class Table(header: Vector[String], rows: Vector[Map[String, String]]) {
+    def select(filters: (String, String)*): Map[String, String] = {
+      val matches =
+        rows.filter(row => filters.forall { case (key, value) => row.get(key).contains(value) })
+      require(
+        matches.length == 1,
+        s"expected exactly one row for ${filters.mkString(", ")}; found ${matches.length}"
+      )
+      matches.head
+    }
+
+    def where(filters: (String, String)*): Vector[Map[String, String]] =
+      rows.filter(row => filters.forall { case (key, value) => row.get(key).contains(value) })
+  }
+
+  def parseCsv(path: Path): Table = {
+    val lines =
+      Files.readAllLines(path, StandardCharsets.UTF_8).toArray(new Array[String](0)).toVector
+    val nonEmpty = lines.map(_.trim).filter(_.nonEmpty)
+    require(nonEmpty.nonEmpty, s"$path is empty")
+    val header = nonEmpty.head.split(",", -1).toVector
+    val rows = nonEmpty.tail.map { line =>
+      val cells = line.split(",", -1).toVector
+      require(cells.length == header.length, s"$path: malformed row: $line")
+      header.zip(cells).toMap
+    }
+    Table(header, rows)
+  }
+
+  def main(args: Array[String]): Unit = {
+    val dataDir = args
+      .dropWhile(_ != "--data")
+      .drop(1)
+      .headOption
+      .map(Paths.get(_))
+      .getOrElse(
+        Paths.get("paper/data")
+      )
+    val pilot = parseCsv(dataDir.resolve("pilot-summary.csv"))
+    val sweep = parseCsv(dataDir.resolve("sweep-summary.csv"))
+    val writer = parseCsv(dataDir.resolve("writer-study.csv"))
+
+    val macros = Vector.newBuilder[(String, String)]
+
+    // --- writer study ------------------------------------------------------
+    val trinoRows = writer.where("label" -> "trino")
+    val sparkRows = writer.where("label" -> "spark")
+    val trinoChunks = trinoRows.map(row => int(row, "column_chunks_with_field_id")).sum
+    val trinoWithColumn = trinoRows.map(row => int(row, "chunks_with_column_index")).sum
+    val trinoWithOffset = trinoRows.map(row => int(row, "chunks_with_offset_index")).sum
+    val sparkChunks = sparkRows.map(row => int(row, "column_chunks_with_field_id")).sum
+    val sparkWithColumn = sparkRows.map(row => int(row, "chunks_with_column_index")).sum
+    val sparkWithOffset = sparkRows.map(row => int(row, "chunks_with_offset_index")).sum
+    val sparkRatios = sparkRows.map(row => dbl(row, "index_ratio") * 100.0d)
+    macros += "WriterTrinoSampledFiles" -> trinoRows.length.toString
+    macros += "WriterTrinoChunks" -> trinoChunks.toString
+    macros += "WriterTrinoChunksWithColumnIndex" -> trinoWithColumn.toString
+    macros += "WriterTrinoChunksWithOffsetIndex" -> trinoWithOffset.toString
+    macros += "WriterSparkSampledFiles" -> sparkRows.length.toString
+    macros += "WriterSparkChunks" -> sparkChunks.toString
+    macros += "WriterSparkChunksWithColumnIndex" -> sparkWithColumn.toString
+    macros += "WriterSparkChunksWithOffsetIndex" -> sparkWithOffset.toString
+    macros += "WriterIndexRatioMinPct" -> f"${sparkRatios.min}%.3f"
+    macros += "WriterIndexRatioMaxPct" -> f"${sparkRatios.max}%.3f"
+    macros += "WriterSparkColumnIndexBytesMin" -> sparkRows
+      .map(row => int(row, "column_index_bytes"))
+      .min
+      .toString
+    macros += "WriterSparkColumnIndexBytesMax" -> sparkRows
+      .map(row => int(row, "column_index_bytes"))
+      .max
+      .toString
+    macros += "WriterSparkOffsetIndexBytesMin" -> sparkRows
+      .map(row => int(row, "offset_index_bytes"))
+      .min
+      .toString
+    macros += "WriterSparkOffsetIndexBytesMax" -> sparkRows
+      .map(row => int(row, "offset_index_bytes"))
+      .max
+      .toString
+
+    // --- pilot summary (SF1, unsorted vs sorted, L0-Pages) --------------------
+    def pilotCell(layout: String, predicate: String, level: String, column: String): Long =
+      int(pilot.select("layout" -> layout, "predicate" -> predicate, "level" -> level), column)
+
+    macros += "PilotSortedPointFilesBytes" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "PilotSortedPointPagesBytes" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "PilotSortedPointFilesPages" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L1-files",
+      "pages_read"
+    ).toString
+    macros += "PilotSortedPointPagesPages" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "pages_read"
+    ).toString
+    macros += "PilotSortedPointFilesRows" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L1-files",
+      "rows_decoded"
+    ).toString
+    macros += "PilotSortedPointPagesRows" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "rows_decoded"
+    ).toString
+    macros += "PilotSortedPointPagesIndexBytes" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "index_bytes"
+    ).toString
+    macros += "PilotSortedPointPagesDataBytes" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "data_bytes"
+    ).toString
+    macros += "PilotSortedPointPagesFooterBytes" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "footer_bytes"
+    ).toString
+    macros += "PilotSortedPointMatches" -> pilotCell(
+      "sorted",
+      "shipdate-day",
+      "L3-pages",
+      "rows_matched"
+    ).toString
+    macros += "PilotSortedMonthPagesBytes" -> pilotCell(
+      "sorted",
+      "shipdate-month",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "PilotSortedMonthPagesPages" -> pilotCell(
+      "sorted",
+      "shipdate-month",
+      "L3-pages",
+      "pages_read"
+    ).toString
+    macros += "PilotSortedMonthPagesRows" -> pilotCell(
+      "sorted",
+      "shipdate-month",
+      "L3-pages",
+      "rows_decoded"
+    ).toString
+    macros += "PilotSortedDiscountFilesBytes" -> pilotCell(
+      "sorted",
+      "discount-eq",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "PilotSortedDiscountPagesBytes" -> pilotCell(
+      "sorted",
+      "discount-eq",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "PilotSortedDiscountPagesIndexBytes" -> pilotCell(
+      "sorted",
+      "discount-eq",
+      "L3-pages",
+      "index_bytes"
+    ).toString
+    macros += "PilotUnsortedPointBytes" -> pilotCell(
+      "unsorted",
+      "shipdate-day",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "PilotUnsortedDiscountBytes" -> pilotCell(
+      "unsorted",
+      "discount-eq",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+
+    // --- G4 sweep ----------------------------------------------------------
+    def sweepCell(layout: String, predicate: String, level: String, column: String): Long =
+      int(sweep.select("layout" -> layout, "predicate" -> predicate, "level" -> level), column)
+
+    macros += "SweepLayouts" -> sweep.rows.map(_.getOrElse("layout", "")).distinct.length.toString
+    macros += "SweepPredicates" -> sweep.rows
+      .map(_.getOrElse("predicate", ""))
+      .distinct
+      .length
+      .toString
+    macros += "SweepRows" -> sweep.rows.length.toString
+    macros += "SweepTableRows" -> sweep.rows.head.getOrElse("table_rows", "0")
+    macros += "SweepSortedPointFilesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedPointPagesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-point",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedOnePctFilesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-1pct",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedOnePctPagesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-1pct",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedOnePctPagesPages" -> sweepCell(
+      "sorted",
+      "shipdate-1pct",
+      "L3-pages",
+      "pages_read"
+    ).toString
+    macros += "SweepSortedOnePctPagesRows" -> sweepCell(
+      "sorted",
+      "shipdate-1pct",
+      "L3-pages",
+      "rows_decoded"
+    ).toString
+    macros += "SweepSortedTenPctFilesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-10pct",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedTenPctPagesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-10pct",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedFiftyPctFilesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-50pct",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedFiftyPctPagesBytes" -> sweepCell(
+      "sorted",
+      "shipdate-50pct",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepReceiptFilesBytes" -> sweepCell(
+      "sorted",
+      "receipt-1pct",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepReceiptPagesBytes" -> sweepCell(
+      "sorted",
+      "receipt-1pct",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepReceiptPagesPages" -> sweepCell(
+      "sorted",
+      "receipt-1pct",
+      "L3-pages",
+      "pages_read"
+    ).toString
+    macros += "SweepReceiptPagesRows" -> sweepCell(
+      "sorted",
+      "receipt-1pct",
+      "L3-pages",
+      "rows_decoded"
+    ).toString
+    macros += "SweepRgFourMPointFilesBytes" -> sweepCell(
+      "sorted_rg4m",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepRgFourMPointRgsBytes" -> sweepCell(
+      "sorted_rg4m",
+      "shipdate-point",
+      "L2-rowgroups",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepRgFourMPointPagesBytes" -> sweepCell(
+      "sorted_rg4m",
+      "shipdate-point",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepRgFourMReceiptRgsBytes" -> sweepCell(
+      "sorted_rg4m",
+      "receipt-1pct",
+      "L2-rowgroups",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepRgFourMReceiptPagesBytes" -> sweepCell(
+      "sorted_rg4m",
+      "receipt-1pct",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepBigFilePointFilesBytes" -> sweepCell(
+      "sorted_128m",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepBigFilePointPagesBytes" -> sweepCell(
+      "sorted_128m",
+      "shipdate-point",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepBigFilePointPagesIndexBytes" -> sweepCell(
+      "sorted_128m",
+      "shipdate-point",
+      "L3-pages",
+      "index_bytes"
+    ).toString
+    macros += "SweepBigFileTenPctFilesBytes" -> sweepCell(
+      "sorted_128m",
+      "shipdate-10pct",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepBigFileTenPctPagesBytes" -> sweepCell(
+      "sorted_128m",
+      "shipdate-10pct",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepPrlFiveKPointFilesBytes" -> sweepCell(
+      "sorted_prl5000",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepPrlFiveKPointPagesBytes" -> sweepCell(
+      "sorted_prl5000",
+      "shipdate-point",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepPrlFiveKPointPagesIndexBytes" -> sweepCell(
+      "sorted_prl5000",
+      "shipdate-point",
+      "L3-pages",
+      "index_bytes"
+    ).toString
+    macros += "SweepPrlTwoKPointFilesBytes" -> sweepCell(
+      "sorted_prl2000",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepPrlTwoKPointPagesBytes" -> sweepCell(
+      "sorted_prl2000",
+      "shipdate-point",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepZorderPointFilesBytes" -> sweepCell(
+      "zorder",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepZorderPointPagesBytes" -> sweepCell(
+      "zorder",
+      "shipdate-point",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedConjFilesBytes" -> sweepCell(
+      "sorted",
+      "conj-10pct-discount",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepSortedConjPagesBytes" -> sweepCell(
+      "sorted",
+      "conj-10pct-discount",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepZorderConjFilesBytes" -> sweepCell(
+      "zorder",
+      "conj-10pct-discount",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepZorderConjPagesBytes" -> sweepCell(
+      "zorder",
+      "conj-10pct-discount",
+      "L3-pages",
+      "bytes_fetched"
+    ).toString
+    macros += "SweepUnsortedPointBytes" -> sweepCell(
+      "unsorted",
+      "shipdate-point",
+      "L1-files",
+      "bytes_fetched"
+    ).toString
+
+    // --- derived percentages ----------------------------------------------
+    def pct(numerator: Long, denominator: Long): String =
+      if (denominator == 0L) "0.0" else f"${100.0d * numerator / denominator}%.1f"
+
+    val sortedPointFiles = sweepCell("sorted", "shipdate-point", "L1-files", "bytes_fetched")
+    val sortedPointPages = sweepCell("sorted", "shipdate-point", "L3-pages", "bytes_fetched")
+    macros += "SweepSortedPointSavedPct" -> pct(
+      sortedPointFiles - sortedPointPages,
+      sortedPointFiles
+    )
+    val pointRowsFiles = sweepCell("sorted", "shipdate-point", "L1-files", "rows_decoded")
+    val pointRowsPages = sweepCell("sorted", "shipdate-point", "L3-pages", "rows_decoded")
+    macros += "SweepSortedPointRowsReducedPct" -> pct(
+      pointRowsFiles - pointRowsPages,
+      pointRowsFiles
+    )
+
+    val rendered = macros.result().map { case (name, value) =>
+      require(name.matches("[A-Za-z]+"), s"invalid macro name '$name'")
+      require(value.matches("[0-9A-Za-z.\\-]+"), s"invalid macro value '$value' for $name")
+      s"\\newcommand{\\$name}{$value}"
+    }
+    val content =
+      "% Generated by lakeindex.research.paper.NumbersGenMain from paper/data/*.csv.\n" +
+        "% Do not edit by hand; re-run `make paper-experiments` or the generator to refresh.\n" +
+        rendered.mkString("\n") + "\n"
+    val out = dataDir.resolve("numbers.tex")
+    Files.writeString(out, content, StandardCharsets.UTF_8)
+    println(s"numbers: wrote ${rendered.length} macros to $out")
+  }
+
+  private def int(row: Map[String, String], column: String): Long =
+    row.getOrElse(column, throw new NoSuchElementException(s"missing column $column")).toLong
+
+  private def dbl(row: Map[String, String], column: String): Double =
+    row.getOrElse(column, throw new NoSuchElementException(s"missing column $column")).toDouble
+}
