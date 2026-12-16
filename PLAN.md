@@ -45,6 +45,10 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and `bench_opt` are no longer in Polaris and must be re-seeded (the local catalog itself was
   recreated by `make bootstrap` for integration tests). Phase 0b residuals remain (peak memory
   measurement; power/thermal capture now lands in the benchmark report).
+- Research paper track (Phase R, 2026-12-16): G1 complete — tooling (TeX Live 2026, D37), official
+  CIDR 2027 class compiling as `paper/main.tex` (no CIDR 2028 call yet, D38), venue facts in
+  `paper/VENUE.md` (CIDR 6-page limit includes references); G1 report delivered, awaiting go-ahead
+  for G2 (literature and gap check). The product-track next item above is unchanged.
 
 ---
 
@@ -375,6 +379,94 @@ Exit gate (all must be true, measured on the target laptop):
 
 ---
 
+## Phase R — Research paper (+ talk) `(agent)` — contract: `paper/BRIEF.md`
+
+Goal: a measured research paper (LaTeX + TikZ, TeX Live 2026, BibTeX) answering whether Parquet
+page-level indexing (ColumnIndex/OffsetIndex) adds pruning benefit beyond Iceberg file-level +
+Parquet row-group pruning, and whether the net benefit is positive after index costs — plus a
+Beamer deck. `paper/BRIEF.md` is the full contract (saved verbatim; the TeX Live deviation from
+its Tectonic assumption is D37). Gates G1–G5 each end with a STOP and a ≤ 40-line report; tick an
+item only after its `Verify:` passes. No fabricated numbers: every number in the paper comes from
+`paper/data/` (generated `numbers.tex`) or a verified citation, and `paper/CLAIMS.md` maps each
+claim to its source. `paper/VENUE.md` holds the verified venue facts; `paper/TODO.md` the open
+items.
+
+- [x] R0.1 `paper/BRIEF.md` saved verbatim. Verify: file content equals the brief text.
+- [x] R0.2 `versions.env` pins `TEXLIVE_VERSION`; `paper/README.md` documents the exact
+  pdflatex/bibtex commands and the toolchain inventory (D37). Verify: `pdflatex --version` matches
+  the pin; README lists the commands.
+- [x] R0.3 Make targets `paper`, `slides`, `paper-clean`, `paper-smoke`; CLAUDE.md has the
+  "Research paper" pointer. (`paper-experiments` is added at R3.6, only when the harness exists.)
+  Verify: targets run.
+- [x] R0.4 `paper/` and `presentation/` skeletons; `paper/data/raw/` gitignored; `refs.bib`,
+  `CLAIMS.md`, `TODO.md` scaffolds. Verify: `make paper-smoke` exit 0.
+- [x] R1.1 Smoke docs (TikZ, pgfplots, BibTeX via natbib, Beamer) compile under TeX Live 2026 with
+  the classic pdflatex → bibtex → pdflatex × 2 recipe; no shell-escape; `listings` not `minted`.
+  Verify: `make paper-smoke` exit 0.
+- [x] R1.2 Official CIDR template (`cidr-2027.cls`, latest published — no CIDR 2028 call as of
+  2026-12-16) downloaded verbatim from the official CFP page and compiling as `paper/main.tex`;
+  missing class packages installed via `tlmgr` (newtx, inconsolata, acmart). Verify: `make paper`
+  produces a PDF.
+- [x] R1.3 `paper/VENUE.md`: verified facts each with URL + access date — CIDR 2028 CFP absent
+  (404, recorded), latest CIDR 2027 call (deadline 2026-08-04, ≤6 pages incl. references, ACM
+  sigconf, single-blind, `cidr-2027.cls`), PVLDB Vol 20 fallback (rolling 1st-of-month, abstract
+  25th prior, final 2027-03-01, ≤12 pages excl. refs for Regular/EA&B, single-blind, EA&B initial
+  submission links the repro package), backward timeline (CIDR cadence labeled as history),
+  author TODO placeholders. Verify: every line carries a URL + date; no fact from memory.
+- [x] G1 — STOP: report tool status, template status, verified venue facts, recommendation, open
+  questions (author details, deadline).
+
+- [ ] R2.1 (G2) `refs.bib` entries all verified (`note = {verified <url> <date>}`); unverifiable
+  entries deleted. Verify: every \cite resolves; spot-check pass.
+- [ ] R2.2 (G2) `paper/related-work-notes.md` (one paragraph per work: what it does / does not do
+  for page-level pruning on Iceberg) + one-paragraph gap statement (if the gap is closed, say so).
+- [ ] R2.3 (G2) engine/writer status-quo table, one verified source per row (Trino
+  `parquet.use-column-index` connector scope; Athena column-index announcement; Spark/DuckDB/Iceberg
+  reader behavior; writer defaults).
+- [ ] G2 — STOP: literature notes, gap statement, status-quo table.
+
+- [ ] R3.1 (G3) new sbt module `lakeindex-research` (depends on model, catalog-iceberg, parquet;
+  nothing depends on it; versions only via Dependencies.scala). Verify: `sbt "research/test"`;
+  `sbt -J-Xmx4g evicted`.
+- [ ] R3.2 (G3) ColumnIndex/OffsetIndex parsing on top of the Phase 3 presence detection (D18:
+  structures not parsed yet); parquet-mr 1.18.2 APIs verified from source. Verify: fixture tests
+  with known page statistics.
+- [ ] R3.3 (G3) I/O-accounting scan harness L1 (Iceberg Java `TableScan` planning) → L2 (+
+  row-group stats) → L3 (+ page-level), instrumented input stream (bytes, ranged reads, requests),
+  counters for files/row groups/pages/rows decoded; correctness gate identical to full scan incl.
+  null, NaN, truncated-stats property tests (CLAUDE.md §3). Verify: `sbt "research/test"`.
+- [ ] R3.4 (G3) SF1 pilot: a few predicates × 3 levels × 2 layouts; independent accounting
+  cross-check; per-run metadata JSON; raw output under gitignored `paper/data/raw/`. Verify:
+  correctness gate green; pilot numbers in Measurements log.
+- [ ] R3.5 (G3) writer study: Trino- and Spark-written files via the Phase 3 inspector —
+  page-index presence and index-size ratio. Verify: `paper/data/` summary CSV.
+- [ ] R3.6 (G3) `make paper-experiments` + `REPRODUCE.md`; CLAUDE.md gains the
+  `make paper-experiments` line. Verify: target runs.
+- [ ] G3 — STOP: raw pilot numbers, accounting check, correctness gate.
+
+- [ ] R4.1 (G4) full factor sweep: layouts (unsorted, sorted, optional multi-column clustering),
+  page size/page-row limits, row-group size, file size (16 vs 128 MiB), predicate types and
+  selectivities (0.1 %–50 %, correlated column, conjunctions, six-query suite); SF1 end-to-end;
+  SF10 metadata-only (+ selected end-to-end if feasible, checkpoint/resume); one real dataset with
+  verified official source and license (D39).
+- [ ] R4.2 (G4) `numbers.tex` generator (Scala tool writing \newcommand macros from `paper/data/`
+  CSVs; never hand-typed). Verify: regeneration reproduces; paper compiles using macros.
+- [ ] R4.3 (G4) one-page results summary + proposed thesis (a/b/c); user approval before any paper
+  body (D40). Verify: user approval recorded.
+- [ ] G4 — STOP: results summary, thesis choice.
+
+- [ ] R5.1 (G5) paper sections per the brief's structure; TikZ F1–F4 from CSV; `paper/CLAIMS.md`
+  covers every number; no TODO left in the body; page budget respected.
+- [ ] R5.2 (G5) Beamer 16:9 talk (15–18 slides) + 10-minute variant sharing the paper's figures;
+  speaker notes; no number absent from the paper. Verify: `make slides`.
+- [ ] R5.3 (G5) reproducibility package (`REPRODUCE.md`, scripts, license, artifact-link
+  placeholder). Verify: every listed command runs or is marked unavailable.
+- [ ] R5.4 (G5) final checks: `make paper` + `make slides` exit 0; every \cite resolves; every bib
+  entry verified; mandatory template blocks present; reviewer-style critique of the weakest claims.
+- [ ] G5 — STOP: final report.
+
+---
+
 ## Decision log
 
 | ID | Decision | Status |
@@ -415,6 +507,10 @@ Exit gate (all must be true, measured on the target laptop):
 | D34 | Benchmark evidence and engine metrics: stage 2 loads only observations persisted since the run start (stale identical fingerprints from earlier runs cannot inflate the benefit estimate) and matches each profiling query's event by Trino query ID with a bounded 30 s wait. Per-execution metrics come from the trino-jdbc 484 `QueryStats` progress monitor; `physicalInputRows` is not exposed by the driver and is joined from persisted engine events by query ID (`unavailable` when missing). Statistics are trusted only when the captured state is `FINISHED`; missing fields are `unavailable`, never guessed | decided 2026-12-16 |
 | D35 | Plan-to-variant bridging resolves each advisor action's sort field by **name** in the `bench_opt` current schema: exactly one match is required and its field ID must equal the plan's field ID (both tables are `SELECT *` CTAS copies of the same column list); missing, ambiguous or mismatched IDs fail closed. The report model gains a `stages` section (planned/elapsed/overrun/contingency per stage); `RunStatus` is `failed` when the equivalence gate fails, and aggregates stay `unavailable` unless the run completed and results were equivalent | decided 2026-12-16 |
 | D36 | Forced-timeout drills use the shrink-only `LAKEINDEX_BENCH_DEADLINE` environment override: it may only lower the parsed `--deadline` (never extend it), malformed values fail closed, and a shrink is recorded in the report notes. Automated regressions verify live Trino statement cancellation (`USER_CANCELED`), cooperative unwinding that lets a completed commit stay valid, and partial-report writing/repeatability. The Phase 7 exit gate stays unticked until a full measured run satisfies all four conditions | decided 2026-12-16 |
+| D37 | LaTeX toolchain for the research paper: TeX Live 2026, user install at `~/texlive` (pdfTeX 3.141592653-2.6-1.40.29; pdflatex, bibtex, lualatex present; beamer, tikz/pgf 3.1.12, pgfplots 1.18.2, listings, booktabs, natbib present; no latexmk, no xelatex). The brief assumed Tectonic was installed — it is not (PATH, Homebrew, cargo all empty); the user chose TeX Live instead. Pinned as `TEXLIVE_VERSION` in `versions.env`; builds use the classic pdflatex → bibtex → pdflatex × 2 recipe via `scripts/build-tex.sh`; BibTeX (not biber), no shell-escape, `listings` not `minted`. Installed via tlmgr on 2026-12-16 because the official CIDR class requires them: newtx (`newtxmath.sty`), inconsolata (`zi4.sty`), acmart (`ACM-Reference-Format.bst`) | decided 2026-12-16 |
+| D38 | Research-paper venue: **CIDR 2028** (user decision 2026-12-16); PVLDB rolling submission recorded as fallback. As of 2026-12-16 no CIDR 2028 call exists (`cidrdb.org/cidr2028/` 404); the latest official CIDR 2027 call and class (`cidr-2027.cls`, verbatim at `paper/cidr-2027.cls`) are the working template — ≤6 pages including references and appendix, ACM sigconf, single-blind, deadline 2026-08-04 (passed). Verified facts in `paper/VENUE.md`; submission deadline open until the CIDR 2028 call is published | venue decided 2026-12-16; deadline open |
+| D39 | Real-world dataset for RQ2 (realistic skew/time correlation, e.g. taxi-trip class): open — must pass official-source and license verification before use in any run; anything unobtainable is documented as such | open |
+| D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | open |
 
 ## Measurements log
 

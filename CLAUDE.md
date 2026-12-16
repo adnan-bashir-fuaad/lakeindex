@@ -52,6 +52,14 @@ make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never cus
 CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default; `maintenance apply`
 needs a plan ID and explicit confirmation; `bench clean` is explicit.
 
+```bash
+# --- research paper (Phase R; contract: paper/BRIEF.md) ---
+make paper                            # paper/ via TeX Live 2026 (pdflatex + bibtex)
+make slides                           # presentation/ via TeX Live
+make paper-smoke                      # toolchain smoke documents
+make paper-clean                      # remove LaTeX build outputs
+```
+
 ## 2. Hard constraints
 
 - First-party code is Scala 2.13 on JDK 21 (LakeIndex service and Spark job). No Rust, C++,
@@ -124,3 +132,16 @@ needs a plan ID and explicit confirmation; `bench clean` is explicit.
 - Images must be arm64-native (no emulation). Benchmarks run on AC power; `make bench-quick`
   wraps `caffeinate`. Do not run other heavy applications during a measured run.
 - Benchmark numbers from a thermally throttled or battery-powered run are marked suspect, not reported as clean.
+
+## 8. Research paper (Phase R)
+
+- Contract: `paper/BRIEF.md` (gates G1–G5; STOP and report after each gate). Checklist, gates and
+  open decisions D37–D40 live in `PLAN.md` Phase R; verified venue facts in `paper/VENUE.md`.
+- No fabricated numbers or citations: every paper number comes from `paper/data/` (generated
+  `numbers.tex`) or a verified citation; `paper/CLAIMS.md` maps each claim to its source.
+  Unverified bib entries are deleted, not guessed. Missing items are `TODO` (`paper/TODO.md`).
+- Honest result: a modest or negative answer is acceptable; the thesis is chosen at G4 and the
+  user approves it before any paper body is written.
+- Toolchain: TeX Live (D37); BibTeX, not biber; no shell-escape packages, `listings` not `minted`;
+  figures are TikZ/pgfplots reading CSV; the experiment harness is Scala (`lakeindex-research`);
+  no Python in the repo.
