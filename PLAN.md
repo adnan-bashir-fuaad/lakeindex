@@ -18,6 +18,9 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
+- White paper (Phase W, 2026-12-17): **G2 approved — Phase W complete**. Draft built at 8 pages
+  (4,148 body words), visually checked; TeX Live build chosen because Tectonic is absent.
+  Licensing annotations for the new `whitepaper/` files remain out of scope.
 - Licensing track (Phase L, 2026-12-17): **Gate L3 passed — awaiting user review**. Apache-2.0
   for first-party code with a mixed-license layout (CC-BY-4.0 docs/slides/data, paper draft note,
   LicenseRef markers for third-party material) and enforcement (`sbt headerCheckAll` in `sbt ci`,
@@ -768,6 +771,18 @@ REUSE annotations, never comment headers.
 - [x] L3. Final verification. Verify: `sbt headerCheckAll`, `sbt ci`, `make license-check` pass
       with output shown; unit-test counts equal the Step 0 baseline; 10-file sample correct.
       **STOP (gate L3).**
+
+---
+
+## Phase W — Practitioner white paper `(agent)` — contract: pasted brief (2026-12-17)
+
+- [x] W1. Outline (G1) approved; scope limited to the six listed outputs.
+- [x] W2. Draft `whitepaper/main.tex` (nine sections, 3,500–4,500 body words, measured values
+      only via macros). Verify: draft builds.
+- [x] W3. `whitepaper/refs.bib` (9 verified entries), `whitepaper/README.md`, `make whitepaper`
+      one-line target using TeX Live. Verify: `make whitepaper` passes.
+- [x] W4. Final visual check; report page count, word count, TODOs and unverified claims (G2).
+      **G2 approved by user (2026-12-17).**
 
 ---
 

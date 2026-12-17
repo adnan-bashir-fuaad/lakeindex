@@ -6,7 +6,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check
 
 doctor:
 	@bash scripts/doctor.sh
@@ -45,6 +45,9 @@ bench-clean:
 # --- research paper (Phase R; contract: paper/BRIEF.md; TeX Live, PLAN D37) ---
 paper:
 	@bash scripts/build-tex.sh paper/main.tex
+
+whitepaper:
+	@bash scripts/build-tex.sh whitepaper/main.tex
 
 slides:
 	@bash scripts/build-tex.sh presentation/slides.tex

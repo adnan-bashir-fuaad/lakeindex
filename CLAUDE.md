@@ -58,6 +58,7 @@ needs a plan ID and explicit confirmation; `bench clean` is explicit.
 ```bash
 # --- research paper (Phase R; contract: paper/BRIEF.md) ---
 make paper                            # paper/ via TeX Live 2026 (pdflatex + bibtex)
+make whitepaper                       # practitioner white paper (Phase W); TeX Live
 make slides                           # long explanatory talk (Phase R-slides, presentation/slides.tex)
 make slides-short                     # trimmed ~20-minute path (\ifshort)
 make slides-handout                   # handout + speaker-notes PDF
