@@ -24,6 +24,20 @@ cd "$ROOT_DIR"
 info() { printf 'bench-quick: %s\n' "$*"; }
 warn() { printf 'bench-quick: WARNING: %s\n' "$*" >&2; }
 
+# TPC-H query text is not redistributed (D48). Fail early with instructions instead of a
+# mid-run file error.
+missing=()
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  [ -f "$ROOT_DIR/bench/tpch-sf1-quick/$rel" ] || missing+=("$rel")
+done < <(awk -F': ' '/^[a-z0-9]+\.file:/ {print $2}' "$ROOT_DIR/bench/tpch-sf1-quick/workload.yaml")
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "bench-quick: missing TPC-H query files: ${missing[*]}" >&2
+  echo "  Obtain the query text from TPC under its terms and place it under bench/tpch-sf1-quick/queries/." >&2
+  echo "  See bench/tpch-sf1-quick/queries/README.md." >&2
+  exit 2
+fi
+
 if [ ! -f "$ROOT_DIR/.env" ]; then
   echo "bench-quick: missing .env; copy .env.example to .env and run make bootstrap" >&2
   exit 2

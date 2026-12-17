@@ -3,7 +3,7 @@ Copyright 2026 Adnan Bashir
 
 License map (machine-readable: REUSE.toml; texts: LICENSES/; reasons: LICENSING-AUDIT.md):
 - first-party code, build files, scripts and configuration: Apache License 2.0 (LICENSE)
-- repository documentation and presentation sources and diagrams: CC-BY-4.0
+- repository documentation, whitepaper/ and presentation sources and diagrams: CC-BY-4.0
 - benchmark result data: CC-BY-4.0
 - paper/ draft manuscript: see paper/LICENSE-NOTE.md
 
@@ -15,5 +15,6 @@ Container images pinned in versions.env run under their own licenses (LICENSING-
 section 5).
 
 Third-party material kept in-tree keeps its own terms and is marked in REUSE.toml and
-LICENSING-AUDIT.md: paper/cidr-2027.cls (ACMart docstrip, LPPL 1.3 per its own notice) and the
-TPC-H query text under bench/tpch-sf1-quick/queries/ (TPC copyright; terms to confirm).
+LICENSING-AUDIT.md: paper/cidr-2027.cls (ACMart docstrip, LPPL 1.3 per its own notice).
+TPC-H query text is not bundled; users supply those files locally under TPC's terms
+(bench/tpch-sf1-quick/queries/README.md).

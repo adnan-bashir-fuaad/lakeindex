@@ -71,8 +71,8 @@ path = "infra/trino/jvm.config"
 SPDX-FileCopyrightText = "2026 Adnan Bashir"
 SPDX-License-Identifier = "Apache-2.0"
 
-# TPC-H query text: TPC copyright, no license claimed, terms to confirm (D48).
+# TPC-H query text is user-supplied and not distributed; this README explains how to add it.
 [[annotations]]
-path = "bench/tpch-sf1-quick/queries/*.sql"
-SPDX-FileCopyrightText = "1988-2026 TPC"
-SPDX-License-Identifier = "LicenseRef-TPC-H-Query-Text"
+path = "bench/tpch-sf1-quick/queries/README.md"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"

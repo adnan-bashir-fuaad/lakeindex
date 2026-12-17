@@ -20,8 +20,9 @@ import lakeindex.workload._
 /** Phase 4 telemetry suite against the live local stack.
   *
   * The live test owns the receiver port in `infra/trino/event-listener.properties` (8091) and
-  * executes the six benchmark queries through Trino JDBC. Trino's HTTP event listener delivers the
-  * completed events to this receiver, which persists them in the dedicated integration database.
+  * executes six first-party fixture queries through Trino JDBC. Trino's HTTP event listener
+  * delivers the completed events to this receiver, which persists them in the dedicated integration
+  * database.
   */
 final class TelemetryItSpec extends AnyFunSuite {
 
@@ -39,10 +40,11 @@ final class TelemetryItSpec extends AnyFunSuite {
     current
   }
 
-  private val workloadDir = repoRoot.resolve("bench/tpch-sf1-quick")
+  private val sqlDir =
+    repoRoot.resolve("modules/lakeindex-control-plane/src/test/resources/sql")
 
   private def sqlOf(file: String): String =
-    Files.readString(workloadDir.resolve(file), StandardCharsets.UTF_8)
+    Files.readString(sqlDir.resolve(file), StandardCharsets.UTF_8)
 
   private def eventJson(queryId: String, sql: String, receivedAt: Instant): String =
     s"""{"metadata":{"queryId":"$queryId","query":"${escape(sql)}",
@@ -103,7 +105,7 @@ final class TelemetryItSpec extends AnyFunSuite {
         case Right(address) => address.getPort
         case Left(error)    => fail(s"receiver failed to start: ${error.detail}")
       }
-      val sql = sqlOf("queries/q01.sql")
+      val sql = sqlOf("ship_date.sql")
       val body = eventJson("itest-q01", sql, observedAt)
       assert(post(port, body) == 204)
       await(env.telemetryDao.countEvents.toOption.contains(1L))
@@ -111,7 +113,7 @@ final class TelemetryItSpec extends AnyFunSuite {
       val stored = env.telemetryDao.loadObservations(None, None, 10).toOption.get
       assert(stored.size == 1)
       assert(stored.head.fingerprint == SqlRedactor.normalize(sql).toOption.get.fingerprint)
-      assert(!stored.head.redactedSql.contains("1998-09-02"))
+      assert(!stored.head.redactedSql.contains("1997-01-01"))
       stored.head.classification match {
         case QueryClassification.Classified(analysis) =>
           assert(analysis.filters.exists(_.column.name == "l_shipdate"))
@@ -125,7 +127,7 @@ final class TelemetryItSpec extends AnyFunSuite {
 
       // Malformed input does not stop the receiver.
       assert(post(port, "{not-json") == 400)
-      assert(post(port, eventJson("itest-q03", sqlOf("queries/q03.sql"), observedAt)) == 204)
+      assert(post(port, eventJson("itest-q03", sqlOf("order_date.sql"), observedAt)) == 204)
       await(env.telemetryDao.countEvents.toOption.contains(2L))
     } finally {
       receiver.stop()
@@ -176,12 +178,12 @@ final class TelemetryItSpec extends AnyFunSuite {
       }
 
       val files = Vector(
-        "queries/q01.sql",
-        "queries/q03.sql",
-        "queries/q06.sql",
-        "queries/q12.sql",
-        "queries/q14.sql",
-        "queries/q19.sql"
+        "ship_date.sql",
+        "order_date.sql",
+        "lineitem_between.sql",
+        "orders_between.sql",
+        "customer_segment.sql",
+        "part_brand.sql"
       )
       val expected = files.map { file =>
         val sql = sqlOf(file)
@@ -207,7 +209,7 @@ final class TelemetryItSpec extends AnyFunSuite {
       assert(benchmark.size >= 6)
       assert(
         benchmark.forall(observation =>
-          !Vector("1998-09-02", "1995-03-15", "BUILDING", "Brand#12", "MAIL", "PROMO")
+          !Vector("1997-01-01", "1995-01-01", "1994-01-01", "1994-01-31", "BUILDING", "Brand#12")
             .exists(observation.redactedSql.contains)
         ),
         "a persisted query still contains a literal"

@@ -15,9 +15,13 @@ project/project/
 /lakeindex-bench
 
 # Local-only infrastructure secrets and rendered configs.
-.env
+/.env*
+!/.env.example
 infra/generated/
 bench/results/
+
+# TPC-H query text is user-supplied, not distributed (see the README in that directory).
+bench/tpch-sf1-quick/queries/*.sql
 
 # Research paper (Phase R): raw experiment output stays local; summary CSVs are committed.
 paper/data/raw/

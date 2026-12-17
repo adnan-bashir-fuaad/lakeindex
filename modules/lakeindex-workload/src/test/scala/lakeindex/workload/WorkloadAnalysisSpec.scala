@@ -19,10 +19,11 @@ final class WorkloadAnalysisSpec extends AnyFunSuite {
     current
   }
 
-  private val workloadDir = repoRoot.resolve("bench/tpch-sf1-quick")
+  private val fixtureDir =
+    repoRoot.resolve("modules/lakeindex-workload/src/test/resources/sql")
 
   private def analysis(file: String): QueryAnalysis = {
-    val sql = Files.readString(workloadDir.resolve(file), StandardCharsets.UTF_8)
+    val sql = Files.readString(fixtureDir.resolve(file), StandardCharsets.UTF_8)
     CalciteQueryParser.analyze(sql) match {
       case Right(value) => value
       case Left(reason) => fail(s"$file was unclassified: $reason")
@@ -32,89 +33,88 @@ final class WorkloadAnalysisSpec extends AnyFunSuite {
   private def filterNames(analysis: QueryAnalysis): Set[String] =
     analysis.filters.map(_.column.name).toSet
 
-  test("q01 extracts the ship-date range and the aggregate inputs") {
-    val result = analysis("queries/q01.sql")
+  test("sales_range extracts the event-date range, grouping and aggregate inputs") {
+    val result = analysis("sales_range.sql")
 
-    assert(result.tables == Vector("lineitem"))
-    assert(filterNames(result) == Set("l_shipdate"))
+    assert(result.tables == Vector("sales"))
+    assert(filterNames(result) == Set("event_date"))
     assert(
       result.filters
-        .find(_.column.name == "l_shipdate")
+        .find(_.column.name == "event_date")
         .exists(filter => filter.operator == "<=" && filter.literalClass == "date")
     )
-    assert(result.groupByColumns.map(_.name).toSet == Set("l_returnflag", "l_linestatus"))
+    assert(result.groupByColumns.map(_.name).toSet == Set("region", "category"))
     assert(
-      Set("l_quantity", "l_extendedprice", "l_discount", "l_tax")
-        .subsetOf(result.aggregationColumns.map(_.name).toSet)
+      Set("quantity", "price").subsetOf(result.aggregationColumns.map(_.name).toSet)
     )
   }
 
-  test("q03 extracts all three tables, predicates and join keys") {
-    val result = analysis("queries/q03.sql")
+  test("orders_join extracts all three tables, predicates and join keys") {
+    val result = analysis("orders_join.sql")
 
-    assert(result.tables.toSet == Set("customer", "orders", "lineitem"))
-    assert(filterNames(result) == Set("c_mktsegment", "o_orderdate", "l_shipdate"))
+    assert(result.tables.toSet == Set("customers", "orders", "line_items"))
+    assert(filterNames(result) == Set("segment", "order_date", "ship_date", "quantity"))
     assert(
       result.filters
-        .find(_.column.name == "o_orderdate")
+        .find(_.column.name == "order_date")
         .exists(filter => filter.operator == "<" && filter.literalClass == "date")
     )
-    assert(result.filters.find(_.column.name == "c_mktsegment").exists(_.literalClass == "string"))
+    assert(result.filters.find(_.column.name == "segment").exists(_.literalClass == "string"))
 
     val joins = result.joinKeys.map(key => Set(key.left.name, key.right.name))
-    assert(joins.contains(Set("c_custkey", "o_custkey")))
-    assert(joins.contains(Set("l_orderkey", "o_orderkey")))
+    assert(joins.contains(Set("customer_id")))
+    assert(joins.contains(Set("order_id")))
   }
 
-  test("q06 extracts BETWEEN and comparison predicates with their literal classes") {
-    val result = analysis("queries/q06.sql")
+  test("transfers_between extracts BETWEEN and comparison predicates with literal classes") {
+    val result = analysis("transfers_between.sql")
 
-    assert(result.tables == Vector("lineitem"))
-    assert(filterNames(result) == Set("l_shipdate", "l_discount", "l_quantity"))
+    assert(result.tables == Vector("transfers"))
+    assert(filterNames(result) == Set("posted_date", "fee", "units"))
     assert(
       result.filters.exists(filter =>
-        filter.column.name == "l_discount" && filter.operator == "BETWEEN" &&
+        filter.column.name == "fee" && filter.operator == "BETWEEN" &&
           filter.literalClass == "numeric"
       )
     )
     assert(
       result.filters.exists(filter =>
-        filter.column.name == "l_quantity" && filter.literalClass == "numeric"
+        filter.column.name == "units" && filter.literalClass == "numeric"
       )
     )
+    assert(result.filters.exists(_.column.name == "posted_date"))
   }
 
-  test("q12 extracts IN lists and column-to-column join predicates") {
-    val result = analysis("queries/q12.sql")
+  test("shipments_in extracts IN lists and column-to-column join predicates") {
+    val result = analysis("shipments_in.sql")
 
-    assert(result.tables.toSet == Set("orders", "lineitem"))
+    assert(result.tables.toSet == Set("shipments", "accounts"))
     assert(
-      result.filters.exists(filter => filter.column.name == "l_shipmode" && filter.operator == "IN")
+      result.filters.exists(filter => filter.column.name == "status" && filter.operator == "IN")
     )
     assert(
       result.filters.exists(filter =>
-        filter.column.name == "l_receiptdate" && filter.literalClass == "date"
+        filter.column.name == "ship_date" && filter.literalClass == "date"
       )
     )
     val joins = result.joinKeys.map(key => Set(key.left.name, key.right.name))
-    assert(joins.contains(Set("o_orderkey", "l_orderkey")))
-    assert(joins.contains(Set("l_commitdate", "l_receiptdate")))
+    assert(joins.contains(Set("account_id")))
+    assert(joins.contains(Set("close_date", "ship_date")))
   }
 
-  test("q14 extracts the ship-date range; a CASE condition is not a data-skipping filter") {
-    val result = analysis("queries/q14.sql")
+  test("case_filter extracts the sale-date range; a CASE condition is not a data-skipping filter") {
+    val result = analysis("case_filter.sql")
 
-    assert(result.tables.toSet == Set("lineitem", "part"))
-    assert(filterNames(result) == Set("l_shipdate"))
+    assert(result.tables.toSet == Set("products", "orders"))
+    assert(filterNames(result) == Set("sale_date"))
   }
 
-  test("q19 extracts every OR branch without multiplying a column's usage") {
-    val result = analysis("queries/q19.sql")
+  test("or_branches extracts every OR branch without multiplying a column's usage") {
+    val result = analysis("or_branches.sql")
 
-    assert(result.tables.toSet == Set("lineitem", "part"))
+    assert(result.tables.toSet == Set("items", "catalogs"))
     assert(
-      Set("p_brand", "p_container", "l_quantity", "p_size", "l_shipmode", "l_shipinstruct")
-        .subsetOf(filterNames(result))
+      Set("brand", "batch_size", "channel", "priority").subsetOf(filterNames(result))
     )
     // Repeated OR branches collapse to one predicate per (column, operator, literal class), so the
     // three branches do not multiply a column's usage.
@@ -126,13 +126,9 @@ final class WorkloadAnalysisSpec extends AnyFunSuite {
             predicates.size
         }
     )
-    assert(result.filters.count(_.column.name == "p_brand") == 1)
-    assert(result.filters.count(_.column.name == "l_quantity") == 2)
-    assert(
-      result.joinKeys.exists(key =>
-        Set(key.left.name, key.right.name) == Set("p_partkey", "l_partkey")
-      )
-    )
+    assert(result.filters.count(_.column.name == "brand") == 1)
+    assert(result.filters.count(_.column.name == "batch_size") == 3)
+    assert(result.joinKeys.exists(key => Set(key.left.name, key.right.name) == Set("catalog_id")))
   }
 
   test("an unparsable query is unclassified and the reason never echoes the query text") {

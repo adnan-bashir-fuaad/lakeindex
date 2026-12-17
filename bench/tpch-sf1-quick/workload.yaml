@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Flat YAML (one key: value per line). Consumed by lakeindex.workload.WorkloadLoader.
+# Query files are user-supplied and not distributed (D48); see queries/README.md.
 name: tpch-sf1-quick
 queries: q01,q03,q06,q12,q14,q19
 

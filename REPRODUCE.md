@@ -39,6 +39,10 @@ make bootstrap         # Polaris catalog + RustFS bucket (idempotent)
 make bench-seed        # TPC-H SF1 -> Iceberg v2/Parquet in bench_base (idempotent, ~30-45 s)
 ```
 
+`make bench-quick` additionally needs the six TPC-H query files. They are not distributed here;
+obtain them from TPC under TPC's terms and place them as described in
+`bench/tpch-sf1-quick/queries/README.md`.
+
 Environment: `.env` (copied from `.env.example`) supplies the local Polaris/Postgres/RustFS
 settings; `versions.env` supplies version pins. `scripts/paper-experiments.sh` resolves `sbt`
 (PATH or the Coursier bin directory) and a Homebrew JDK 21 when `JAVA_HOME` is unset.

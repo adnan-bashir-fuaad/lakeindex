@@ -7,8 +7,15 @@ observed query workload — to recommend and safely apply storage-layout improve
 bin-packed rewrites). The point is that **stock** Iceberg/Parquet readers already exploit good
 physical layout: no custom reader, no forked engine, no new file format.
 
+> **Research prototype — not production-ready.** The evidence comes from single-laptop
+> benchmarks on small datasets. No support, SLA or production compatibility guarantee is offered.
+
 Status: research prototype. Product track through the Phase 7 exit gate (paired evaluation
 pipeline); paper track through Gate G5. See [Status](#status) below.
+
+**License:** mixed by content type — Apache-2.0 for code, CC-BY-4.0 for documentation,
+the white paper and benchmark data, and all rights reserved for the `paper/` draft. See
+[License](#license) for the full map; TPC-H query text is not distributed.
 
 ## What LakeIndex is — and is not
 
@@ -90,6 +97,10 @@ make bootstrap         # Polaris catalog + object-store bucket (idempotent)
 make bench-seed        # TPC-H SF1 -> Iceberg v2/Parquet in bench_base (one-time, outside the eval budget)
 make bench-quick       # full evaluation: profile -> plan -> rewrite -> paired runs -> report
 ```
+
+`make bench-quick` also needs the six TPC-H query files. They are not distributed with this
+repository because TPC's public terms grant no license for the query text; obtain them from TPC
+under TPC's terms and place them as described in `bench/tpch-sf1-quick/queries/README.md`.
 
 Build and test without infrastructure:
 
@@ -187,12 +198,13 @@ Exact reproduction steps, runtimes, disk use and enforced gates: `REPRODUCE.md`.
 ## License
 
 - **Apache-2.0** (`LICENSE`) for first-party code, build files, scripts and configuration.
-- **CC-BY-4.0** (`LICENSES/CC-BY-4.0.txt`) for repository documentation, presentation sources
-  and diagrams, and benchmark result data.
+- **CC-BY-4.0** (`LICENSES/CC-BY-4.0.txt`) for repository documentation, `whitepaper/`,
+  presentation sources and diagrams, and benchmark result data.
 - **Draft, all rights reserved** for the `paper/` manuscript (`paper/LICENSE-NOTE.md`), except
   `paper/data/**` (CC-BY-4.0) and `paper/cidr-2027.cls`, which keeps its own notice.
-- **TPC copyright** for the query text under `bench/tpch-sf1-quick/queries/`; no license is
-  claimed for it and the terms are to be confirmed (see `LICENSING-AUDIT.md`).
+- **TPC-H query text is not distributed.** Users supply those files locally under TPC's terms;
+  see `bench/tpch-sf1-quick/queries/README.md`. The benchmark harness and configuration are
+  first-party Apache-2.0 code.
 
 `REUSE.toml` is the machine-readable file map and `LICENSING-AUDIT.md` records the reasons and
 the dependency findings. Build dependencies are resolved from Maven Central under their own

@@ -20,12 +20,12 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 - White paper (Phase W, 2026-12-17): **G2 approved — Phase W complete**. Draft built at 8 pages
   (4,148 body words), visually checked; TeX Live build chosen because Tectonic is absent.
-  Licensing annotations for the new `whitepaper/` files remain out of scope.
-- Licensing track (Phase L, 2026-12-17): **Gate L3 passed — awaiting user review**. Apache-2.0
-  for first-party code with a mixed-license layout (CC-BY-4.0 docs/slides/data, paper draft note,
-  LicenseRef markers for third-party material) and enforcement (`sbt headerCheckAll` in `sbt ci`,
-  `make license-check`). The L2 changes are in the working tree, not yet committed; decisions
-  D45–D49. TPC-H query terms (D48) remain to be confirmed. See `## Phase L`.
+  `whitepaper/**` is annotated CC-BY-4.0 in `REUSE.toml`.
+- Licensing track (Phase L, 2026-12-17): **Gate L3 passed**. Apache-2.0 for first-party code with
+  a mixed-license layout (CC-BY-4.0 docs/slides/whitepaper/data, paper draft note, LicenseRef
+  markers for third-party material) and enforcement (`sbt headerCheckAll` in `sbt ci`,
+  `make license-check`). Decisions D45–D49. TPC-H query text removed from the tracked tree
+  (D48); history scrub is required before public release. See `## Phase L`.
 - Phase: **Phase 7 exit gate passed (2026-12-16)** — the full `make bench-quick` completed
   twice on AC power on the target laptop. Root cause of the earlier failure fixed: the Polaris
   image runs its JVM with `-XX:MaxRAMPercentage=80`, so at the 1 GiB container limit heap plus
@@ -135,11 +135,12 @@ Goal: a compiling, tested core with no infrastructure needed.
   `bench/tpch-sf1-quick/policy.yaml` (thresholds per ARCHITECTURE §6.2).
   Verify: `sbt advisor/testOnly *PolicySpec`
 - [x] Six query files `bench/tpch-sf1-quick/queries/q01 q03 q06 q12 q14 q19 .sql` with fixed validation
-  parameters and **unqualified** table names; `workload.yaml`.
+  parameters and **unqualified** table names; `workload.yaml`. (The query files were later removed
+  from the tracked tree by D48 and are now user-supplied.)
   Verify: files exist; `grep -r "bench_" bench/tpch-sf1-quick/queries` finds nothing
 - [x] Calcite parse spike: every query parses into the workload model, or is recorded as
   *unclassified* with a reason (do not invent references).
-  Verify: `sbt workload/testOnly *TpchParseSpec`
+  Verify: `sbt workload/testOnly *WorkloadQueriesSpec` (renamed from `TpchParseSpec`; D48)
 - [x] `Makefile` with all targets from CLAUDE.md (stubs print "not implemented") and a real `make doctor`
   (JDK 21, arch, container runtime, VM memory, power source, free disk).
   Verify: `make doctor` runs and reports each check
@@ -733,8 +734,8 @@ figures first; final checks last.
 
 Decisions: D45 holder "Adnan Bashir", year 2026, no third-party rights; D46 repo docs +
 `presentation/` + benchmark data → CC-BY-4.0; D47 `paper/` → `LICENSE-NOTE.md` +
-`LicenseRef-LakeIndex-Paper-Draft`; D48 TPC-H query text → TODO terms-to-confirm, no license
-claimed, attribution kept; D49 sbt-header 5.10.0 (`de.heikoseeberger`; maintained at
+`LicenseRef-LakeIndex-Paper-Draft`; D48 TPC-H query text removed from the tracked tree and
+user-supplied locally under TPC's terms; D49 sbt-header 5.10.0 (`de.heikoseeberger`; maintained at
 `sbt/sbt-header`); license report = first-party sbt task `licenseReport` (sbt-license-report
 1.5.0 tried at L1 and rejected — netty `${packaging.type}`); REUSE.toml (spec 3.2) + shell
 completeness check (`scripts/license-check.sh`), no `reuse` CLI. Migration SQL (D16 checksums)
@@ -837,7 +838,7 @@ REUSE annotations, never comment headers.
 | D45 | Licensing identity (Phase L, user decision 2026-12-17): copyright holder **Adnan Bashir** (personal), start year **2026** (first commit 2026-12-13); the user confirmed no employer, university or funding obligation affects who may license the work. First-party code/build/scripts/configs are Apache-2.0 with the short SPDX header form (`SPDX-FileCopyrightText: 2026 Adnan Bashir` + `SPDX-License-Identifier: Apache-2.0`) | decided 2026-12-17 |
 | D46 | Documentation and data licenses (Phase L, user decision 2026-12-17): repository documentation and `presentation/` sources and diagrams → CC-BY-4.0; benchmark result data (`paper/data/` CSVs and benchmark report fixtures) → CC-BY-4.0 (the CC0 alternative was offered and declined). Canonical license texts stored in `LICENSES/` | decided 2026-12-17 |
 | D47 | `paper/` licensing (Phase L, user confirmed 2026-12-17): `paper/LICENSE-NOTE.md` instead of a blanket license — the tree is a draft manuscript (© 2026 Adnan Bashir, all rights reserved; `LicenseRef-LakeIndex-Paper-Draft` in `REUSE.toml` + `LICENSES/`); the published version's rights block will be set by the venue (CIDR 2028, D38; call not yet published). `paper/data/` stays CC-BY-4.0 (D46). `paper/cidr-2027.cls` remains third-party verbatim: `LicenseRef-CIDR-2027-CLS` (docstrip of acmart v1.78, LPPL 1.3 per its own notice, CTAN-verified; never hand-edited) | decided 2026-12-17 |
-| D48 | TPC-H query text (`bench/tpch-sf1-quick/queries/*.sql`, 6 hand-adapted files): TPC's public pages state "Copyright © 1988-2026 TPC. All rights reserved" and the Terms of Service grant no license for the query text (results use is deferred to the TPC Policies; checked 2026-12-17). No license is claimed: `LicenseRef-TPC-H-Query-Text` + attribution comment + **TODO — terms to confirm**; flagged as a legal question for the user. Only these 6 files contain TPC-H-derived text (`TpchParseSpec` reads them from files) | open — TODO terms to confirm 2026-12-17 |
+| D48 | TPC-H query text: TPC's public pages state "Copyright © 1988-2026 TPC. All rights reserved" and the Terms of Service grant no license for the query text (checked 2026-12-17). **Resolved by removal:** the six query files are no longer tracked; `bench/tpch-sf1-quick/queries/README.md` tells users to obtain them from TPC under TPC's terms, `make bench-quick` fails early if missing, and tests use first-party SQL fixtures. Git history still contains the old files and must be scrubbed before the repository is made public | resolved 2026-12-17; history scrub pending |
 | D49 | Licensing tooling (Phase L, verified on Maven Central/repo1/reuse.software 2026-12-17): sbt-header `de.heikoseeberger:sbt-header:5.10.0` (latest published on Maven Central; maintained at `sbt/sbt-header`, whose README references an unpublished `com.github.sbt` 5.11.0 — re-checked at L1: still 404 on repo1). Dependency license report: `com.github.sbt:sbt-license-report:1.5.0` (maintained sbt-org fork; sbt ≥ 1.10.5) was pinned and tried at L1, but its `updateLicenses` Ivy re-resolution fails on `io.netty:netty-codec-native-quic:4.2.7.Final` (POM `<packaging>${packaging.type}</packaging>` → artifact URL `....${packaging.type}` → URISyntaxException; no exclusion hook before resolve) — plugin removed; replaced by the first-party sbt task `licenseReport` (`project/LicenseReport.scala` + `build.sbt`) reading POM license metadata from sbt's coursier update report (all 10 modules, transitives, evicted filtered; merged CSV `target/license-reports/dependency-licenses.csv`). Plugin pins are literals in `project/plugins.sbt` following the existing sbt-scalafmt precedent; `versions.env` remains the source for stack versions. Completeness via `REUSE.toml` (REUSE spec 3.2, last matching annotation wins) + first-party `scripts/license-check.sh` (the user declined installing the Python `reuse` CLI). Header constraints: `infra/trino/jvm.config` (each line is a JVM argument) and `modules/**/db/migration/*.sql` (D16 SHA-256 checksums of applied migrations) are annotation-only | decided 2026-12-17 |
 
 ## Measurements log

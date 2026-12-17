@@ -43,6 +43,7 @@ make infra-down                       # keeps seeded volumes
 make bench-seed                       # ONE-TIME SF1 materialization; outside the 30-min budget
 make bench-quick                      # full evaluation; hard deadline 27 min, ceiling 30 min
 make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never customer data
+# bench-quick needs user-supplied TPC-H queries; see bench/tpch-sf1-quick/queries/README.md
 
 # --- CLI (after `sbt controlPlane/stage` there is a ./lakeindex launcher; prefer it over sbt run) ---
 ./lakeindex sync --catalog polaris --namespace bench_base
@@ -124,7 +125,7 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 | Pure transformations, advisor, deadline logic, result comparison | unit |
 | Parquet metadata handling | fixture files with known statistics |
 | Polaris / Iceberg API / snapshot / concurrent commit | integration (`sbt itest`); never mock Iceberg transaction semantics |
-| SQL parsing | fixture tests for all six TPC-H queries |
+| SQL parsing | first-party fixture tests for workload SQL patterns |
 | Rewrite | Spark local-mode rewrite → Trino read → result comparison |
 | Benchmark | deadline, partial-report, result-equivalence tests |
 | New-file license declarations, dependency license changes | `sbt headerCreateAll`; `make license-check` |
@@ -197,5 +198,5 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
   addition.
 - Third-party material: keep it visibly separate from first-party content — `LicenseRef-*` in
   `REUSE.toml`, its text in `LICENSES/`, upstream notices preserved. Known in-tree third-party:
-  `paper/cidr-2027.cls` (verbatim, never edit) and the TPC-H query text in
-  `bench/tpch-sf1-quick/queries/` (terms to confirm — TODO).
+  `paper/cidr-2027.cls` (verbatim, never edit). TPC-H query text is not distributed; users supply
+  it locally under TPC's terms (D48), and the files are gitignored.
