@@ -731,7 +731,8 @@ Decisions: D45 holder "Adnan Bashir", year 2026, no third-party rights; D46 repo
 `presentation/` + benchmark data → CC-BY-4.0; D47 `paper/` → `LICENSE-NOTE.md` +
 `LicenseRef-LakeIndex-Paper-Draft`; D48 TPC-H query text → TODO terms-to-confirm, no license
 claimed, attribution kept; D49 sbt-header 5.10.0 (`de.heikoseeberger`; maintained at
-`sbt/sbt-header`), sbt-license-report 1.5.0 (`com.github.sbt`), REUSE.toml (spec 3.2) + shell
+`sbt/sbt-header`); license report = first-party sbt task `licenseReport` (sbt-license-report
+1.5.0 tried at L1 and rejected — netty `${packaging.type}`); REUSE.toml (spec 3.2) + shell
 completeness check (`scripts/license-check.sh`), no `reuse` CLI. Migration SQL (D16 checksums)
 and `infra/trino/jvm.config` (Trino's launcher turns each line into a JVM argument) carry
 REUSE annotations, never comment headers.
@@ -741,8 +742,8 @@ REUSE annotations, never comment headers.
       Verify: docs-only diff (`git show --stat`: PLAN.md + CLAUDE.md only).
 - [ ] L1. `LICENSING-AUDIT.md`: pattern→license table, third-party findings (TPC-H,
       `cidr-2027.cls`, shaded bundles, container images), dependency license report screened
-      against the deny list; open questions listed. Verify: `sbt dumpLicenseReportAggregate` runs;
-      no unapproved deny-list hit; **user reviewed the audit. STOP (gate L1).**
+      against the deny list; open questions listed. Verify: `sbt licenseReport` runs; no
+      unapproved deny-list hit; **user reviewed the audit. STOP (gate L1).**
 - [ ] L2.1 `LICENSE` (official Apache-2.0 text from apache.org) + `LICENSES/` texts
       (Apache-2.0, CC-BY-4.0, LicenseRef-*). Verify: texts fetched from canonical sources, read
       before commit; `sbt compile` unaffected.
@@ -752,8 +753,8 @@ REUSE annotations, never comment headers.
       scripted insertion for sh/sbt/conf/properties/yaml/env/Makefile/pl/template (shebang-safe;
       `infra/trino/jvm.config`, migrations, TPC queries, goldens, CSVs excluded).
       Verify: `sbt headerCheckAll`, `sbt fmtCheck`, `bash -n` on all scripts, `make -n`.
-- [ ] L2.4 Build automation: plugin pins in `project/plugins.sbt` (same literal-pin precedent as
-      sbt-scalafmt), header settings (`licenses`, `organizationName`, `startYear`, `homepage`),
+- [ ] L2.4 Build automation: sbt-header pin in `project/plugins.sbt` (same literal-pin precedent
+      as sbt-scalafmt), header settings (`licenses`, `organizationName`, `startYear`, `homepage`),
       `ci` alias → `fmtCheck; headerCheckAll; compile; test`. Verify: `sbt evicted`, `sbt ci`.
 - [ ] L2.5 `REUSE.toml` covering every file without in-file headers (spec 3.2, last-match-wins).
       Verify: completeness check reports 0 uncovered tracked files.
@@ -821,7 +822,7 @@ REUSE annotations, never comment headers.
 | D46 | Documentation and data licenses (Phase L, user decision 2026-12-17): repository documentation and `presentation/` sources and diagrams → CC-BY-4.0; benchmark result data (`paper/data/` CSVs and benchmark report fixtures) → CC-BY-4.0 (the CC0 alternative was offered and declined). Canonical license texts stored in `LICENSES/` | decided 2026-12-17 |
 | D47 | `paper/` licensing (Phase L, user confirmed 2026-12-17): `paper/LICENSE-NOTE.md` instead of a blanket license — the tree is a draft manuscript (© 2026 Adnan Bashir, all rights reserved; `LicenseRef-LakeIndex-Paper-Draft` in `REUSE.toml` + `LICENSES/`); the published version's rights block will be set by the venue (CIDR 2028, D38; call not yet published). `paper/data/` stays CC-BY-4.0 (D46). `paper/cidr-2027.cls` remains third-party verbatim: `LicenseRef-CIDR-2027-CLS` (docstrip of acmart v1.78, LPPL 1.3 per its own notice, CTAN-verified; never hand-edited) | decided 2026-12-17 |
 | D48 | TPC-H query text (`bench/tpch-sf1-quick/queries/*.sql`, 6 hand-adapted files): TPC's public pages state "Copyright © 1988-2026 TPC. All rights reserved" and the Terms of Service grant no license for the query text (results use is deferred to the TPC Policies; checked 2026-12-17). No license is claimed: `LicenseRef-TPC-H-Query-Text` + attribution comment + **TODO — terms to confirm**; flagged as a legal question for the user. Only these 6 files contain TPC-H-derived text (`TpchParseSpec` reads them from files) | open — TODO terms to confirm 2026-12-17 |
-| D49 | Licensing tooling (Phase L, verified on Maven Central/repo1/reuse.software 2026-12-17): sbt-header `de.heikoseeberger:sbt-header:5.10.0` (latest published on Maven Central; maintained at `sbt/sbt-header`, whose README references an unpublished `com.github.sbt` 5.11.0 — re-checked at L1); sbt-license-report `com.github.sbt:sbt-license-report:1.5.0` (maintained sbt-org fork; needs sbt ≥ 1.10.5, repo has 1.10.7; plugin Apache-2.0). Plugin pins are literals in `project/plugins.sbt` following the existing sbt-scalafmt precedent; `versions.env` remains the source for stack versions. Completeness via `REUSE.toml` (REUSE spec 3.2, last matching annotation wins) + first-party `scripts/license-check.sh` (the user declined installing the Python `reuse` CLI). Header constraints: `infra/trino/jvm.config` (each line is a JVM argument) and `modules/**/db/migration/*.sql` (D16 SHA-256 checksums of applied migrations) are annotation-only | decided 2026-12-17 |
+| D49 | Licensing tooling (Phase L, verified on Maven Central/repo1/reuse.software 2026-12-17): sbt-header `de.heikoseeberger:sbt-header:5.10.0` (latest published on Maven Central; maintained at `sbt/sbt-header`, whose README references an unpublished `com.github.sbt` 5.11.0 — re-checked at L1: still 404 on repo1). Dependency license report: `com.github.sbt:sbt-license-report:1.5.0` (maintained sbt-org fork; sbt ≥ 1.10.5) was pinned and tried at L1, but its `updateLicenses` Ivy re-resolution fails on `io.netty:netty-codec-native-quic:4.2.7.Final` (POM `<packaging>${packaging.type}</packaging>` → artifact URL `....${packaging.type}` → URISyntaxException; no exclusion hook before resolve) — plugin removed; replaced by the first-party sbt task `licenseReport` (`project/LicenseReport.scala` + `build.sbt`) reading POM license metadata from sbt's coursier update report (all 10 modules, transitives, evicted filtered; merged CSV `target/license-reports/dependency-licenses.csv`). Plugin pins are literals in `project/plugins.sbt` following the existing sbt-scalafmt precedent; `versions.env` remains the source for stack versions. Completeness via `REUSE.toml` (REUSE spec 3.2, last matching annotation wins) + first-party `scripts/license-check.sh` (the user declined installing the Python `reuse` CLI). Header constraints: `infra/trino/jvm.config` (each line is a JVM argument) and `modules/**/db/migration/*.sql` (D16 SHA-256 checksums of applied migrations) are annotation-only | decided 2026-12-17 |
 
 ## Measurements log
 

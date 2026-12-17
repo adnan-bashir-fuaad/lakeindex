@@ -8,6 +8,10 @@ lazy val IntegrationTagName = "lakeindex.tags.Integration"
 
 lazy val itestOnly = taskKey[Unit]("Run only tests tagged lakeindex.tags.Integration")
 lazy val stage = taskKey[File]("Stage the ./lakeindex launcher")
+lazy val licenseReportRows =
+  taskKey[Vector[LicenseReport.Row]]("Dependency license rows from the update report (Phase L)")
+lazy val licenseReport =
+  taskKey[File]("Write the merged dependency license report CSV (Phase L)")
 
 lazy val commonSettings = Seq(
   scalacOptions ++= Seq(
@@ -26,7 +30,9 @@ lazy val commonSettings = Seq(
   // `test` excludes integration-tagged tests; `testOnly` stays unfiltered so `itestOnly`
   // can select the tag explicitly with -n.
   Test / test := (Test / testOnly).toTask(s" -- -l $IntegrationTagName").value,
-  itestOnly := (Test / testOnly).toTask(s" -- -n $IntegrationTagName").value
+  itestOnly := (Test / testOnly).toTask(s" -- -n $IntegrationTagName").value,
+  // Phase L (D49): per-project dependency license rows; the root task merges them.
+  licenseReportRows := LicenseReport.rowsFrom(update.value)
 )
 
 /** Stage a self-contained launcher: the module jar plus its dependency classpath under
@@ -276,7 +282,25 @@ lazy val root = (project in file("."))
   )
   .settings(
     name := "lakeindex",
-    publish / skip := true
+    publish / skip := true,
+    // Phase L (D49): merged dependency license report over every module and transitive.
+    licenseReport := {
+      val rows =
+        (model / licenseReportRows).value ++
+          (catalogIceberg / licenseReportRows).value ++
+          (parquet / licenseReportRows).value ++
+          (workload / licenseReportRows).value ++
+          (metadata / licenseReportRows).value ++
+          (advisor / licenseReportRows).value ++
+          (maintenanceSpark / licenseReportRows).value ++
+          (controlPlane / licenseReportRows).value ++
+          (benchmark / licenseReportRows).value ++
+          (research / licenseReportRows).value
+      LicenseReport.write(
+        target.value / "license-reports" / "dependency-licenses.csv",
+        LicenseReport.merge(rows)
+      )
+    }
   )
 
 addCommandAlias("fmtCheck", ";scalafmtCheckAll;scalafmtSbtCheck")
