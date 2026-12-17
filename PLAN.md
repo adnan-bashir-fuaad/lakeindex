@@ -18,6 +18,10 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
+- Licensing track (Phase L, 2026-12-17): **L0 committed — L1 audit next**. Apache-2.0 for
+  first-party code with a mixed-license layout (CC-BY-4.0 docs/slides/data, paper draft note,
+  LicenseRef markers for third-party material) and enforcement (`sbt headerCheckAll` in `sbt ci`,
+  `make license-check`). Gates L1–L3 STOP for user review; decisions D45–D49. See `## Phase L`.
 - Phase: **Phase 7 exit gate passed (2026-12-16)** — the full `make bench-quick` completed
   twice on AC power on the target laptop. Root cause of the earlier failure fixed: the Polaris
   image runs its JVM with `-XX:MaxRAMPercentage=80`, so at the 1 GiB container limit heap plus
@@ -721,6 +725,50 @@ figures first; final checks last.
 
 ---
 
+## Phase L — Licensing `(agent)` — contract: LICENSE_PROMPT (2026-12-17); gates L1–L3 STOP
+
+Decisions: D45 holder "Adnan Bashir", year 2026, no third-party rights; D46 repo docs +
+`presentation/` + benchmark data → CC-BY-4.0; D47 `paper/` → `LICENSE-NOTE.md` +
+`LicenseRef-LakeIndex-Paper-Draft`; D48 TPC-H query text → TODO terms-to-confirm, no license
+claimed, attribution kept; D49 sbt-header 5.10.0 (`de.heikoseeberger`; maintained at
+`sbt/sbt-header`), sbt-license-report 1.5.0 (`com.github.sbt`), REUSE.toml (spec 3.2) + shell
+completeness check (`scripts/license-check.sh`), no `reuse` CLI. Migration SQL (D16 checksums)
+and `infra/trino/jvm.config` (Trino's launcher turns each line into a JVM argument) carry
+REUSE annotations, never comment headers.
+
+- [x] L0. Phase L added to PLAN.md; CLAUDE.md licensing rules (§2, §5, §9) and commands
+      (`sbt headerCreateAll`, `sbt headerCheckAll` in `sbt ci`, `make license-check`) documented.
+      Verify: docs-only diff (`git show --stat`: PLAN.md + CLAUDE.md only).
+- [ ] L1. `LICENSING-AUDIT.md`: pattern→license table, third-party findings (TPC-H,
+      `cidr-2027.cls`, shaded bundles, container images), dependency license report screened
+      against the deny list; open questions listed. Verify: `sbt dumpLicenseReportAggregate` runs;
+      no unapproved deny-list hit; **user reviewed the audit. STOP (gate L1).**
+- [ ] L2.1 `LICENSE` (official Apache-2.0 text from apache.org) + `LICENSES/` texts
+      (Apache-2.0, CC-BY-4.0, LicenseRef-*). Verify: texts fetched from canonical sources, read
+      before commit; `sbt compile` unaffected.
+- [ ] L2.2 `NOTICE` at the root (name, copyright line, no invented attributions).
+      Verify: every statement cross-checked against `LICENSING-AUDIT.md`.
+- [ ] L2.3 Short SPDX headers in code files: sbt-header + `headerCreateAll` for Scala sources;
+      scripted insertion for sh/sbt/conf/properties/yaml/env/Makefile/pl/template (shebang-safe;
+      `infra/trino/jvm.config`, migrations, TPC queries, goldens, CSVs excluded).
+      Verify: `sbt headerCheckAll`, `sbt fmtCheck`, `bash -n` on all scripts, `make -n`.
+- [ ] L2.4 Build automation: plugin pins in `project/plugins.sbt` (same literal-pin precedent as
+      sbt-scalafmt), header settings (`licenses`, `organizationName`, `startYear`, `homepage`),
+      `ci` alias → `fmtCheck; headerCheckAll; compile; test`. Verify: `sbt evicted`, `sbt ci`.
+- [ ] L2.5 `REUSE.toml` covering every file without in-file headers (spec 3.2, last-match-wins).
+      Verify: completeness check reports 0 uncovered tracked files.
+- [ ] L2.6 `paper/LICENSE-NOTE.md` + `presentation/LICENSE` pointer + TPC-H attribution comments.
+      Verify: consistent with `paper/VENUE.md` (D38); query text otherwise untouched.
+- [ ] L2.7 README License section + `REPRODUCE.md` artifact-license TODO resolved.
+      Verify: `grep -c 'None chosen yet' README.md` → 0.
+- [ ] L2.8 `make license-check`: `sbt headerCheckAll` + dependency report vs deny list + REUSE
+      completeness (`scripts/license-check.sh`). Verify: green from a clean tree.
+- [ ] L3. Final verification. Verify: `sbt headerCheckAll`, `sbt ci`, `make license-check` pass
+      with output shown; unit-test counts equal the Step 0 baseline; 10-file sample correct.
+      **STOP (gate L3).**
+
+---
+
 ## Decision log
 
 | ID | Decision | Status |
@@ -769,6 +817,11 @@ figures first; final checks last.
 | D42 | Presentation toolchain and layout (Phase R-slides): Tectonic is not installed (verified on 2026-12-17) and D37 records the user's TeX Live 2026 choice, so the talk builds with `scripts/build-tex.sh` (pdflatex → bibtex → pdflatex × 2), not Tectonic. Look: Beamer Madrid theme + dolphin color theme, 16:9, all theme/colors/optional `\logo` in `presentation/preamble/theme.tex`; shared TikZ styles in `presentation/figures/tikz-lib.tex`. The long explanatory deck replaces the G5 17-slide `presentation/slides.tex` (G5 deck preserved in git history `b640e45`), keeping `make slides` as the entry command and adding a `\ifshort` ~20-minute path. `make slides-handout` builds a handout/notes PDF via `presentation/slides-handout.tex` (Beamer `handout` + `show notes`); `make slides-lint` runs `scripts/slides-lint.sh` (notes on every frame, glossary defined before first use, no TODO/placeholders in the main deck) | decided 2026-12-17 |
 | D43 | Slide-diagram checking and layout rules (Phase F): the task text asks for Tectonic only, but Tectonic is not installed (verified 2026-12-17) and D37/D42 bind the repo to TeX Live 2026 via `scripts/build-tex.sh`, so diagram checks use pdflatex, pdftoppm, pdftotext and pdfinfo (all present; no installs). `make figures-check` extracts each TikZ figure (including `paper/figures/f3_funnel` used by the deck and the `\progress`/`\recapbox` macros), builds it as a 16:9 Beamer frame, renders each overlay/page at 1920x1080 plus a 480x270 gray raster for edge checks, and writes `presentation/figures/audit/`. Shared style library path is `presentation/preamble/tikz-styles.tex`. Arrow width: 0.8pt is the numeric requirement; in TikZ `thick` is also 0.8pt but `semithick` is 0.6pt, so the wording "0.8 pt (never above semithick)" conflicts — the library uses explicit `line width=0.8pt` in the one arrow style and no `thick`/`very thick`/`ultra thick`/`line width` outside the style file. `make slides-notes` does not exist in the Phase 0a contract; Phase F adds a notes-only target instead of substituting `slides-handout`. | decided 2026-12-17 |
 | D44 | Diagram style consolidation and fix (Phase F, 2026-12-17): one shared TikZ style library at `presentation/preamble/tikz-styles.tex`; `presentation/figures/tikz-lib.tex` removed and `deck.tex` + `scripts/figures-check.pl` load the new file. Arrows: single explicit `line width=0.8pt` + absolute `Stealth[length=2.2mm,width=1.6mm]` tip, only `liArrow`/`liArrowStrong`/`liArrowFaint`. Nodes: `liBox` base (align=center, text width 2.3cm, minimum 2.5cm x 0.65cm, inner sep 2.5pt, rounded corners 2pt, 0.6pt outline, `\small`) + vocabulary/state styles (`liFile`, `liRowGroup`, `liColumnChunk`, `liPage`, `liSkipped`, `liSkippedLabel`, `liRead`, `liNote`, `liLegend`, `liEdgeLabel`) + chart styles (`liChartAxis`, `liPlotL1`, `liPlotL3`); `liDiagram` 5mm node distance (4mm box-gap floor). `\debugdiagramstrue` red bounding-box mode via `liDebug` key + per-style append (off by default). All 49 deck figures/macros (including shared paper `f3_funnel` fixed once at source) pass `make figures-check` with zero log/overlap/edge/lint findings; design changes: s4-L86 overlay step 2 uses `\uncover` chips (no redraw), s4-L125 sorting uses one named grid + background-layer window bands, s4-L223 scale/transform removed, notes placed below lowest box via south-edge midpoints. `make slides-notes` added (71 pages; requested target was absent from Phase 0a contract). | decided 2026-12-17 |
+| D45 | Licensing identity (Phase L, user decision 2026-12-17): copyright holder **Adnan Bashir** (personal), start year **2026** (first commit 2026-12-13); the user confirmed no employer, university or funding obligation affects who may license the work. First-party code/build/scripts/configs are Apache-2.0 with the short SPDX header form (`SPDX-FileCopyrightText: 2026 Adnan Bashir` + `SPDX-License-Identifier: Apache-2.0`) | decided 2026-12-17 |
+| D46 | Documentation and data licenses (Phase L, user decision 2026-12-17): repository documentation and `presentation/` sources and diagrams → CC-BY-4.0; benchmark result data (`paper/data/` CSVs and benchmark report fixtures) → CC-BY-4.0 (the CC0 alternative was offered and declined). Canonical license texts stored in `LICENSES/` | decided 2026-12-17 |
+| D47 | `paper/` licensing (Phase L, user confirmed 2026-12-17): `paper/LICENSE-NOTE.md` instead of a blanket license — the tree is a draft manuscript (© 2026 Adnan Bashir, all rights reserved; `LicenseRef-LakeIndex-Paper-Draft` in `REUSE.toml` + `LICENSES/`); the published version's rights block will be set by the venue (CIDR 2028, D38; call not yet published). `paper/data/` stays CC-BY-4.0 (D46). `paper/cidr-2027.cls` remains third-party verbatim: `LicenseRef-CIDR-2027-CLS` (docstrip of acmart v1.78, LPPL 1.3 per its own notice, CTAN-verified; never hand-edited) | decided 2026-12-17 |
+| D48 | TPC-H query text (`bench/tpch-sf1-quick/queries/*.sql`, 6 hand-adapted files): TPC's public pages state "Copyright © 1988-2026 TPC. All rights reserved" and the Terms of Service grant no license for the query text (results use is deferred to the TPC Policies; checked 2026-12-17). No license is claimed: `LicenseRef-TPC-H-Query-Text` + attribution comment + **TODO — terms to confirm**; flagged as a legal question for the user. Only these 6 files contain TPC-H-derived text (`TpchParseSpec` reads them from files) | open — TODO terms to confirm 2026-12-17 |
+| D49 | Licensing tooling (Phase L, verified on Maven Central/repo1/reuse.software 2026-12-17): sbt-header `de.heikoseeberger:sbt-header:5.10.0` (latest published on Maven Central; maintained at `sbt/sbt-header`, whose README references an unpublished `com.github.sbt` 5.11.0 — re-checked at L1); sbt-license-report `com.github.sbt:sbt-license-report:1.5.0` (maintained sbt-org fork; needs sbt ≥ 1.10.5, repo has 1.10.7; plugin Apache-2.0). Plugin pins are literals in `project/plugins.sbt` following the existing sbt-scalafmt precedent; `versions.env` remains the source for stack versions. Completeness via `REUSE.toml` (REUSE spec 3.2, last matching annotation wins) + first-party `scripts/license-check.sh` (the user declined installing the Python `reuse` CLI). Header constraints: `infra/trino/jvm.config` (each line is a JVM argument) and `modules/**/db/migration/*.sql` (D16 SHA-256 checksums of applied migrations) are annotation-only | decided 2026-12-17 |
 
 ## Measurements log
 

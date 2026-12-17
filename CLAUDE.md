@@ -25,10 +25,13 @@ sbt compile
 sbt test                              # unit tests only (excludes lakeindex.tags.Integration)
 sbt fmtCheck                          # alias: scalafmtCheckAll + scalafmtSbtCheck
 sbt scalafmtAll                       # format
-sbt ci                                # alias: fmtCheck; compile; test
+sbt headerCreateAll                   # write/refresh SPDX headers in Scala sources (Phase L)
+sbt headerCheckAll                    # header gate; part of sbt ci (Phase L)
+sbt ci                                # alias: fmtCheck; headerCheckAll; compile; test
 sbt "advisor/test"                    # one module
 sbt "advisor/testOnly *CostModelSpec" # one suite
 sbt evicted                           # run after ANY dependency change
+make license-check                    # headers + dependency licenses vs deny list + completeness (Phase L)
 
 # --- integration tests (need `make infra-up`) ---
 sbt itest                             # alias: runs tests tagged lakeindex.tags.Integration
@@ -83,6 +86,10 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 - Spark dependencies only in `lakeindex-maintenance-spark`. Dependencies point inward to
   `lakeindex-model`; no cycles. Shared types move into the model module.
 - No ML in the advisor. No automatic partition-spec changes. No immediate file cleanup after rewrite.
+- Licensing (Phase L, §9): never add a dependency on the deny list (GPL, AGPL, SSPL, BSL/BUSL,
+  Commons Clause, any NonCommercial license; LGPL only if dynamically linked and approved by the
+  user) — re-run `make license-check` in the same change; never paste third-party code, queries,
+  data or configs without recording the upstream license and keeping its notices.
 
 ## 3. Iceberg correctness (overrides performance; details in ARCHITECTURE §7–8)
 
@@ -119,6 +126,7 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 | SQL parsing | fixture tests for all six TPC-H queries |
 | Rewrite | Spark local-mode rewrite → Trino read → result comparison |
 | Benchmark | deadline, partial-report, result-equivalence tests |
+| New-file license declarations, dependency license changes | `sbt headerCreateAll`; `make license-check` |
 
 ## 6. Workflow for every task
 
@@ -164,3 +172,29 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
   `presentation/README.md` "Diagram rules"; the single style source is
   `presentation/preamble/tikz-styles.tex`. Run `make figures-check` before committing any
   diagram change; `make slides-notes` is the notes-only build.
+
+## 9. Licensing (Phase L)
+
+- License map (reasons and exceptions in `LICENSING-AUDIT.md`; machine-readable in `REUSE.toml`):
+  first-party code, build files, scripts and configs → **Apache-2.0** (`LICENSE`); repository
+  documentation and `presentation/` sources and diagrams → **CC-BY-4.0**; benchmark result data
+  (`paper/data/`, benchmark report fixtures) → **CC-BY-4.0**; `paper/` is an unlicensed draft
+  manuscript — © 2026 Adnan Bashir, all rights reserved, the venue rights block governs the
+  published version (`paper/LICENSE-NOTE.md`, `LicenseRef-LakeIndex-Paper-Draft`). License texts
+  live in `LICENSES/`.
+- Headers: every code file carries the short SPDX form (`SPDX-FileCopyrightText: 2026 Adnan Bashir`
+  + `SPDX-License-Identifier: Apache-2.0`). New or edited Scala files: run `sbt headerCreateAll`;
+  `sbt ci` fails without the header (`headerCheckAll`). Files that cannot carry comments (CSV,
+  JSON goldens, `.tex`, `.bib`, `.cls`, `.gitkeep`) stay annotation-only in `REUSE.toml`.
+- Never add comment headers to `infra/trino/jvm.config` (each line is a JVM argument) or
+  `modules/**/db/migration/*.sql` (the runner checksums applied files); `REUSE.toml` covers them.
+- Completeness: every tracked file must carry in-file SPDX tags or match a `REUSE.toml`
+  annotation (REUSE spec 3.2; the last matching annotation wins). `make license-check` enforces
+  this together with `headerCheckAll` and the dependency license report against the deny list.
+- Dependencies: a missing or unknown license in the report fails the check — resolve it
+  explicitly, never ignore it; re-run `make license-check` in the same change as any dependency
+  addition.
+- Third-party material: keep it visibly separate from first-party content — `LicenseRef-*` in
+  `REUSE.toml`, its text in `LICENSES/`, upstream notices preserved. Known in-tree third-party:
+  `paper/cidr-2027.cls` (verbatim, never edit) and the TPC-H query text in
+  `bench/tpch-sf1-quick/queries/` (terms to confirm — TODO).
