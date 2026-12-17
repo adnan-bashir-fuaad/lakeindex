@@ -1,0 +1,219 @@
+% Section 1 — The problem, in plain words (slides 2-7).
+
+\begin{frame}{The question, in one sentence}
+  \small
+  \textbf{Question:} when does a \newterm{page index} --- extra per-page bounds stored inside
+  a \newterm{Parquet} file --- help an \newterm{Iceberg} table?
+
+  \medskip
+  \textbf{Words we will use:} a \newterm{data lake} is a collection of large data files in a
+  shared store, read by many engines. A \newterm{page} is a small block of values inside one
+  column of a file; a \newterm{page index} records the smallest and largest value on each page
+  so a reader can skip pages that cannot match a query.
+
+  \medskip
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \centering
+      \renewcommand{\arraystretch}{0.82}\scriptsize
+      \begin{tabular}{@{}lrr@{}}
+        \hline
+        \texttt{order\_id} & \texttt{order\_date} & \texttt{amount}\\
+        \hline
+        1 & 2026-01-01 & 120\\
+        2 & 2026-01-01 & 45\\
+        3 & 2026-01-02 & 300\\
+        4 & 2026-01-02 & 80\\
+        5 & 2026-01-03 & 12\\
+        6 & 2026-01-03 & 210\\
+        7 & 2026-01-04 & 55\\
+        8 & 2026-01-04 & 140\\
+        9 & 2026-01-05 & 9\\
+        10 & 2026-01-05 & 410\\
+        11 & 2026-01-06 & 75\\
+        12 & 2026-01-06 & 160\\
+        \hline
+      \end{tabular}
+      \toylabel
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}[font=\small]
+        \node[liNeutral, text width=0.95\linewidth, align=left] (q) {%
+          \texttt{SELECT SUM(amount)}\\
+          \texttt{FROM orders}\\
+          \texttt{WHERE order\_date BETWEEN}\\
+          \texttt{\ \ '2026-01-04' AND '2026-01-06'}};
+        \node[liPruned, text width=0.95\linewidth, align=left, below=4mm of q] (a) {%
+          Rows 7--12 match the date window.\\[1mm]
+          Do we have to read them all?};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \note{This is the whole talk in one slide. The question is narrow: on an Apache Iceberg table,
+  when does an optional Parquet page index actually help? We will use one running example all
+  the way through: a 12-row `orders` table and a date-range query. The table is toy data, not a
+  measurement; every measured number later comes from the paper's generated macros. Define the
+  four nouns now: data lake, page, page index, and the names Iceberg and Parquet. Likely
+  question: "Why not just index like a database?" Short answer: a data lake is files in bulk
+  storage, not rows in a B-tree; we will see what metadata sits on top. Timing: 1.0 min.
+  Analogy to keep ready: a page index is like marking the first and last entry on each page of
+  a notebook.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Why ``read less data'' is the whole game}
+  \small
+  An analytical query is executed by a \newterm{query engine} (for example, the software that
+  runs your SQL and reads the files). Its time and money grow with the bytes it reads, not with
+  the bytes the final answer needs.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[liNeutral, text width=0.3\textwidth, align=center] (all) at (-3.2,0)
+      {whole table\\\textbf{12 rows}};
+    \node[liPruned, text width=0.24\textwidth, align=center] (need) at (3.2,0)
+      {answer needs\\\textbf{6 rows}};
+    \draw[liArrow] (all) -- node[above, font=\tiny] {engine reads?} (need);
+    \node[liCost, text width=0.84\textwidth, align=center] at (0,-1.55)
+      {Cost driver: \textbf{bytes scanned}. Reading fewer rows, columns or pages saves both
+       latency and the bill for storage requests.};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{A remote API that bills per megabyte: a request that fetches the whole object costs
+  more than one that asks for the few relevant ranges.}{engines also spend CPU decoding values,
+  and users care about correctness and freshness, not only bytes.}
+
+  \note{Frame the economic and latency reason. In analytics, a query may touch millions of rows
+  to return a small aggregate; the dominant cost is scanning bytes and decoding them. The diagram
+  is a toy 12-row example, not a measurement. Analogy: per-MB API billing; where it breaks:
+  decode CPU and correctness matter too. Likely question: "Why doesn't the storage system just
+  find the matching rows?" Because object storage stores opaque files; finding rows needs
+  metadata inside or around the file. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{\newterm{Object storage} in two minutes}
+  \small
+  \newterm{Object storage} is a huge key-value store of immutable files (objects). You pay for
+  the bytes you read and for requests; there is no cheap directory walk or in-place edit.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[liNeutral, rounded corners=2pt, minimum width=3.0cm, minimum height=2.0cm,
+          label=above:{\textbf{bucket (key $\to$ object)}}] (bucket) {};
+    \node[liParquet, minimum width=1.05cm, minimum height=0.48cm] (o1) at (-0.75,0.35) {file 1};
+    \node[liParquet, minimum width=1.05cm, minimum height=0.48cm] (o2) at (0.75,0.35) {file 2};
+    \node[liParquet, minimum width=1.05cm, minimum height=0.48cm] (o3) at (-0.75,-0.3) {file 3};
+    \node[liParquet, minimum width=1.05cm, minimum height=0.48cm] (o4) at (0.75,-0.3) {file 4};
+    \node[liPruned, minimum width=1.2cm, minimum height=0.48cm] (o5) at (0,-1.05) {range read};
+    \draw[liArrow] (-2.3,-1.05) -- (o5.west) node[midway, above, font=\tiny] {read bytes [a,b)};
+    \node[liNote, below=2mm of o5] {one object is read in byte ranges};
+  \end{tikzpicture}
+  \end{center}
+
+  \begin{itemize}
+    \item \textbf{Immutable:} new versions are new objects, never edits in place.
+    \item \textbf{Billed:} bytes fetched and requests both cost; listing keys is slow and is
+      not how table state should be found.
+  \end{itemize}
+
+  \analogy{A giant immutable key-value store, like a cloud object store.}{real object stores
+  offer management APIs and consistency, but listing is not a free directory walk and objects
+  cannot be edited in place.}
+
+  \note{Two minutes on object storage, because every later optimization is about avoiding byte
+  ranges. An object is immutable; you read ranges or whole objects; you pay for bytes and
+  requests; listing is not a cheap directory scan. The diagram shows a bucket with opaque files
+  and one ranged GET. This is a toy diagram. Analogy: huge immutable key-value store; limit:
+  object stores do offer metadata and consistency features, but not table semantics. Likely
+  question: "Can't I just use a database?" We answer on the next slide. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Database vs data lake: what is missing when data is just files}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}p{0.42\textwidth}p{0.47\textwidth}@{}}
+    \hline
+    \textbf{What a database gives you} & \textbf{What plain files in a bucket give you}\\
+    \hline
+    Schema enforced on write; queries know the columns. &
+    Files whose bytes you must parse; each reader must agree on the format.\\[1mm]
+    Atomic transactions: readers see an old or new state, never a half-written one. &
+    No atomic switch between file sets; a crash or concurrent writer can leave a mixed
+    view.\\[1mm]
+    A planner with summary values decides which data to read. &
+    Listing and reading files is all you get unless something records \newterm{metadata}.\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  A \newterm{data lake} is powerful because many engines can read the same files cheaply, but
+  plain files are not a table: they are missing transactions, schema evolution (changing
+  columns safely) and a shared map of \newterm{metadata} --- data that describes the data.
+
+  \analogy{Source files in a shared folder with no build system or version control.}{data files
+  are not code; engines still need a file format and eventually need transactional table
+  semantics, which is what the next sections add.}
+
+  \note{Name the three gaps that table formats like Iceberg fill: atomicity, schema evolution
+  and statistics/planning. The point is not that databases are bad; it is that a data lake puts
+  cheap, shared, open files first and then layers table behavior on top. The table is a plain
+  comparison, not a measurement. Likely question: "Doesn't my cloud warehouse already do
+  this?" Yes, a warehouse is a database; a lakehouse tries to add these guarantees over open
+  files. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Legend: how to read the diagrams}
+  \small
+  \newterm{Pruning} means using metadata to decide that some data cannot match a query, so a
+  reader may skip it. The goal is to spend metadata bytes to avoid reading much larger data.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
+    \node[liIceberg, minimum width=4.1cm] (a) {Iceberg-level metadata / planning};
+    \node[liParquet, right=of a, minimum width=4.1cm] (b) {Parquet-level file structures};
+    \node[liPruned, right=of b, minimum width=3.6cm] (c) {kept / saved by pruning};
+    \node[liCost, below=of a, minimum width=4.1cm] (d) {cost: index bytes or extra reads};
+    \node[liNeutral, below=of b, minimum width=4.1cm] (e) {neutral: rows or files in the toy example};
+    \node[liSkipped, below=of c, minimum width=3.6cm] (f) {skipped data (hatched)};
+  \end{tikzpicture}
+  \end{center}
+
+  Every diagram uses the same colour and shape code. Colour is never the only signal: labels
+  and patterns repeat the meaning.
+
+  \note{Give the audience a chance to anchor the visual language before the real diagrams.
+  Blue always means Iceberg-level metadata; orange always means Parquet-level structures;
+  green means kept or saved by pruning; red/vermillion means a cost; grey is neutral; hatching
+  means skipped. Colour is paired with labels and patterns. Define pruning here: deciding
+  from metadata that data cannot match, so it can be skipped. Likely question: "Why not just
+  use red/green?" Because colourblind viewers must still read it, so labels and hatching carry
+  the same information. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Recap: Section 1}
+  \progress{1}
+  \recapbox{Analytics is I/O-bound, an object store is a key-value store of immutable files,
+  and a data lake needs metadata on top of those files to avoid reading everything.}
+
+  \medskip
+  \begin{center}
+  \small
+  \textbf{Next:} Section 2 builds the Parquet file format from the inside out --- its nested
+  layers inside one file --- so we know where that metadata can live.
+  \end{center}
+  \note{Close the first section with one sentence and point forward. We have not explained any
+  file internals yet; the next section starts from a 12-row table and adds one layer at a time.
+  Likely none at this pace; check faces. Timing: 0.5 min.}
+\end{frame}
+\fi

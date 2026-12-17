@@ -16,6 +16,9 @@
 \pgfplotsset{compat=1.18}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
 
+% Let TeX stretch interword space slightly rather than overrun the margin.
+\setlength{\emergencystretch}{1.5em}
+
 % Verification notes mandated in paper/refs.bib (note = {verified <url> <date>}) are not
 % typeset in the bibliography; the ACM bst only defines \shownote when it is undefined.
 \providecommand{\shownote}[1]{}
@@ -38,18 +41,20 @@ A Measurement Study of Parquet Page-Level Pruning}
 \begin{document}
 
 \begin{abstract}
-Parquet files can carry optional per-page bounds (ColumnIndex/OffsetIndex), and several engines
-now use them to skip pages, while Apache Iceberg scan planning prunes only at file granularity.
-We measure when page-level pruning pays on Iceberg tables with an I/O-accounting harness that
-toggles three pruning levels---Iceberg file planning, Parquet row-group statistics, and the
-page index---while checking result equality and byte arithmetic against independently computed
-chunk sizes. Across TPC-H SF1/SF10 and NYC TLC taxi data, page pruning cuts rows decoded by up
-to 97\% and bytes by 24--80\% for selective predicates on sorted or time-ordered files, but its
-byte-level net benefit turns negative at 10\% or higher selectivity, for uncorrelated columns,
-and whenever writers omit page indexes: Trino 484 emits none, Spark/Iceberg emits both at
-about 0.11\% of data bytes. Stock Trino 484 page-prunes on Spark-written files and cannot on
-Trino-written ones. Page indexes are a conditional optimization governed by selectivity,
-layout and writer support.
+Parquet files can carry optional per-page bounds (ColumnIndex/\-OffsetIndex), and several
+engines now use them to skip pages. Apache Iceberg's scan planning, in contrast, prunes only at file
+granularity. We measure when page-level pruning pays on Iceberg tables with an I/O-accounting
+harness that toggles three pruning levels---Iceberg file planning, Parquet row-group
+statistics, and the page index. Each run is gated on result equality and on byte accounting
+against footer-declared chunk sizes. Across TPC-H SF1/SF10 and NYC TLC taxi data, page pruning
+cuts rows decoded by up to \SweepSortedPointRowsReducedPct\% and bytes by
+\SweepSortedPointSavedPct--\SweepReceiptSavedPct\% for selective predicates on sorted or
+time-ordered files. Its byte-level net benefit, however, turns negative at 10\% or higher
+selectivity on SF1, for uncorrelated columns, and whenever writers omit page indexes: Trino 484 emits
+none, while Spark/Iceberg emits both on every chunk at
+\WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\% of data bytes. Stock Trino 484 page-prunes
+Spark-written files but not its own, which carry no page index. Page indexes are a conditional
+optimization governed by selectivity, layout and writer support.
 \end{abstract}
 
 \keywords{Apache Iceberg, Apache Parquet, page index, column index, data skipping, storage layout}

@@ -3,12 +3,12 @@
     font=\scriptsize,
     box/.style={draw, rounded corners=1pt, align=center, inner sep=2pt},
     arr/.style={-{Stealth[length=1.6mm]}},
-    node distance=1.6mm]
+    node distance=5mm]
   \node[box] (tm) {Table metadata};
   \node[box, right=of tm] (ml) {Manifest list\\+ manifests};
   \node[box, right=of ml] (df) {Data files};
   \node[box, right=of df] (pq) {Parquet file};
-  \node[box, below=4mm of pq] (rg) {Row groups};
+  \node[box, below=5mm of pq] (rg) {Row groups};
   \node[box, left=of rg] (pg) {Pages\\+ ColumnIndex/\\OffsetIndex};
   \draw[arr] (tm) -- (ml);
   \draw[arr] (ml) -- node[above, font=\tiny] {L1} (df);

@@ -1,0 +1,279 @@
+% Section 3 — Why files are not tables, and what Iceberg adds (slides 16-23).
+
+\ifshort\else
+\begin{frame}{Where we are: why files are not tables}
+  \progress{3}
+  \small
+  A folder of files is cheap and open, but it is missing three things a table needs:
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.31\textwidth}
+      \begin{tikzpicture}
+        \node[liCost, text width=0.88\linewidth, align=left, minimum height=2.4cm]
+          {\textbf{1. Atomicity}\\[1mm]Readers can see a half-written set of files after a
+           crash or during a concurrent write.};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \begin{tikzpicture}
+        \node[liCost, text width=0.88\linewidth, align=left, minimum height=2.4cm]
+          {\textbf{2. Schema change}\\[1mm]Adding or renaming a column must not silently break
+           old readers or old files.};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \begin{tikzpicture}
+        \node[liCost, text width=0.88\linewidth, align=left, minimum height=2.4cm]
+          {\textbf{3. Listing cost}\\[1mm]Listing the files in a bucket is slow and can never be
+           the authority for which files are live.};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+
+  \analogy{Files in a folder with no version control: you can edit a file, but nobody can
+  atomically switch everyone from one consistent version to another.}{object stores do offer
+  versioning and consistency features, but not table semantics such as snapshots, schema
+  evolution and per-file statistics.}
+
+  \note{Why not just have files? Because a table needs a consistent view, schema evolution and
+  an authoritative list of live files. If you list a prefix to find files, you can catch a
+  writer mid-commit, or see files from a failed write. The diagram lists three problems; these
+  are explanatory, not measurements. Likely question: "Can't object-store versioning solve
+  atomicity?" It versions one object, not a set of files or a schema. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\begin{frame}{Iceberg adds a metadata layer (and snapshots $\approx$ git commits)}
+  \small
+  An \newterm{Iceberg} table is data files plus a metadata tree. A \newterm{snapshot} is an
+  immutable record of which files make up the table at one point in time. It points to a
+  \newterm{manifest list}, which points to \newterm{manifest} files, which list the data files.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liIceberg, text width=2.1cm, align=center] (meta) {table metadata\\\textbf{current snapshot}};
+    \node[liIceberg, text width=2.1cm, align=center, right=of meta] (snap) {snapshot\\\texttt{id 7}};
+    \node[liIceberg, text width=2.1cm, align=center, right=of snap] (ml) {manifest list};
+    \node[liIceberg, text width=1.9cm, align=center, right=of ml] (man) {manifests};
+    \node[liParquet, text width=1.9cm, align=center, below=6mm of man] (df) {data files\\\texttt{.parquet}};
+    \draw[liArrow] (meta) -- (snap);
+    \draw[liArrow] (snap) -- (ml);
+    \draw[liArrow] (ml) -- (man);
+    \draw[liArrow] (man) -- (df);
+    \node[liNote, below=2mm of meta] {atomically swap a pointer};
+    \node[liNote, below=2mm of snap] {immutable};
+    \node[liNote, below=2mm of ml] {which manifests};
+    \node[liNote, below=2mm of man] {which files + bounds};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{A snapshot is like a git commit: an immutable object that points to a tree of
+  content and to its parent.}{there is no line-by-line diff, and snapshots share whole data
+  files rather than storing edited file versions; a table service performs the pointer swap.}
+
+  \note{Walk the tree from the top: table metadata points at the current snapshot; the snapshot
+  points to a manifest list; the manifest list names manifests; manifests name the data files
+  and carry their statistics. The snapshot is immutable, so readers can keep reading an old
+  snapshot while a writer prepares a new one. The analogy to a git commit is useful: commit
+  points to a tree, immutable, has a parent. Where it breaks: a data snapshot does not contain
+  diffs; files are shared or added, not patched. Likely question: "How is the switch atomic?"
+  The catalog swaps the current snapshot pointer in one compare-and-swap operation; next slides.
+  Timing: 1.25 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Manifests: where the min/max statistics live}
+  \small
+  A manifest is a list of data files with per-column bounds and counts. That is where Iceberg
+  gets file-level min/max statistics for filtering files before reading them.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
+    \node[liIceberg, text width=1.8cm, align=center] (mf) at (-5.6,0) {manifest\\file};
+    \node[liNeutral, text width=1.5cm] (h1) at (-3.6,0.75) {file path};
+    \node[liNeutral, text width=1.1cm] (h2) at (-1.8,0.75) {rows};
+    \node[liNeutral, text width=2.5cm] (h3) at (0.4,0.75) {\texttt{order\_date} bounds};
+    \node[liParquet, text width=1.5cm] (r1) at (-3.6,0.1) {\texttt{f1.parquet}};
+    \node[liParquet, text width=1.1cm] (r2) at (-1.8,0.1) {4};
+    \node[liPruned, text width=2.5cm] (r3) at (0.4,0.1) {2026-01-01 .. 2026-01-02};
+    \node[liParquet, text width=1.5cm] (s1) at (-3.6,-0.65) {\texttt{f2.parquet}};
+    \node[liParquet, text width=1.1cm] (s2) at (-1.8,-0.65) {4};
+    \node[liPruned, text width=2.5cm] (s3) at (0.4,-0.65) {2026-01-03 .. 2026-01-06};
+    \node[liNeutral, draw=none, text width=2.8cm] at (3.3,0) {a query can compare its predicate with these bounds \emph{before} opening any data file};
+    \draw[liArrow] (mf.east) -- (r1.west);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  The manifest list can also summarize a whole manifest, so a planner can skip an entire
+  manifest before reading it.
+
+  \analogy{A parcel manifest or inventory list: each line names a box and carries a label with
+  its smallest and largest contents.}{statistics are per file (and per row group/page inside
+  the file), not per row; a file with a wide range can still hide tiny matching pieces.}
+
+  \note{The manifest is the Iceberg-side list of data files, with per-column bounds and counts.
+  For our toy orders table, file f1 has dates 01-01 to 01-02 and f2 has 01-03 to 01-06. The
+  planner can compare the predicate to those bounds before opening the Parquet file. The
+  diagram is a toy manifest. Manifest lists also summarize manifests, used for pruning whole
+  manifests. Analogy: parcel manifest with range labels on boxes; limit: file bounds are coarse;
+  a file can have a wide range even if only a few rows match. That motivates finer levels later.
+  Likely question: "Where do counts matter?" Row counts and null counts help; the bound is the
+  main filter. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{\newterm{Catalog} vs query engine: who does what}
+  \small
+  A \newterm{catalog} stores the current pointer for each table (its table metadata) and
+  serializes commits so two writers cannot silently overwrite each other. A \newterm{query engine}
+  plans and executes queries by reading that metadata and the data files.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=8mm]
+    \node[liIceberg, text width=2.5cm, align=center] (cat) {\textbf{catalog}\\e.g.\ \newterm{Polaris}\\holds the current pointer};
+    \node[liParquet, text width=2.5cm, align=center, right=15mm of cat] (eng) {\textbf{query engine}\\e.g.\ \newterm{Trino}, \newterm{Spark}\\plans + reads files};
+    \node[liNeutral, text width=2.4cm, align=center, below=of eng] (os) {\textbf{object store}\\immutable files};
+    \draw[liArrow] (eng) -- node[above, font=\tiny] {ask for metadata} (cat);
+    \draw[liArrow] (eng) -- node[right, font=\tiny] {read files} (os);
+    \node[liCost, text width=3.2cm, align=center, below=of cat]
+      {commit: compare-and-swap\\(swap only if unchanged)};
+    \draw[liArrow] (eng) -- node[above, font=\tiny] {write new snapshot} (cat);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{The catalog is a small database of table pointers with compare-and-swap; a query
+  engine is the compiler and runtime that reads data.}{engines can also write and maintain
+  tables, and the catalog may store metadata files itself or point to them in the object store.}
+
+  \note{Separate the roles. The catalog is not where the data lives; it is the authority for
+  "what is the current snapshot of table X?" and it serializes concurrent commits. The query
+  engine asks the catalog for metadata, plans, reads files from object storage, and on write
+  proposes a new snapshot; the catalog does compare-and-swap. In our stack the catalog is
+  Polaris and the engines are Trino and Spark. The diagram is schematic, not measured. Likely
+  question: "What if two writers commit at once?" One CAS succeeds; the other retries or fails
+  safely. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\begin{frame}{How a query is planned against Iceberg}
+  \small
+  \newterm{Scan planning} turns SQL plus a snapshot into the list of files a query must open.
+  On our running example:
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm,
+      pstep/.style={liBox, text width=2.45cm, align=center, minimum height=1.35cm}]
+    \node[liNeutral, pstep] (s1) at (-5.0,0) {\textbf{1. SQL arrives}\\\texttt{WHERE order\_date}\\\texttt{BETWEEN 01-04 AND 01-06}};
+    \node[liIceberg, pstep] (s2) at (-2.3,0) {\textbf{2. Ask catalog}\\\texttt{orders} current\\snapshot};
+    \node[liIceberg, pstep] (s3) at (0.4,0) {\textbf{3. Read metadata}\\\texttt{snapshot} $\to$ manifest list\\$\to$ manifests};
+    \node[liIceberg, pstep] (s4) at (3.1,0) {\textbf{4. Compare bounds}\\\texttt{order\_date} range vs\\predicate window};
+    \node[liParquet, pstep] (s5) at (5.8,0) {\textbf{5. Open survivors}\\\texttt{f2.parquet} only};
+    \draw[liArrow] (s1) -- (s2);
+    \draw[liArrow] (s2) -- (s3);
+    \draw[liArrow] (s3) -- (s4);
+    \draw[liArrow] (s4) -- (s5);
+    \node[liPruned, text width=6.0cm, below=5mm of s3]
+      {Files whose bounds cannot overlap the predicate are never opened.};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{A build system decides from its index which input files are out of date before
+  starting work.}{Iceberg planning also uses more metadata (such as physical grouping and row
+  order); our toy example keeps those out to show the spine.}
+
+  \note{Walk the five steps on the orders example. SQL is parsed; engine asks the catalog for
+  the table's current snapshot; it reads the manifest list and manifests; it compares the
+  predicate with each file's bounds; only survivors are opened. For our toy data, f1 with dates
+  01-01..01-02 is skipped, f2 is opened. This is the first rung of the pruning ladder we build
+  in Section 4. Analogy: build system index; limit: real planning also uses partitions, sort
+  orders and delete files. Likely question: "Does the catalog do the pruning?" No, the engine
+  does; the catalog supplies metadata. Timing: 1.25 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Delete files in one slide}
+  \small
+  Iceberg tables need row-level changes without rewriting huge files, so they can carry
+  \newterm{delete file}s: metadata that marks rows in existing data files as deleted, applied
+  when a scan reads them.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=5mm]
+    \node[liParquet, text width=2.5cm] (df) at (-3.6,0.6) {data file\\rows 1--4};
+    \node[liCost, text width=2.5cm] (del) at (-3.6,-0.9) {delete file\\``delete row 3''};
+    \node[liNeutral, text width=2.3cm] (read) at (0.2,-0.1) {scan applies\\delete on read};
+    \node[liPruned, text width=2.4cm] (res) at (3.8,-0.1) {results see\\rows 1, 2, 4};
+    \draw[liArrow] (df.east) -- (read.west);
+    \draw[liArrow] (del.east) -- (read.west);
+    \draw[liArrow] (read.east) -- (res.west);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  A later cleanup job may physically remove deleted rows, but a scan must preserve
+  delete-file semantics even on old snapshots and branches.
+
+  \analogy{A tombstone or delete log that is applied when you read, instead of erasing the
+  original page immediately.}{rows are not physically removed; deletes also come in equality
+  form (matching a value), not only position form.}
+
+  \note{Why mention deletes in a talk about pruning? Because correctness of pruning depends on
+  never dropping a data file whose rows might still be needed or still have deletes applied.
+  Iceberg supports position deletes (row X in file Y) and equality deletes (rows matching a
+  value). Scans apply them on read. The toy diagram shows one data file plus a delete marker
+  producing rows 1,2,4. Analogy: tombstone log; limit: not physical removal, and equality
+  deletes are value-based. Likely question: "Does page pruning have to consider deletes?" Yes:
+  pruning must never skip rows that deletes don't remove, or data that deletes remove
+  incorrectly; the harness preserves Iceberg semantics. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Recap: Section 3}
+  \recapbox{Iceberg turns a set of files into a table by keeping an immutable snapshot tree of
+  manifests and statistics, guarded by a catalog and read by query engines.}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liIceberg] (m) {table metadata};
+    \node[liIceberg, right=of m] (s) {snapshot};
+    \node[liIceberg, right=of s] (ml) {manifest list};
+    \node[liIceberg, right=of ml] (man) {manifests};
+    \node[liParquet, right=of man] (df) {data files};
+    \draw[liArrow] (m) -- (s);
+    \draw[liArrow] (s) -- (ml);
+    \draw[liArrow] (ml) -- (man);
+    \draw[liArrow] (man) -- (df);
+  \end{tikzpicture}
+  \end{center}
+  \note{Recap the tree and roles: snapshots are immutable, manifests carry per-file stats, the
+  catalog serializes commits, engines plan and read. Next section makes the pruning ladder
+  explicit and shows why sorting changes page ranges. Timing: 0.5 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Check your understanding (Section 3)}
+  \small
+  \begin{itemize}
+    \item \textbf{Q1.} What is the difference between a snapshot and a manifest?
+      \onslide<2->{\par\textbf{Answer.} A snapshot is the immutable table state at one time;
+      manifests are the file lists with per-file statistics that it points to.}
+    \item \textbf{Q2.} Who swaps the current snapshot pointer, and why does it matter?
+      \onslide<2->{\par\textbf{Answer.} The catalog, using compare-and-swap; it gives atomic
+      commits and prevents silent concurrent overwrites.}
+    \item \textbf{Q3.} Why must a query read delete files as well as data files?
+      \onslide<2->{\par\textbf{Answer.} Deletes mark rows in existing files; ignoring them
+      would return deleted rows or miss the correct result.}
+  \end{itemize}
+  \note{Check the three big ideas of section 3. Q1 snapshot vs manifest: snapshot = immutable
+  state pointer, manifest = list of files with bounds. Q2 catalog CAS: serializes commits.
+  Q3 deletes are applied on read, so they are part of correctness. Likely confusion: calling the
+  catalog the "database" — it stores pointers, not the data itself. Timing: 0.75 min.}
+\end{frame}
+\fi

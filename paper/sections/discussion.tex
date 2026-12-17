@@ -1,12 +1,14 @@
 \section{Discussion}
+\label{sec:discussion}
 
-\paragraph{When page indexes pay.} The pattern across three datasets is consistent: page
-pruning is a \emph{conditional} optimization. It pays---in bytes---for selective (roughly
-$\le 1$--2\%) or correlated predicates on files whose data is sorted or at least time-ordered
-by the predicate column, and when files already carry the page index. It loses bytes at high
-selectivity (file and row-group pruning already removed most data), on uncorrelated columns,
-and whenever a writer omits page indexes entirely. Independently of bytes, page pruning
-removes up to 97\% of rows decoded, which is valuable for CPU-bound scans.
+\paragraph{When page indexes pay.} Across the three datasets, page pruning is a
+\emph{conditional} optimization. It pays---in bytes---for selective (roughly $\le 1$--2\%) or
+correlated predicates on files whose data is sorted or at least time-ordered by the predicate
+column, and when files already carry the page index. On SF1 it loses bytes at high selectivity
+(file and row-group pruning already removed most data) and on uncorrelated columns; it loses
+bytes whenever a writer omits page indexes entirely. Independently of bytes, page pruning
+removes up to \SweepSortedPointRowsReducedPct\% of rows decoded, which is valuable for
+CPU-bound scans.
 
 \paragraph{Cost model and tuning.} The index footprint scales with the number of pages per
 column chunk; smaller pages sharpen pruning but grow ColumnIndex/OffsetIndex bytes faster than
@@ -32,5 +34,5 @@ of reproducing their internals.
 but not manifest planning, and latency/CPU repetitions of the harness were not run; SF10 is
 analyzed at metadata granularity only; the taxi dataset lacks an explicit open-data license
 statement; full SQL (six-query TPC-H end-to-end) and Hilbert clustering were not run. The
-harness fixes the predicate evaluation semantics (IEEE NaN, NULL never matches), which matches
+harness fixes the predicate evaluation semantics (IEEE NaN, NULL never matches); this matches
 the full-scan baseline by construction and Trino's counts in our runs.

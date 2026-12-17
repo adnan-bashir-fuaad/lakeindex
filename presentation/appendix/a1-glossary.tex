@@ -1,0 +1,132 @@
+% Appendix A1-A3 — glossary (3 frames, alphabetical terms from glossary-terms.txt).
+
+\begin{frame}{Appendix: glossary (1 of 3)}
+  \scriptsize
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textbf{accounting gate} --- check that bytes fetched = footer + index + data, and
+          L1 data bytes match footer-declared chunk sizes.
+        \item \textbf{advisor} --- LakeIndex component that turns metadata, layout and workload
+          into a reviewable layout plan with reasons.
+        \item \textbf{analytical workload} --- queries that scan many rows, usually only a few
+          columns (slides 8--9).
+        \item \textbf{benchmark} --- staged before/after pipeline with paired queries and an
+          equivalence check (slide 42).
+        \item \textbf{catalog} --- service holding each table's current pointer and serializing
+          commits; Polaris in this stack (slide 19).
+        \item \textbf{column chunk} --- all values of one column inside one row group (slide 10).
+        \item \textbf{columnar storage} --- stores one column's values together instead of whole
+          rows (slide 9).
+        \item \textbf{ColumnIndex} --- per-page null flags, min/max bounds and optional null
+          counts in a chunk's page index (slide 32).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textbf{compaction} --- maintenance rewrite that packs small files into larger ones
+          (slide 28).
+        \item \textbf{correctness gate} --- every pruning level must return the same row count as
+          a full scan (slide 37).
+        \item \textbf{data lake} --- large data files in a shared store, read by many engines
+          (slides 2, 5).
+        \item \textbf{delete file} --- metadata marking rows in existing files as deleted,
+          applied on read (slide 21).
+        \item \textbf{encoding} --- mapping values to compact codes, e.g.\ dictionary ids
+          (slide 12).
+        \item \textbf{false negative} --- skipping a chunk that had a matching row: a
+          correctness bug (slide 29).
+        \item \textbf{false positive} --- keeping a chunk with no matching row: extra work, still
+          correct (slide 29).
+        \item \textbf{footer} --- Parquet metadata at the end of a file: locations and summary
+          values (slide 11).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{Appendix glossary part 1. Definitions mirror what the audience heard on the referenced
+  slides; no new claims.}
+\end{frame}
+
+\begin{frame}{Appendix: glossary (2 of 3)}
+  \scriptsize
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textbf{Iceberg} --- table metadata layer adding snapshots, manifests, statistics
+          and delete semantics over data files (slides 2, 17).
+        \item \textbf{LakeIndex} --- storage optimization layer that recommends and safely
+          applies layout changes (slide 39).
+        \item \textbf{maintenance} --- background table jobs such as rewrites/compaction
+          (slide 28).
+        \item \textbf{manifest} --- Iceberg list of data files with per-column bounds and counts
+          (slides 17--18).
+        \item \textbf{manifest list} --- Iceberg list of manifests with summary information
+          (slide 17).
+        \item \textbf{metadata} --- data that describes the data: location, size and value
+          ranges (slide 5).
+        \item \textbf{min/max statistics} --- smallest and largest value in a chunk, used to skip
+          chunks that cannot match (slide 13).
+        \item \textbf{net benefit} --- bytes saved by skipping data minus extra bytes paid for
+          the index and reads (slide 34).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textbf{object storage} --- key-value store of immutable files read in byte ranges;
+          bytes and requests are billed (slide 4).
+        \item \textbf{OffsetIndex} --- per-page byte offsets, compressed sizes and first-row
+          indexes; may exist without a ColumnIndex (slide 32).
+        \item \textbf{page} --- a block of values inside one column chunk (slides 2, 11).
+        \item \textbf{page index} --- optional ColumnIndex and OffsetIndex metadata attached to
+          a column chunk (slides 2, 32).
+        \item \textbf{Parquet} --- columnar file format for analytics: row groups, column
+          chunks, pages and a footer (slides 2, 10--11).
+        \item \textbf{partition} --- grouping of files by column value; preserved by rewrites
+          (slide 41).
+        \item \textbf{policy} --- configuration thresholds that steer advisor decisions
+          (slide 40).
+        \item \textbf{Polaris} --- the catalog used in this project's stack (slide 19).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{Appendix glossary part 2. Definitions and slide references only.}
+\end{frame}
+
+\begin{frame}{Appendix: glossary (3 of 3)}
+  \scriptsize
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textbf{predicate} --- the query filter, e.g.\ a WHERE condition (slide 13).
+        \item \textbf{pruning} --- skipping data provably unable to match, using metadata
+          (slide 6).
+        \item \textbf{query engine} --- software that plans and executes queries and reads files
+          (slide 3).
+        \item \textbf{rewrite} --- job that reads existing files and writes new ones in a new
+          layout (slide 28).
+        \item \textbf{row group} --- horizontal slice of rows inside a Parquet file (slide 10).
+        \item \textbf{scan planning} --- turning SQL plus a snapshot into the list of files to
+          open (slide 20).
+        \item \textbf{selectivity} --- fraction of rows a predicate keeps (slide 13).
+        \item \textbf{small-files problem} --- many tiny files add per-file overhead and limit
+          useful pruning (slide 28).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textbf{snapshot} --- immutable record of the files making up a table at one point
+          in time (slide 17).
+        \item \textbf{sort order} --- physical ordering of rows by a column value (slide 27).
+        \item \textbf{Spark} --- a query/processing engine used here for rewrites (slide 19).
+        \item \textbf{Toy example} --- made-up teaching data labeled ``not a measurement''.
+        \item \textbf{transactional workload} --- few rows per request, accessed by key
+          (slide 8).
+        \item \textbf{Trino} --- the query engine used in this project's stack (slide 19).
+        \item \textbf{z-order} --- multi-column clustering that keeps related column values
+          close (slide 47).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{Appendix glossary part 3. Three short columns of definitions; the slide references point
+  back to the main talk.}
+\end{frame}

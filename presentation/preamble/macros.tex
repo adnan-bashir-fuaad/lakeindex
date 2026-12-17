@@ -1,0 +1,55 @@
+% Shared presentation macros (content helpers; look lives in theme.tex).
+
+% Glossary marker: use \newterm{Term} at the first, plain-word definition of a term.
+% scripts/slides-lint.sh checks that the first occurrence of every term in
+% glossary-terms.txt is inside this macro. Keep the term text simple (no macros inside).
+\providecommand{\newterm}[1]{\textbf{#1}}
+
+% Required label for every teaching diagram with made-up values.
+\newcommand{\toylabel}{%
+  \par\vspace{-1mm}{\centering\scriptsize\color{liNeutral}%
+    \newterm{Toy example} --- not a measurement\par}%
+}
+
+% Compact analogy statement with its limit, per BRIEF section 0.
+\newcommand{\analogy}[2]{%
+  \par\smallskip\noindent{\small\textbf{Analogy.} #1\par
+  \textit{Where it breaks:} #2\par}%
+}
+
+% One-line "where we are" progress bar (sections 1-8), shown on each section opener.
+\newcommand{\progress}[1]{%
+  \begin{center}
+  \vspace{-1.5mm}%
+  \begin{tikzpicture}[font=\tiny, every node/.style={inner sep=2pt, minimum height=3.6mm}]
+    \foreach \i/\name in {1/Problem, 2/101, 3/Iceberg, 4/Pruning, 5/Question, 6/Built, 7/Results, 8/Rules} {
+      \pgfmathsetmacro{\x}{(\i-1)*1.72}
+      \ifnum\i=#1\relax
+        \node[fill=liIceberg, draw=liIceberg, text=white, rounded corners=1.5pt, minimum width=1.6cm]
+          at (\x,0) {\i\ \name};
+      \else
+        \node[draw=liNeutral!45, text=liNeutral, rounded corners=1.5pt, minimum width=1.6cm]
+          at (\x,0) {\i\ \name};
+      \fi
+    }
+  \end{tikzpicture}
+  \end{center}\vspace{-2mm}%
+}
+
+% One-sentence recap box used at the end of every section.
+\newcommand{\recapbox}[1]{%
+  \begin{center}
+  \begin{tikzpicture}
+    \node[liPruned, text width=0.9\textwidth, inner sep=6pt, align=left, font=\small]
+      {\textbf{In one sentence:} #1};
+  \end{tikzpicture}
+  \end{center}%
+}
+
+% Small source line for a slide (kept short; full mappings live in the claims ledger).
+\newcommand{\source}[1]{%
+  \par\vspace{1mm}{\raggedleft\scriptsize\color{liNeutral}Source: #1\par}%
+}
+
+% Small quiz block with answer reveal.
+\newcommand{\quiz}[3]{\begin{block}{#1}#2\end{block}\onslide<#3>{\begin{exampleblock}{Answer}#3\end{exampleblock}}}

@@ -35,12 +35,28 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   run — partly observable via `docker stats`), the optional `bench_ctrl` control variant
   (D11, off by default), and the deferred Phase 8/9 items (index registry and engine
   integration roadmap — deferred until a benchmark-backed need).
-- Research paper track (Phase R, 2026-12-16): **G5 complete — paper and slides built.**
+- Research paper track (Phase R, 2026-12-17): **G5 complete; post-G5 writing pass done.**
   `paper/main.pdf` (CIDR 2027 class, 5 pages incl. references, 8 sections, 4 TikZ/pgfplots
-  figures from CSV, 135 generated macros, all citations resolved); `presentation/slides.pdf`
-  (17 frames, speaker notes); `CLAIMS.md` 32 rows; `REPRODUCE.md` artifact package + link
-  placeholder + license TODO. All gates G1–G5 done; remaining gaps declared as limitations in
-  the paper (six-query end-to-end, harness latency reps, object-store latency model, Hilbert).
+  figures from CSV, 149 generated macros, all citations resolved, 0 overfull boxes);
+  `presentation/slides.pdf` (17 frames, speaker notes, unchanged); `CLAIMS.md` 39 rows;
+  `REPRODUCE.md` artifact package + link placeholder + license TODO. All gates G1–G5 done;
+  remaining gaps declared as limitations in the paper (six-query end-to-end, harness latency
+  reps, object-store latency model, Hilbert). The post-G5 pass (R6) restructured Results into
+  labeled paragraphs, added Table 1 (SF1 sorted, L1 vs L3), macro-ized the remaining measured
+  numbers and corrected the Fig. 4 caption.
+- Long explanatory talk track (Phase R-slides, 2026-12-17): **S4 complete — all gates S1–S4
+  done.** `presentation/slides.pdf` 73 pages (56 main frames + appendix incl. references),
+  `slides-short.pdf` 41 pages (27 selected frames via `\ifshort`), `slides-handout.pdf` 134
+  pages, `make slides-lint` clean (notes incl. appendix, glossary first-use order incl.
+  metadata/z-order, no TODO/placeholder, no Bengali in `.tex`). Results only via `numbers.tex`
+  macros (audit clean); `paper/CLAIMS.md` rows P1–P18 + analogy table; `talk-script.md`
+  generated from notes (56 slides) and `talk-script.bn.md` (56 slides);
+  `presentation/TEACHBACK.md` (13 fixes), `presentation/REVIEW.md` timing + critique; README,
+  paper/README, Makefile and CLAUDE.md updated (`make slides-script` added). D42 toolchain:
+  TeX Live 2026 (Tectonic absent; D37), Madrid + dolphin theme, shared TikZ styles. Only
+  remaining warning is one harmless underfull hbox on the sorting slide; no overfull boxes,
+  no undefined citations. Not run: live timed rehearsal, paper experiment re-execution
+  (declared in REVIEW.md).
 
 ---
 
@@ -508,6 +524,107 @@ items.
   `note = {verified ...}`; template blocks present (class copyright, abstract, keywords,
   single-blind author block).
 - [x] G5 — STOP: final report.
+- [x] R6 (post-G5 writing pass) restructure Results into labeled paragraphs, add Table 1
+  (SF1 sorted, L1 vs L3), macro-ize every remaining measured number, correct the Fig. 4 caption.
+  Verify: `sbt ci` exit 0 (fmtCheck + all suites); `sbt "research/runMain
+  lakeindex.research.paper.NumbersGenMain --data paper/data"` twice byte-identical; 135 → 149
+  macros (14 added; existing integer values now rendered with thousands separators); `make
+  paper` exit 0, 5 pages (CIDR limit 6), 0 overfull hboxes; `make slides` exit 0 (17 pages,
+  sources unchanged); digit audit leaves only configuration/version/design/date values in
+  prose; `CLAIMS.md` updated (39 rows). Evidence: `paper/data/numbers.tex` regenerated from
+  committed CSVs; `paper/sections/*.tex` restructured; `paper/sections/results.tex` Table 1;
+  caption corrected against `fig-sweep-sorted.csv` (L3 41,915 B stays above L1 39,752 B at
+  50%); abstract/discussion/conclusion qualify the byte turnaround to SF1 (taxi stays
+  byte-positive at 10%/50%, so the unqualified G4 wording was narrowed).
+
+---
+
+## Phase R-slides — Long explanatory talk for software engineers `(agent)` — contract: `presentation/BRIEF.md`
+
+Goal: a long, explanatory Beamer 16:9 talk (~45–55 main slides plus appendix; trimmed ~20-minute
+path behind `\ifshort`) that teaches data engineering from scratch to software engineers, using
+one running example (`orders`, `order_date`, `amount`) and no unexplained jargon. Every measured
+number comes from `paper/data/` via generated `numbers.tex` macros; every technical statement
+traces to `paper/CLAIMS.md`, verified refs or official docs; toy teaching examples are labeled
+"Toy example — not a measurement"; analogies are marked as analogies with their limits. Speaker
+notes on every slide, English and Bengali talk scripts, handout/notes PDF and a lint target.
+Gates S1–S4 each end with a STOP and a report; tick an item only after its `Verify:` passes.
+
+Toolchain deviation (D42): the brief assumes Tectonic; Tectonic is not installed and D37 chose
+TeX Live 2026. Builds use `scripts/build-tex.sh` (pdflatex → bibtex → pdflatex × 2) as the paper
+does. The new long deck replaces the G5 17-slide `presentation/slides.tex`; the G5 deck remains
+in git history (`b640e45`). Existing `make slides` keeps its name and now builds the long deck,
+with a `\ifshort` trimmed path for conference slots.
+
+- [x] S0.1 Save `presentation/BRIEF.md` verbatim. Verify: content equals the pasted brief.
+- [x] S0.2 Record the toolchain/theme/deck-layout decision (D42) and update `CLAUDE.md` with
+  `make slides`, `make slides-handout`, `make slides-lint` plus the Phase R-slides pointer.
+  Verify: every documented target exists and runs.
+- [x] S0.3 Tooling probe: `pdflatex --version` matches `versions.env`; Beamer Madrid theme,
+  dolphin color theme, TikZ and pgfplots compile a minimal 16:9 deck with a speaker note;
+  `presentation/preamble/theme.tex` holds theme/colors/optional `\logo`; shared TikZ styles live
+  in `presentation/figures/tikz-lib.tex`. Verify: `make slides` exits 0 on the skeleton deck.
+- [x] S1.1 Slide-by-slide outline in `presentation/OUTLINE.md`: title, one idea, figure planned,
+  analogy used and minutes per slide; section timing table; running example and glossary term
+  list; checklist mapping sections 1–8 + appendix and the `\ifshort` path. Verify: total is
+  45–55 main slides and ~45–50 minutes, every section has opener/recap/check as required, and
+  every slide names one idea.
+- [x] G S1 — STOP: report tooling check (incl. Tectonic conflict) and outline; wait for approval.
+  Evidence: outline approved by user 2026-12-17 ("approve the outline, continue to S2").
+- [x] S2.1 Sections 1–2 (problem + data engineering 101) built with real TikZ diagrams and full
+  speaker notes (explanation, analogy, likely question, timing); glossary terms defined before
+  first use. Verify: `make slides` exit 0; every frame has `\note`; toy examples labeled.
+  Evidence: `sections/s1-problem.tex`, `sections/s2-data-eng.tex`; `make slides` 43 frames,
+  `make slides-lint` OK (notes on every frame, glossary order clean).
+- [x] S2.2 Sections 3–4 (Iceberg and the pruning ladder) with real TikZ diagrams (metadata
+  hierarchy, query planning, pruning funnel, sorted vs unsorted ranges) and full speaker notes.
+  Verify: `make slides` exit 0; technical statements trace to `CLAIMS.md` or verified refs.
+  Evidence: `sections/s3-iceberg.tex`, `sections/s4-pruning.tex`; `paper/CLAIMS.md` rows P1–P13.
+- [x] S2.3 Sections 5–6 (our question/approach + LakeIndex in plain words) with a page-index
+  diagram verified against the Parquet specification and an architecture diagram; status-quo
+  claims trace only to verified sources. Verify: `make slides` exit 0; claims rows added.
+  Evidence: `sections/s5-approach.tex`, `sections/s6-lakeindex.tex`; Parquet fields checked
+  against Parquet docs and `parquet.thrift` (`parquet-format-thrift` verified 2026-12-17);
+  `paper/CLAIMS.md` rows P14–P17 and analogy table.
+- [x] S2.4 Teach-back test: as a software engineer with no data-engineering background, read only
+  the slide text, list every term/step that is not followable, fix the slides and record the list
+  and fixes in `presentation/TEACHBACK.md`. Verify: no unexplained term remains in sections 1–6;
+  glossary covers every defined term; report what changed.
+  Evidence: `presentation/TEACHBACK.md` (13 fixes); `make slides-lint` OK after fixes.
+- [x] G S2 — STOP: report conceptual sections 1–6 and teach-back results. Report delivered
+  2026-12-17 (43 frames, 50 PDF pages incl. overlays; handout 88 pages).
+- [x] S3.1 Section 7 Results built only from `paper/data/` via `numbers.tex` macros, one RQ per
+  slide with pgfplots from CSV, cost side (net benefit), when it helps/does not, and a threats /
+  not-tested slide. Verify: `grep` for hardcoded measured digits is clean; paper G4 approved;
+  report any slide depending on missing data (currently none). Evidence: `sections/s7-results.tex`
+  slides 44–52 all measured digits are macros (config/version/date literals only); G4 approved
+  2026-12-16; no slide depends on missing data; `make slides` 0 overfull boxes.
+- [x] S3.2 Section 8 Takeaways and appendix (glossary, deep dives, Q&A backup slides with
+  data-backed answers, references); thank-you/contact slide without unresolved TODO placeholders
+  in the main deck. Verify: `make slides` exit 0; appendix frames compile. Evidence:
+  `sections/s8-takeaways.tex`, `appendix/a1-glossary.tex`–`a4-references.tex`; references frame
+  uses shared `paper/refs.bib`; lint marker check clean.
+- [x] S3.3 `presentation/talk-script.md` generated from speaker notes and
+  `presentation/talk-script.bn.md` (Bengali plain Markdown, English technical terms; no Bengali
+  in Beamer source). Verify: scripts cover every frame in order; no Bengali bytes in `.tex`.
+  Evidence: `scripts/slides-script.sh`; both scripts have 56 slide headings matching deck order;
+  lint no-Bengali-in-`.tex` check clean; Bengali script audited for stray non-Bengali scripts.
+- [x] G S3 — STOP: report results/takeaways, slides depending on missing data, scripts. Report
+  delivered 2026-12-17 (73-page deck incl. appendix/references; 44–52 results, 53–56 takeaways,
+  A1–A10 appendix; no missing-data slides; English/Bengali scripts 56 slides each).
+- [x] S4.1 `make slides` and `make slides-handout` build cleanly; `make slides-lint`
+  (`scripts/slides-lint.sh`) verifies every frame has a note, every glossary term is defined
+  before first use, and no `TODO`/placeholder remains in the main deck. Verify: all three
+  commands exit 0; lint output clean. Evidence: `make slides` (73 pages), `slides-handout`
+  (134 pages), `slides-short` (41 pages), `slides-lint` OK; no overfull boxes; only one harmless
+  underfull hbox; no undefined citations.
+- [x] S4.2 Rehearsal timing table (minutes per section vs target) and reviewer-style critique
+  (three most confusing slides, three hardest audience questions with answers) in
+  `presentation/REVIEW.md`; slide claims/analogies ledger updated (`paper/CLAIMS.md`); paper/README
+  and README commands updated. Verify: files present; commands match `Makefile`. Evidence:
+  `presentation/REVIEW.md`; `paper/CLAIMS.md` P1–P18 + analogy table; README/paper/README/
+  CLAUDE.md/Makefile updated incl. `slides-script` target.
+- [x] G S4 — STOP: final report delivered 2026-12-17.
 
 ---
 
@@ -556,6 +673,7 @@ items.
 | D39 | Real-world dataset for RQ2: **NYC TLC Yellow Taxi trip records**, months 2024-01 and 2024-02 (5,972,150 rows), official source https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page and Parquet URLs on d37ci6vzurychx.cloudfront.net verified 2026-12-16. License: TLC page states no explicit license (accuracy disclaimer only); NYC Open Data Law says city data is "open by default" (nyc.gov opendata page); the city Terms of Use reserves City IP generally and states no explicit open-data license — recorded honestly in `paper/DATASETS.md`; used for research with attribution | decided 2026-12-16 |
 | D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | decided (b) conditional gains 2026-12-16 (user approval); gaps to run first: SF10 metadata-only, real dataset (D39), Trino reference (done 2026-12-16) |
 | D41 | Polaris container memory limit raised 1 GiB → 2 GiB (`docker-compose.yml`; ARCHITECTURE §11.1: Polaris row and slack ~4.5 → ~3.5 GiB). Root cause of the stage-6 OOM: the Polaris image runs its JVM with `-XX:MaxRAMPercentage=80`, so heap (up to 819 MiB at 1 GiB) plus non-heap crossed 1 GiB and the kernel OOM-killed the container (idle RSS measured 417 MiB; after the fix 815.6 MiB at 2 GiB with 0 OOM kills across two full runs). Operational note: after the Polaris container is recreated, restart Trino to drop its cached OAuth token signed by the previous instance (bench-seed otherwise fails with `Unauthorized`); then `make bootstrap`, truncate the stale LakeIndex inventory tables (D24 — operational state only), and re-seed `bench_base` | decided 2026-12-16 |
+| D42 | Presentation toolchain and layout (Phase R-slides): Tectonic is not installed (verified on 2026-12-17) and D37 records the user's TeX Live 2026 choice, so the talk builds with `scripts/build-tex.sh` (pdflatex → bibtex → pdflatex × 2), not Tectonic. Look: Beamer Madrid theme + dolphin color theme, 16:9, all theme/colors/optional `\logo` in `presentation/preamble/theme.tex`; shared TikZ styles in `presentation/figures/tikz-lib.tex`. The long explanatory deck replaces the G5 17-slide `presentation/slides.tex` (G5 deck preserved in git history `b640e45`), keeping `make slides` as the entry command and adding a `\ifshort` ~20-minute path. `make slides-handout` builds a handout/notes PDF via `presentation/slides-handout.tex` (Beamer `handout` + `show notes`); `make slides-lint` runs `scripts/slides-lint.sh` (notes on every frame, glossary defined before first use, no TODO/placeholders in the main deck) | decided 2026-12-17 |
 
 ## Measurements log
 

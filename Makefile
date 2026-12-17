@@ -3,7 +3,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides slides-short slides-handout slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi
 
 doctor:
 	@bash scripts/doctor.sh
@@ -41,6 +41,18 @@ paper:
 
 slides:
 	@bash scripts/build-tex.sh presentation/slides.tex
+
+slides-short:
+	@bash scripts/build-tex.sh presentation/slides-short.tex
+
+slides-handout:
+	@bash scripts/build-tex.sh presentation/slides-handout.tex
+
+slides-lint:
+	@bash scripts/slides-lint.sh
+
+slides-script:
+	@bash scripts/slides-script.sh
 
 paper-smoke:
 	@bash scripts/build-tex.sh paper/smoke/tikz.tex

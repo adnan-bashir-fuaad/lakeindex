@@ -1,58 +1,96 @@
 \section{Results}
+\label{sec:results}
 
 \begin{figure}[t]
 \centering
 \input{figures/f4_charts}
 \caption{SF1 sorted layout: bytes fetched at L1 (file plan) versus L3 (page index) across
 selectivities (log-log). Beyond about 1\% selectivity the page index costs more bytes than it
-saves; the gap closes at 50\%. Data: \texttt{paper/data/fig-sweep-sorted.csv}.}
+saves, and L3 stays above L1 at 50\%. Data:
+\texttt{paper/data/fig-sweep-sorted.csv}.}
 \label{fig:chart}
 \end{figure}
 
-\paragraph{RQ1 --- benefit.} On the unsorted, Trino-written SF1 table no level prunes anything:
-L1 $=$ L2 $=$ L3 (point lookup fetches \PilotUnsortedPointBytes{} bytes and decodes 6,001,215
-rows; the files carry no page index and their row-group bounds span the whole domain). On the
-sorted table page pruning is dramatic for decode work and conditional for bytes: the point
-lookup falls from \PilotSortedPointFilesPages{} pages and \PilotSortedPointFilesRows{}
-rows decoded to \PilotSortedPointPagesPages{} page and \PilotSortedPointPagesRows{} rows
-(\PilotSortedPointPagesIndexBytes{} of \PilotSortedPointPagesBytes{} fetched bytes are index
-bytes), a \SweepSortedPointSavedPct\% byte reduction and \SweepSortedPointRowsReducedPct\% row
-reduction (Figure~\ref{fig:funnel}, \ref{fig:chart}). At 1\% selectivity bytes drop from
-\SweepSortedOnePctFilesBytes{} to \SweepSortedOnePctPagesBytes{} (4 pages,
-\SweepSortedOnePctPagesRows{} rows); at 10\% they \emph{rise} to
-\SweepSortedTenPctPagesBytes{} and at 50\% to \SweepSortedFiftyPctPagesBytes{} (from
-\SweepSortedFiftyPctFilesBytes). The correlated \texttt{l\_receiptdate} window (1\%, sorted on
-a different column) still pays strongly: \SweepReceiptFilesBytes{} $\rightarrow$
-\SweepReceiptPagesBytes{} bytes (8 pages, \SweepReceiptPagesRows{} rows), because receipt
-dates track ship dates closely. The two-column conjunction benefits little in the sorted
-layout (\SweepSortedConjFilesBytes{} $\rightarrow$ \SweepSortedConjPagesBytes) because the
-unclustered fare column keeps all pages possible. SF10 metadata-only potential shows the same
-shape at ten times the rows: a point lookup keeps 3 of \SfTenSortedPointPagesTotal{} pages in
-the planned file (60,000 of 523,208 rows; estimated \SfTenSortedPointBytesLOne{} $\rightarrow$
-\SfTenSortedPointBytesLThree{} bytes) while the unsorted SF10 table (107 files) prunes nothing
+\begin{table}[t]
+\centering
+\small
+\caption{SF1 sorted layout, L1 (file plan) versus L3 (page index). L3 bytes include index
+bytes. Predicates: \texttt{l\_shipdate} point and range; correlated \texttt{l\_receiptdate}
+1\%; conjunction \texttt{l\_shipdate} 10\% and \texttt{l\_discount} $=0.05$. Cells are
+generated macros from \texttt{sweep-summary.csv}.}
+\label{tab:sf1sorted}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+predicate & L1 bytes & L3 bytes & L3 pages & L3 rows \\
+\midrule
+point lookup & \SweepSortedPointFilesBytes{} & \SweepSortedPointPagesBytes{} & \SweepSortedPointPagesPages{} & \SweepSortedPointPagesRows{} \\
+1\% range & \SweepSortedOnePctFilesBytes{} & \SweepSortedOnePctPagesBytes{} & \SweepSortedOnePctPagesPages{} & \SweepSortedOnePctPagesRows{} \\
+10\% range & \SweepSortedTenPctFilesBytes{} & \SweepSortedTenPctPagesBytes{} & \SweepSortedTenPctPagesPages{} & \SweepSortedTenPctPagesRows{} \\
+50\% range & \SweepSortedFiftyPctFilesBytes{} & \SweepSortedFiftyPctPagesBytes{} & \SweepSortedFiftyPctPagesPages{} & \SweepSortedFiftyPctPagesRows{} \\
+correlated 1\% & \SweepReceiptFilesBytes{} & \SweepReceiptPagesBytes{} & \SweepReceiptPagesPages{} & \SweepReceiptPagesRows{} \\
+conjunction & \SweepSortedConjFilesBytes{} & \SweepSortedConjPagesBytes{} & \SweepSortedConjPagesPages{} & \SweepSortedConjPagesRows{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{RQ1 --- benefit.} \emph{Unsorted baseline.} On the unsorted, Trino-written SF1
+table no level prunes anything: L1 $=$ L2 $=$ L3. The point lookup fetches
+\PilotUnsortedPointBytes{} bytes and decodes \PilotUnsortedPointRows{} rows, because the files
+carry no page index and their row-group bounds span the whole domain.
+
+\emph{Sorted SF1.} On the sorted table page pruning is large for decode work and conditional
+for bytes (Table~\ref{tab:sf1sorted}, Figures~\ref{fig:funnel} and~\ref{fig:chart}). The point
+lookup falls from \PilotSortedPointFilesPages{} pages and \PilotSortedPointFilesRows{} rows
+decoded to \PilotSortedPointPagesPages{} page and \PilotSortedPointPagesRows{} rows:
+\PilotSortedPointPagesIndexBytes{} of the \PilotSortedPointPagesBytes{} fetched bytes are
+index bytes, for a \SweepSortedPointSavedPct\% byte reduction and a
+\SweepSortedPointRowsReducedPct\% row reduction. A 1\% range behaves the same way
+(\SweepSortedOnePctPagesPages{} pages, \SweepSortedOnePctPagesRows{} rows). As selectivity
+grows the byte balance reverses: at 10\% L3 fetches \SweepSortedTenPctPagesBytes{} bytes
+against \SweepSortedTenPctFilesBytes{} at L1, and at 50\% \SweepSortedFiftyPctPagesBytes{}
+against \SweepSortedFiftyPctFilesBytes{} (Figure~\ref{fig:chart}).
+
+\emph{Correlated and conjunctive predicates.} The correlated \texttt{l\_receipt\-date}
+window (1\%, on a column other than the sort key) saves \SweepReceiptFilesBytes{} $\rightarrow$
+\SweepReceiptPagesBytes{} bytes (\SweepReceiptPagesPages{} pages, \SweepReceiptPagesRows{}
+rows) because receipt dates track ship dates closely. The two-column conjunction benefits
+little in the sorted layout (\SweepSortedConjFilesBytes{} $\rightarrow$
+\SweepSortedConjPagesBytes) because the unclustered discount column keeps all pages possible.
+
+\emph{SF10 and taxi data.} SF10 metadata-only potential shows the same shape at ten times the
+rows: a point lookup keeps \SfTenSortedPointPagesKept{} of \SfTenSortedPointPagesTotal{} pages
+in the planned file (\SfTenSortedPointRowsKept{} of \SfTenSortedPointRowsTotal{} rows;
+estimated \SfTenSortedPointBytesLOne{} $\rightarrow$ \SfTenSortedPointBytesLThree{} bytes),
+while the unsorted SF10 table (\SfTenUnsortedPointFiles{} files) prunes nothing
 (\SfTenUnsortedPointBytesLOne{} bytes). Taxi data confirms the pattern on real, skewed,
 implicitly time-ordered files: sorted pickup-minute falls from \TaxiSortedMinuteFilesBytes{}
 to \TaxiSortedMinutePagesBytes{} bytes (\TaxiSortedMinuteFilesRows{} $\rightarrow$
-\TaxiSortedMinutePagesRows{} rows); even the unsorted taxi table (page indexes present) drops
-from \TaxiUnsortedMinuteFilesBytes{} to \TaxiUnsortedMinutePagesBytes{} bytes because ingestion is roughly ordered.
+\TaxiSortedMinutePagesRows{} rows). Even the unsorted taxi table (page indexes present) drops
+from \TaxiUnsortedMinuteFilesBytes{} to \TaxiUnsortedMinutePagesBytes{} bytes, because
+ingestion is roughly ordered.
 
-\paragraph{RQ2 --- dependence.} (i) \emph{Layout}: sorting is what makes a single-column page
-prune hard; z-order makes the conjunction effective already at file pruning
-(\SweepZorderConjFilesBytes{} $\rightarrow$ \SweepZorderConjPagesBytes{} vs
-\SweepSortedConjFilesBytes{} $\rightarrow$ \SweepSortedConjPagesBytes{} sorted), while z-order
-weakens file pruning for single-column points (\SweepZorderPointFilesBytes{} at L1). (ii)
-\emph{Page size}: smaller page-row limits (5,000 / 2,000) tighten pruning granularity but grow
+\paragraph{RQ2 --- dependence.} \emph{Layout.} Sorting is what makes single-column page
+bounds tight enough to prune; z-order makes the conjunction effective already at file pruning
+(\SweepZorderConjFilesBytes{} $\rightarrow$ \SweepZorderConjPagesBytes{} for z-order versus
+\SweepSortedConjFilesBytes{} $\rightarrow$ \SweepSortedConjPagesBytes{} for sorted), while
+z-order weakens file pruning for single-column points (\SweepZorderPointFilesBytes{} at L1).
+
+\emph{Page size.} Smaller page-row limits (5,000 / 2,000) tighten pruning granularity but grow
 index bytes faster than they save data bytes at this scale: point L3 totals
 \SweepPrlFiveKPointPagesBytes{} and \SweepPrlTwoKPointPagesBytes{} versus
-\SweepSortedPointPagesBytes{} at the default, with index bytes rising from 916 to
-\SweepPrlFiveKPointPagesIndexBytes{} and beyond (Figure~\ref{fig:chart} pattern). (iii)
-\emph{Row groups}: with 4\,MiB row groups, L2\ prunes most row groups before the page index is
-consulted (point: \SweepRgFourMPointFilesBytes{} $\rightarrow$ \SweepRgFourMPointRgsBytes{}
-(L2) $\rightarrow$ \SweepRgFourMPointPagesBytes{} (L3); correlated 1\%: \SweepRgFourMReceiptRgsBytes{}
-$\rightarrow$ \SweepRgFourMReceiptPagesBytes), so page pruning adds a smaller increment when
-row groups already carry locality. (iv) \emph{File size}: 128\,MiB files weaken file pruning
-(half of the table stays planned) and the page index recovers much of it (\SweepBigFilePointFilesBytes{}
-$\rightarrow$ \SweepBigFilePointPagesBytes, index \SweepBigFilePointPagesIndexBytes{} bytes).
+\SweepSortedPointPagesBytes{} at the default, with index bytes rising from
+\PilotSortedPointPagesIndexBytes{} to \SweepPrlFiveKPointPagesIndexBytes{} and beyond.
+
+\emph{Row groups.} With 4\,MiB row groups, L2 prunes most row groups before the page index is
+consulted: for the point lookup, \SweepRgFourMPointFilesBytes{} $\rightarrow$
+\SweepRgFourMPointRgsBytes{} (L2) $\rightarrow$ \SweepRgFourMPointPagesBytes{} (L3), and for
+the correlated 1\% predicate \SweepRgFourMReceiptRgsBytes{} $\rightarrow$
+\SweepRgFourMReceiptPagesBytes. Page pruning therefore adds a smaller increment when row
+groups already carry locality.
+
+\emph{File size.} 128\,MiB files weaken file pruning (half of the table stays planned) and
+the page index recovers much of it (\SweepBigFilePointFilesBytes{} $\rightarrow$
+\SweepBigFilePointPagesBytes, index \SweepBigFilePointPagesIndexBytes{} bytes).
 
 \paragraph{RQ3 --- cost and net benefit.} A Spark-written SF1 file's page index costs
 \WriterIndexRatioMinPct--\WriterIndexRatioMaxPct{} percent of data-chunk bytes
@@ -61,8 +99,10 @@ $\rightarrow$ \SweepBigFilePointPagesBytes, index \SweepBigFilePointPagesIndexBy
 it is paid wherever a file is opened, whether or not it prunes. Net bytes are positive for
 selective or correlated predicates and negative at 10\%+ selectivity and for uncorrelated
 columns (sorted \texttt{l\_discount} adds \PilotSortedDiscountPagesIndexBytes{} index bytes
-with zero data saved). Row and page savings stay large even where byte net is negative, which
-matters for CPU-bound decoding.
+with zero data saved). Where byte net is negative, rows decoded still fall: at 10\% and 50\%
+selectivity L3 decodes \SweepSortedTenPctPagesRows{} and \SweepSortedFiftyPctPagesRows{} rows
+against \SweepSortedTenPctFilesRows{} and \SweepSortedFiftyPctFilesRows{} at L1, so decode
+work shrinks even when bytes do not.
 
 \paragraph{RQ4 --- status quo.} \emph{Writers}: Trino 484 emits no page index on any sampled
 chunk (\WriterTrinoChunksWithColumnIndex{} of \WriterTrinoChunks{} chunks with ColumnIndex),
@@ -72,6 +112,6 @@ groups (metrics, dictionary, bloom); Trino 484's Iceberg connector wires
 \texttt{parquet\_use\_column\_index} into its reader. Measured on stock Trino, sorted files
 serve the point query from \TrinoSortedPointBytes{} bytes and \TrinoSortedPointRows{} rows
 (median \TrinoSortedPointMedianMs\,ms) versus \TrinoUnsortedPointBytes{} bytes and
-\TrinoUnsortedPointRows{} rows (median \TrinoUnsortedPointMedianMs\,ms) on Trino-written ones;
-DuckDB reads and writes the page index~\cite{duckdb-parquet-overview}; Athena supports column
-indexing on Iceberg tables~\cite{athena-docs-colindex}.
+\TrinoUnsortedPointRows{} rows (median \TrinoUnsortedPointMedianMs\,ms) on Trino-written
+files; DuckDB reads and writes the page index~\cite{duckdb-parquet-overview}; Athena supports
+column indexing on Iceberg tables~\cite{athena-docs-colindex}.

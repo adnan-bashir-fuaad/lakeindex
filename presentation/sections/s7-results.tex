@@ -1,0 +1,338 @@
+% Section 7 — Results (slides 44-52). Measured digits only via generated macros.
+
+\ifshort\else
+\begin{frame}{Where we are: what we measured}
+  \progress{7}
+  \small
+  We measured three datasets with an I/O-accounting scan harness, on sorted and unsorted
+  layouts, with predicates of different selectivities.
+
+  \begin{center}
+  \begin{tabular}{@{}p{0.27\textwidth}p{0.64\textwidth}@{}}
+    \hline
+    \textbf{Dataset} & \textbf{What it is}\\
+    \hline
+    TPC-H SF1 \texttt{lineitem} & \SweepTableRows{} rows; Trino-written at a 16\,MiB target file
+      size (no page index)\\
+    TPC-H SF10 \texttt{lineitem} & \SfTenUnsortedPointRows{} rows; metadata-only pruning
+      potential (estimates from footers and page indexes)\\
+    NYC TLC Yellow Taxi & \TaxiRows{} rows (January--February 2024); real, skewed,
+      time-correlated data\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  \medskip
+  \SweepLayouts{} layouts $\times$ \SweepPredicates{} predicates = \SweepRows{} measured sweep
+  rows; both gates green on every sweep row. All digits on the results slides are generated
+  macros from \texttt{paper/data/}.
+
+  \note{Set the stage for the results. SF1 is the synthetic TPC-H lineitem table written by
+  Trino with no page indexes; SF10 is ten times larger and analyzed at metadata granularity
+  only; NYC TLC Yellow Taxi is real, skewed data with roughly ordered ingestion. Layouts
+  include unsorted, sorted by the predicate column, smaller page limits, larger row groups,
+  larger target files and z-order; predicates cover point, range selectivities, a correlated
+  column and a two-column conjunction. Every number we show comes from generated macros over
+  the committed CSV summaries; the two gates (correctness and accounting) are green on every
+  sweep row. Likely question: "Why these datasets?" They cover synthetic at two scales and one
+  real workload; threats slide lists what is missing. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\begin{frame}{RQ1a: a point lookup on sorted SF1}
+  \small
+  \begin{center}
+  \input{../paper/figures/f3_funnel}
+  \end{center}
+
+  \alert{Takeaway:} page pruning drops pages \PilotSortedPointFilesPages{} $\to$
+  \PilotSortedPointPagesPages{} and rows decoded \PilotSortedPointFilesRows{} $\to$
+  \PilotSortedPointPagesRows{}; bytes fall \SweepSortedPointSavedPct\% and rows decoded fall
+  \SweepSortedPointRowsReducedPct\%. Index bytes paid: \PilotSortedPointPagesIndexBytes.
+
+  \source{\texttt{paper/data/pilot-summary.csv} via \texttt{numbers.tex}; paper Fig.~3.}
+  \note{The cleanest example: a point lookup on a sorted SF1 table. L1 file planning selects one
+  file; L2 keeps its row group; the page index keeps one of the pages. That cuts rows decoded
+  by most of the work and bytes by about a quarter, while paying a small number of index bytes
+  shown on the slide. The funnel is the paper's measured figure, not a toy. Likely question:
+  "Why only the byte saving shown when rows fall by far more?" Because the sorted date
+  column is tiny and highly compressed; the dominant win is decoded rows/pages, not bytes.
+  Timing: 1.0 min.}
+\end{frame}
+
+\begin{frame}{RQ1b: selectivity decides the sign of the bytes}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.61\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{loglogaxis}[
+            width=\linewidth,
+            height=5.4cm,
+            xlabel={selectivity (\% of rows)},
+            ylabel={bytes fetched},
+            legend pos=north west,
+            legend style={font=\tiny, draw=none, fill=none},
+            grid=major,
+            tick label style={font=\tiny},
+            label style={font=\scriptsize}]
+          \addplot[mark=*, thick, color=liIceberg] table[col sep=comma, x=selectivity_pct,
+            y=l1_bytes] {\datadir/fig-sweep-sorted.csv};
+          \addlegendentry{L1 files}
+          \addplot[mark=square, thick, dashed, color=liCost] table[col sep=comma,
+            x=selectivity_pct, y=l3_bytes] {\datadir/fig-sweep-sorted.csv};
+          \addlegendentry{L3 pages}
+        \end{loglogaxis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.36\textwidth}
+      \footnotesize
+      \textbf{1\% range:} \SweepSortedOnePctFilesBytes{} $\to$
+      \SweepSortedOnePctPagesBytes{} B\\[1mm]
+      \textbf{10\% range:} \SweepSortedTenPctFilesBytes{} $\to$
+      \SweepSortedTenPctPagesBytes{} B\\[1mm]
+      \textbf{50\% range:} \SweepSortedFiftyPctFilesBytes{} $\to$
+      \SweepSortedFiftyPctPagesBytes{} B\\[2mm]
+      Rows decoded still fall:\\
+      10\%: \SweepSortedTenPctFilesRows{} $\to$ \SweepSortedTenPctPagesRows\\
+      50\%: \SweepSortedFiftyPctFilesRows{} $\to$ \SweepSortedFiftyPctPagesRows
+    \end{column}
+  \end{columns}
+
+  \alert{Net bytes:} at 10\% and above the page index costs more bytes than it saves.
+
+  \source{\texttt{paper/data/fig-sweep-sorted.csv} via \texttt{numbers.tex}; paper Fig.~4.}
+  \note{The chart plots bytes fetched at L1 and L3 against selectivity on a log-log scale. At
+  selective ranges the dashed L3 line sits below L1; the lines cross around low single-digit
+  percent, and at ten and fifty percent L3 is above L1, meaning the index costs more bytes than
+  it saves. Yet rows decoded still fall at those selectivities, which matters for CPU-bound
+  scans. This is the cost side we warned about on slide 34: report net, not gross. Likely
+  question: "Is the crossing universal?" Only measured here on SF1 sorted; taxi stays
+  byte-positive at higher selectivities because its data and distributions differ. Timing:
+  1.0 min.}
+\end{frame}
+
+\begin{frame}{RQ1c: correlated, multi-column, real data, scale}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}p{0.35\textwidth}p{0.6\textwidth}@{}}
+    \hline
+    \textbf{Case} & \textbf{Result (L1 $\to$ L3)}\\
+    \hline
+    Correlated \texttt{l\_receiptdate} 1\% &
+      \SweepReceiptFilesBytes{} $\to$ \SweepReceiptPagesBytes{} B (\SweepReceiptSavedPct\%);
+      \SweepReceiptPagesPages{} pages, \SweepReceiptPagesRows{} rows\\
+    Conjunction sorted vs \newterm{z-order} &
+      sorted \SweepSortedConjFilesBytes{} $\to$ \SweepSortedConjPagesBytes{} B;
+      z-order \SweepZorderConjFilesBytes{} $\to$ \SweepZorderConjPagesBytes{} B\\
+    Taxi sorted pickup-minute &
+      \TaxiSortedMinuteFilesBytes{} $\to$ \TaxiSortedMinutePagesBytes{} B;
+      rows \TaxiSortedMinuteFilesRows{} $\to$ \TaxiSortedMinutePagesRows\\
+    Taxi unsorted (page index present) &
+      \TaxiUnsortedMinuteFilesBytes{} $\to$ \TaxiUnsortedMinutePagesBytes{} B\\
+    SF10 sorted point (metadata-only estimate) &
+      \SfTenSortedPointPagesKept{} of \SfTenSortedPointPagesTotal{} pages;
+      \SfTenSortedPointBytesLOne{} $\to$ \SfTenSortedPointBytesLThree{} B\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  \alert{Same shape on correlated predicates, multi-column layouts, real data and at 10$\times$
+  scale.} Z-order clusters on several columns at once; the sorted layout gives little
+  conjunction benefit because the unclustered discount column keeps pages possible.
+
+  \source{\texttt{sweep-summary.csv}, \texttt{taxi-sweep.csv},
+  \texttt{sf10-metadata-potential.csv} via \texttt{numbers.tex}.}
+  \note{Correlated columns behave almost like the sort key: a receipt-date window on a table
+  sorted by ship date saves a large fraction of bytes because receipt dates track ship dates.
+  For a two-column conjunction, sorting on ship date alone leaves the discount column wide, so
+  z-order clustering pays off; notice it is z-order that makes the conjunction small. On real
+  NYC taxi data, sorting by pickup minute cuts bytes and rows sharply; even the unsorted taxi
+  table (Spark-written, so page indexes present) prunes because ingestion is roughly
+  time-ordered. SF10 at ten times the rows shows the same metadata-only shape. Toy? No, these
+  are measured macros. Likely question: "Can I rely on implicit time order?" It helps, but
+  explicit sorting gives a much lower L1 baseline. Timing: 1.0 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{RQ2: dependence on physical tuning}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}p{0.31\textwidth}p{0.65\textwidth}@{}}
+    \hline
+    \textbf{Factor} & \textbf{Measured effect (bytes unless noted)}\\
+    \hline
+    Page-row limits 5,000 and 2,000 &
+      point L3 totals \SweepPrlFiveKPointPagesBytes{} and \SweepPrlTwoKPointPagesBytes{} vs
+      \SweepSortedPointPagesBytes{} at default; index grows from
+      \PilotSortedPointPagesIndexBytes{} to \SweepPrlFiveKPointPagesIndexBytes{} at 5,000\\
+    4\,MiB row groups &
+      point \SweepRgFourMPointFilesBytes{} $\to$ L2 \SweepRgFourMPointRgsBytes{} $\to$ L3
+      \SweepRgFourMPointPagesBytes; correlated 1\% \SweepRgFourMReceiptRgsBytes{} $\to$
+      \SweepRgFourMReceiptPagesBytes\\
+    128\,MiB target files &
+      point \SweepBigFilePointFilesBytes{} $\to$ \SweepBigFilePointPagesBytes; index
+      \SweepBigFilePointPagesIndexBytes\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  \alert{Sorting dominates; smaller pages cost index bytes faster than they save data; larger
+  row groups let L2 do the work before L3; larger files shift work to page pruning.}
+
+  \source{\texttt{paper/data/sweep-summary.csv} via \texttt{numbers.tex}; layout names
+  \texttt{sorted\_prl5000}, \texttt{sorted\_prl2000}, \texttt{sorted\_rg4m},
+  \texttt{sorted\_128m}.}
+  \note{RQ2 asks how physical tuning changes the picture. Shrinking page-row limits makes pages
+  finer but the index bytes grow faster than the data bytes saved on SF1-sized files, so total
+  L3 bytes get worse. Larger row groups let L2 row-group pruning capture much of the gain
+  before the page index is consulted. Larger target files weaken file-level pruning and shift
+  work to L3, which recovers much of it. Sorting is the dominant layout factor, as the previous
+  slide showed. The parameters 5,000/2,000 page-row limits and 4/128 MiB sizes are experimental
+  configuration values, not measured outputs; all numbers in the table are macros. Likely
+  question: "Should I shrink pages to fit my workload?" Not on this evidence at SF1 scale; keep
+  default page geometry unless your data justifies measuring otherwise. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\begin{frame}{RQ3: cost and net benefit}
+  \small
+  A Spark-written SF1 file's page index costs \WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\%
+  of data-chunk bytes: \WriterSparkColumnIndexBytesMin--\WriterSparkColumnIndexBytesMax{} B
+  ColumnIndex plus \WriterSparkOffsetIndexBytesMin--\WriterSparkOffsetIndexBytesMax{} B
+  OffsetIndex per file, paid whenever the file is opened.
+
+  \begin{center}
+  \begin{tabular}{@{}p{0.24\textwidth}p{0.7\textwidth}@{}}
+    \hline
+    \textbf{Net bytes} & \textbf{Evidence}\\
+    \hline
+    Positive & selective or correlated predicates (point, 1\% range, correlated receipt 1\%)\\
+    Negative & 10\%: \SweepSortedTenPctFilesBytes{} $\to$ \SweepSortedTenPctPagesBytes{} B;
+      50\%: \SweepSortedFiftyPctFilesBytes{} $\to$ \SweepSortedFiftyPctPagesBytes{} B;
+      uncorrelated \texttt{l\_discount}: +\PilotSortedDiscountPagesIndexBytes{} index B, no
+      data saved\\
+    Decode still wins & 10\%: \SweepSortedTenPctFilesRows{} $\to$ \SweepSortedTenPctPagesRows{}
+      rows decoded; 50\%: \SweepSortedFiftyPctFilesRows{} $\to$
+      \SweepSortedFiftyPctPagesRows; up to \SweepSortedPointRowsReducedPct\% fewer rows\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  \alert{Report net bytes (L3 minus L1), never gross savings; rows decoded may still fall when
+  bytes do not.}
+
+  \source{\texttt{writer-study.csv}, \texttt{sweep-summary.csv},
+  \texttt{pilot-summary.csv} via \texttt{numbers.tex}.}
+  \note{RQ3 is the cost side. Measured index footprint is small per file but it is paid on every
+  opened file whether or not pruning happens, so the right metric is net bytes L3 minus L1. It
+  is positive for selective or correlated predicates and negative at ten percent or higher
+  selectivity on SF1 and for uncorrelated columns; for l\_discount the index adds bytes with zero
+  data saved. But rows decoded still fall at high selectivity, so CPU-bound scans may still
+  benefit even when bytes do not. Likely question: "How did you know index size?" Writer study:
+  we sampled files written by Trino and Spark/Iceberg and parsed ColumnIndex/OffsetIndex bytes.
+  Timing: 0.75 min.}
+\end{frame}
+
+\begin{frame}{RQ4: status quo and stock-Trino check}
+  \small
+  Writers disagree: Trino 484 puts page indexes on
+  \WriterTrinoChunksWithColumnIndex{}/\WriterTrinoChunks{} sampled chunks; Spark/Iceberg 1.12.0
+  puts both on \WriterSparkChunksWithColumnIndex{}/\WriterSparkChunks{} sampled chunks at
+  \WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\% of data-chunk bytes. Readers: Trino 484
+  wires the column index; Iceberg 1.12.0's reader is row-group-only; DuckDB 2.0 reads/writes
+  it; Athena supports column indexing on Iceberg tables.
+
+  \begin{center}
+  \begin{tabular}{@{}p{0.3\textwidth}rrr@{}}
+    \hline
+    \textbf{Stock Trino 484, point query} & \textbf{bytes} & \textbf{rows} &
+      \textbf{median ms}\\
+    \hline
+    unsorted (Trino-written) & \TrinoUnsortedPointBytes & \TrinoUnsortedPointRows &
+      \TrinoUnsortedPointMedianMs\\
+    sorted (Spark-written) & \TrinoSortedPointBytes & \TrinoSortedPointRows &
+      \TrinoSortedPointMedianMs\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  \alert{Stock Trino page-prunes on Spark-written files (saves \TrinoSortedPointSavedPct\% of
+  bytes) but cannot on its own: Trino-written files carry no page index.}
+
+  \source{\texttt{paper/data/writer-study.csv}, \texttt{trino-reference.csv} via
+  \texttt{numbers.tex}; engine facts from verified refs in \texttt{paper/refs.bib}.}
+  \note{The status quo has two halves. Writers: Trino 484 emitted no page index on any sampled
+  chunk; Spark/Iceberg 1.12.0 emitted both structures on every sampled chunk, at a small
+  fraction of data bytes. Readers: Trino 484's Iceberg connector wires the column index;
+  Iceberg's own reader (used by Spark/Iceberg) only filters row groups; DuckDB and Athena also
+  support page/column indexing. End to end on stock Trino, the sorted Spark-written table serves
+  the point query from far fewer bytes and rows and at a lower median latency than the unsorted
+  Trino-written table; the explanation is the writer gap. Timing is one laptop, warm-up plus
+  five alternating repetitions; see threats. Likely question: "Is sorting or the page index
+  doing the work in Trino?" On Trino-written files there is no page index, so sorting changes
+  file pruning; on Spark files Trino also page-prunes. Timing: 1.0 min.}
+\end{frame}
+
+\begin{frame}{Threats to validity and what we did not test}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{Threats}\\[1mm]
+      \begin{itemize}
+        \item Local RustFS: no object-store latency; byte/row counts are primary.
+        \item Read calls on the stream $\ne$ HTTP requests; Thrift decoding is byte-wise.
+        \item Single laptop; latency is a secondary signal.
+        \item SF10 is metadata-only; TPC-H is synthetic.
+        \item Taxi data has no explicit open-data license text.
+        \item Harness evaluates predicates itself; full SQL/joins out of scope.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Not run / next}\\[1mm]
+      \begin{itemize}
+        \item Six-query TPC-H end-to-end suite.
+        \item Harness latency/CPU repetitions.
+        \item Hilbert clustering (z-order ran).
+        \item Object-store latency/bandwidth model.
+        \item More real datasets and writer versions.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \textbf{Reading the limits:} byte and row counts are hardware-independent and reliable;
+  wall-clock numbers on a single fanless laptop are not.
+
+  \note{Read the limitations plainly; they are in the paper too. Local object storage has no
+  network latency, so bytes and rows are the primary evidence; latency was measured only as a
+  secondary signal with stock Trino. Read calls are stream calls, not HTTP requests; Thrift
+  parsing cost is not modelled. SF1/SF10 are synthetic; taxi is real but its license wording is
+  not explicit. We did not run the six-query TPC-H end-to-end suite, harness latency
+  repetitions, Hilbert clustering, or an object-store latency model. Full SQL joins and
+  aggregations are out of scope; the harness evaluates single-table predicates. Likely
+  question: "Will these numbers hold on S3?" Byte and row ratios depend on file layout and stats
+  we control; latency will add network costs we did not measure; we say so. Timing: 0.75 min.}
+\end{frame}
+
+\begin{frame}{Recap: Section 7 — the honest answer}
+  \recapbox{Page indexes are a conditional optimization: they cut rows decoded by up to
+  \SweepSortedPointRowsReducedPct\% and bytes by
+  \SweepSortedPointSavedPct--\SweepReceiptSavedPct\% for selective or correlated predicates on
+  sorted or time-ordered files that carry the index; the byte net turns negative at 10\%+ on
+  SF1, on uncorrelated columns, and where the writer omits the index.}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liPruned, text width=3.1cm, align=center] (yes) {When it pays:\\selective / correlated;
+      sorted; index present};
+    \node[liCost, text width=3.1cm, align=center, right=10mm of yes] (no) {When it does not:\\
+      high selectivity; uncorrelated; no index};
+  \end{tikzpicture}
+  \end{center}
+  \note{Give the honest one-sentence answer and the boundary. The strongest and most reliable
+  effect is fewer rows decoded and pages touched; byte savings are real but conditional; and
+  the first practical obstacle is writer support, because a page index that was never written
+  cannot be used. Likely question: "So should I use page indexes?" Yes, emit and use them, but
+  expect the byte bill to go negative on high-selectivity or uncorrelated filters. Timing:
+  0.5 min.}
+\end{frame}

@@ -1,0 +1,266 @@
+% Section 5 — Our question and approach (slides 32-38).
+
+\begin{frame}{Where we are: the page-level index}
+  \progress{5}
+  \small
+  A \newterm{page index} is optional metadata attached to a column chunk. A \newterm{ColumnIndex}
+  stores per-page min/max bounds (and optional null counts); an \newterm{OffsetIndex} stores
+  each page's byte offset, compressed size and first row index.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[liNote] at (-4.9,1.85) {row group B: \texttt{order\_date} chunk};
+    \node[liParquet, minimum width=1.25cm, minimum height=0.65cm] (p1) at (-4.3,1.2) {page 1};
+    \node[liParquet, minimum width=1.25cm, minimum height=0.65cm] (p2) at (-2.9,1.2) {page 2};
+    \node[liParquet, minimum width=1.25cm, minimum height=0.65cm] (p3) at (-1.5,1.2) {page 3};
+    \node[liPruned, minimum width=1.25cm, minimum height=0.45cm] at (-4.3,0.55) {01-04};
+    \node[liPruned, minimum width=1.25cm, minimum height=0.45cm] at (-2.9,0.55) {01-05};
+    \node[liPruned, minimum width=1.25cm, minimum height=0.45cm] at (-1.5,0.55) {01-06};
+    \node[liIceberg, text width=4.6cm, align=center] (ci) at (-3.1,-0.45)
+      {\textbf{ColumnIndex}: per-page min/max (and null info)};
+    \node[liIceberg, text width=4.8cm, align=center] (oi) at (2.2,-0.45)
+      {\textbf{OffsetIndex}: offset, compressed size, first row index};
+    \node[liNote, anchor=west, text width=2.4cm] at (2.5,1.2)
+      {Both sit near the footer; OffsetIndex can exist without ColumnIndex.};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \source{Parquet format documentation: Page Index (\cite{parquet-pageindex}); field semantics
+  checked against \texttt{parquet.thrift} (\cite{parquet-format-thrift}).}
+  \note{Explain the two structures in plain words. ColumnIndex is the per-page bounds: for each
+  page, minimum and maximum values, plus null-page flags and optional null counts. OffsetIndex
+  is the map to the page bytes: offset, compressed page size, first row index. The toy diagram
+  shows three pages with ranges, a ColumnIndex row and an OffsetIndex description. Note the
+  format rule: ColumnIndex requires OffsetIndex; OffsetIndex may exist alone. Likely question:
+  "Where are they stored?" Near the footer, separate from the row group; location/length are
+  recorded in the ColumnChunk metadata. Timing: 1.25 min.}
+\end{frame}
+
+\begin{frame}{How page skipping works across columns}
+  \small
+  Skipping pages in one column means skipping the corresponding \emph{rows} in the other
+  columns. The OffsetIndex turns surviving pages into row ranges, and other columns read only
+  pages whose row ranges overlap.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    % column headers
+    \node[liNeutral, minimum width=2.2cm] at (-4.2,1.55) {\texttt{order\_date}};
+    \node[liNeutral, minimum width=2.2cm] at (-1.6,1.55) {\texttt{amount}};
+    \node[liNeutral, minimum width=2.2cm] at (1.0,1.55) {\texttt{order\_id}};
+    % predicate column: page 2 (rows 3-4) survives
+    \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (-4.2,0.85)
+      {page 1: skip};
+    \node[liPruned, minimum width=2.2cm, minimum height=0.65cm] at (-4.2,0.0)
+      {page 2: keep};
+    \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (-4.2,-0.85)
+      {page 3: skip};
+    % other columns: only the page covering the surviving rows 3-4 is read
+    \foreach \x in {-1.6, 1.0} {
+      \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (\x,0.85)
+        {page 1: skip};
+      \node[liPruned, minimum width=2.2cm, minimum height=0.65cm] at (\x,0.0)
+        {page 2: read};
+      \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (\x,-0.85)
+        {page 3: skip};
+    }
+    \node[liNote, anchor=west, text width=2.5cm] at (2.8,0)
+      {The live row range is rows 3--4; other columns read only pages overlapping it.};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \source{Parquet page-index documentation: ``Once rows of a column are skipped, the
+  corresponding rows in the other columns have to be skipped'' (\cite{parquet-pageindex}).}
+  \note{The subtle point of page skipping: pruning happens in the predicate column, but a row
+  is spread across columns. A matching page in order\_date gives a row range (for toy rows 3--4).
+  The OffsetIndex of the other columns maps those row numbers to pages; only pages whose
+  first-row range overlaps are read. The Parquet docs explicitly say rows skipped in one column
+  must be skipped in the others, and OffsetIndexes for a row group are stored together. The
+  diagram is toy data, shaped to show alignment. Likely question: "What if a page in another
+  column spans rows 2--5?" Then it overlaps rows 3--4 and is read; alignment is by row range,
+  not by value. Timing: 1.25 min.}
+\end{frame}
+
+\begin{frame}{What page pruning saves and what it costs}
+  \small
+  The \newterm{net benefit} is the bytes saved by skipping data pages minus the extra bytes
+  paid to read the page index and any additional reads it causes. Report the net, never only
+  the gross saving.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[liPruned, text width=3.2cm, align=center, minimum height=1.7cm] (save) at (-4.3,0.4)
+      {\textbf{saved}\\data-page bytes\\decoded rows\\requests};
+    \node[liCost, text width=3.2cm, align=center, minimum height=1.7cm] (cost) at (4.3,0.4)
+      {\textbf{paid}\\ColumnIndex + OffsetIndex bytes\\extra small reads\\paid whenever a file is opened};
+    \node[liNeutral, draw=liNeutral, text width=2.0cm, align=center, minimum height=1.0cm] (net) at (0,0.4)
+      {\textbf{net benefit}};
+    \draw[liArrow] (save) -- (net);
+    \draw[liArrow] (cost) -- (net);
+    \node[liCost, text width=7.4cm, align=center, below=8mm of net]
+      {If index bytes exceed data saved, the net is negative --- even though pages were
+       skipped.};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{Paying a small lookup fee to skip opening large boxes: the fee is worthwhile only
+  when the boxes you skip are bigger than the fee.}{the fee is paid whenever a file is opened,
+  even if the page index proves nothing skippable, and index bytes are not free.}
+
+  \note{This slide sets up RQ3. Page pruning is not free: reading the ColumnIndex and
+  OffsetIndex costs bytes, Thrift decoding costs CPU, reads can become smaller and more
+  numerous, and the index is fetched for every opened file whether or not it prunes. So the
+  right metric is net bytes (L3 total vs L1 total) and rows decoded. The toy scale tells the
+  audience to expect a trade-off, not a free win. Likely question: "How big is the index
+  really?" We measure it next on the status-quo slide and in results. Timing: 1.0 min.}
+\end{frame}
+
+\begin{frame}{The verified status quo: writers and readers}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}p{0.25\textwidth}p{0.34\textwidth}p{0.31\textwidth}@{}}
+    \hline
+    \textbf{Engine / writer} & \textbf{Reads page index?} & \textbf{Emits page index?}\\
+    \hline
+    Trino 484 & Yes: Iceberg connector wires the column index into its Parquet reader
+      \cite{trino484src} &
+      No: \WriterTrinoChunksWithColumnIndex{} of \WriterTrinoChunks{} sampled chunks\\
+    Spark / Iceberg 1.12.0 & No: Iceberg's own Parquet reader filters row groups only
+      \cite{iceberg-parquet-1120-src} &
+      Yes: \WriterSparkChunksWithColumnIndex{} of \WriterSparkChunks{} sampled chunks,
+      \WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\% of data-chunk bytes\\
+    DuckDB 2.0 & Yes: reads and writes the page index \cite{duckdb-parquet-overview} & Yes\\
+    Amazon Athena & Supports Parquet column indexing on Iceberg tables
+      \cite{athena-docs-colindex,athena-release-notes-2025} & n/a (reader feature)\\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  Writers disagree on whether the page index exists at all, and readers disagree on whether
+  they use it. That gap is why we measure when it pays.
+
+  \source{Writer counts from \texttt{paper/data/writer-study.csv} via generated macros; engine
+  facts from verified references in \texttt{paper/refs.bib}.}
+  \note{This is the verified status quo; every cell traces to a source in the paper's claims
+  ledger. Measured on our stack: Trino 484 wrote no ColumnIndex/OffsetIndex on any of 80
+  sampled chunks; Spark/Iceberg 1.12.0 wrote both on all 80 sampled chunks, costing
+  0.107--0.112\% of data-chunk bytes. For readers: Trino 484's Iceberg connector wires the
+  column index in; Iceberg's own reader (used by Spark/Iceberg) only filters row groups; DuckDB
+  2.0 reads and writes it; Athena supports column indexing on Iceberg tables. Likely question:
+  "Is Trino's connector option documented?" The paper verified it from pinned Trino 484
+  source; the connector docs page does not mention the option. Timing: 1.0 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Research questions in plain words}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[liPruned, text width=0.9\linewidth, align=left]
+          {\textbf{RQ1 --- benefit:} how much extra data can page pruning skip beyond file and
+           row-group pruning?};
+      \end{tikzpicture}
+      \vspace{2mm}
+      \begin{tikzpicture}
+        \node[liParquet, text width=0.9\linewidth, align=left]
+          {\textbf{RQ2 --- dependence:} how does the benefit change with layout, page/row-group
+           and file size, predicate type and selectivity?};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[liCost, text width=0.9\linewidth, align=left]
+          {\textbf{RQ3 --- cost:} what does the page index cost, and is the net benefit
+           positive?};
+      \end{tikzpicture}
+      \vspace{2mm}
+      \begin{tikzpicture}
+        \node[liIceberg, text width=0.9\linewidth, align=left]
+          {\textbf{RQ4 --- status quo:} what do stock engines and writers do today, and where
+           is the gap?};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+
+  \medskip
+  \textbf{RQ5 --- design (discussed, not claimed):} could page bounds live in Iceberg-side
+  metadata (for example an Iceberg Puffin side file) so planning can prune into byte ranges?
+  Puffin documents two blob types with no custom-type rule \cite{iceberg-puffin}; we discuss
+  it as design only.
+
+  \note{State the research questions in the audience's terms. RQ1: beyond the typical Iceberg
+  baseline of file plus row-group pruning, what does L3 add? RQ2: dependence on layouts,
+  physical tuning and selectivity. RQ3: cost side and net benefit. RQ4: what stock engines and
+  writers actually do. RQ5 is a design discussion, not a claim: Puffin has two documented blob
+  types and no custom-type rule, so we do not claim an engine consumes a sidecar. Likely
+  question: "Why not just tune page size?" That is RQ2; results later show smaller page limits
+  cost more index bytes than they save on SF1. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\begin{frame}{How we measured: a profiler for I/O}
+  \small
+  A Scala scan harness toggles the pruning levels on the same files: L1 (Iceberg files)
+  $\to$ L2 (+ footer row-group stats) $\to$ L3 (+ page index via the Java Parquet library's
+  \texttt{ColumnIndexFilter}). A counting stream records bytes, read calls, pages and rows.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[liNeutral, text width=1.5cm, align=center] (sql) at (-5.0,1.0) {predicate\\+ layout};
+    \node[liIceberg, text width=1.9cm, align=center] (plan) at (-2.7,1.0) {Iceberg Java\\API (\texttt{TableScan})\\L1};
+    \node[liParquet, text width=1.9cm, align=center] (read) at (-0.4,1.0) {Parquet\\reader\\L2 $\to$ L3};
+    \node[liPruned, text width=1.9cm, align=center] (cnt) at (1.9,1.0) {counting stream\\bytes / calls\\pages / rows};
+    \draw[liArrow] (sql) -- (plan);
+    \draw[liArrow] (plan) -- (read);
+    \draw[liArrow] (read) -- (cnt);
+    \node[liPruned, text width=4.4cm, align=left] (g1) at (-3.5,-0.5)
+      {\textbf{\newterm{correctness gate}:} every level returns the full-scan row count};
+    \node[liIceberg, text width=4.6cm, align=left] (g2) at (1.7,-0.5)
+      {\textbf{\newterm{accounting gate}:} bytes $=$ footer $+$ index $+$ data; L1 data bytes
+       $=$ footer-declared chunk sizes};
+  \end{tikzpicture}
+  \par\smallskip
+  {\centering\scriptsize\color{liNeutral}Schematic of the harness --- design, not a measurement\par}
+  \end{center}
+
+  \analogy{A profiler that counts allocations instead of a stopwatch: deterministic counts on
+  a laptop beat noisy wall-clock time.}{we count read calls on the stream, not HTTP requests,
+  and local object storage has no network latency; latency is measured separately with Trino.}
+
+  \note{The harness is a profiler for I/O. It uses the real Iceberg Java TableScan to plan
+  files at L1, then a parquet-mr reader with options toggled for L2 and L3; L3 delegates to
+  parquet-mr's own ColumnIndexFilter. An instrumented stream counts bytes fetched and read
+  calls; counters record pages and rows decoded. Two gates on every run: correctness (every
+  level equals the full-scan row count) and accounting (bytes partition into footer + index +
+  data, and L1 data bytes equal footer-declared chunk sizes from an independent uncounted
+  pass). Why counts, not wall clock: a fanless laptop has thermal noise and local object
+  storage has no latency; hardware-independent counters are the primary evidence. Likely
+  question: "Can the harness cheat on correctness?" It evaluates predicates itself and runs
+  the full scan as L0 baseline, plus cross-checks Trino counts. Timing: 1.0 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Recap: Section 5}
+  \recapbox{A page index adds per-page bounds and locations; it can skip pages and decode less
+  but costs index bytes, so we measure net bytes and rows under two hard gates.}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liParquet] (p) {pages + bounds};
+    \node[liPruned, right=of p] (s) {skip};
+    \node[liCost, right=of s] (c) {index bytes};
+    \node[liIceberg, right=of c] (g) {gates};
+    \draw[liArrow] (p) -- (s);
+    \draw[liArrow] (s) -- (c);
+    \draw[liArrow] (c) -- (g);
+  \end{tikzpicture}
+  \end{center}
+  \note{Recap: ColumnIndex and OffsetIndex; cross-column row ranges; net benefit; the verified
+  status quo; the harness and gates. Next section briefly explains what LakeIndex is as an
+  engineering system, then we show the measured results. Timing: 0.5 min.}
+\end{frame}
+\fi

@@ -1,0 +1,192 @@
+% Section 6 — What we built: LakeIndex in plain words (slides 39-43).
+
+\ifshort\else
+\begin{frame}{Where we are: what \newterm{LakeIndex} is}
+  \progress{6}
+  \small
+  \newterm{LakeIndex} is a storage optimization layer for Iceberg tables: it reads table
+  metadata and observed query workload, recommends layout improvements, and applies them
+  safely. It is \textbf{not} a database, SQL engine, catalog replacement or new file format.
+
+  It has five parts: metadata sync, workload ingest, an \newterm{advisor}, a maintenance
+  worker, and a \newterm{benchmark} pipeline.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize,
+      part/.style={liBox, text width=1.85cm, align=center, minimum height=0.95cm}]
+    \node[liIceberg, part, text width=1.7cm] (sync) at (-4.9,0.6) {metadata sync};
+    \node[liIceberg, part, text width=1.7cm] (wl) at (-2.45,0.6) {workload ingest};
+    \node[liParquet, part, text width=1.7cm] (adv) at (0,0.6) {advisor\\plan};
+    \node[liPruned, part, text width=1.7cm] (maint) at (2.45,0.6) {maintenance\\apply plan};
+    \node[liNeutral, part, text width=1.7cm] (bench) at (4.9,0.6) {benchmark\\before / after};
+    \draw[liArrow] (sync) -- (wl);
+    \draw[liArrow] (wl) -- (adv);
+    \draw[liArrow] (adv) -- (maint);
+    \draw[liArrow] (maint) -- (bench);
+  \end{tikzpicture}
+  \par\smallskip
+  {\centering\scriptsize\color{liNeutral}Schematic of the system --- design, not a measurement\par}
+  \end{center}
+
+  \analogy{A linter or optimizer for table layout: it analyzes, proposes changes and leaves
+  execution to you.}{LakeIndex does not execute queries, does not replace the catalog, and
+  changes only storage layout (sort / pack), never the data model.}
+
+  \note{Section 6 is the engineering context, kept short. LakeIndex is the project the paper
+  came from: it joins Iceberg metadata, Parquet physical layout and observed query workload to
+  recommend and safely apply sort or bin-pack rewrites. It is explicitly not a database, SQL
+  engine, catalog replacement or new file format. The diagram shows metadata sync, workload
+  ingest, advisor, maintenance worker, benchmark. PostgreSQL stores only LakeIndex operational
+  state; Iceberg metadata stays the authority. Analogy: a linter/optimizer; limit: it does not
+  run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's harness
+  and findings are about Iceberg/Parquet engines in general; LakeIndex is the system context
+  and the safe-rewrite story. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{The advisor: which sort order is worth it?}
+  \small
+  The advisor combines three inputs --- Iceberg metadata, Parquet physical layout and observed
+  query workload --- in an explainable cost model. Thresholds come from \newterm{policy} files;
+  there is no machine learning. Its output is a plan with the exact source snapshot it was
+  computed from.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=5mm]
+    \node[liIceberg, text width=2.3cm, align=center] (meta) at (-4.6,1.15) {Iceberg metadata\\snapshots, bounds};
+    \node[liParquet, text width=2.3cm, align=center] (par) at (-4.6,0) {Parquet layout\\groups, pages, sizes};
+    \node[liNeutral, text width=2.3cm, align=center] (wl) at (-4.6,-1.15) {observed workload\\filters, frequencies};
+    \node[liParquet, text width=2.5cm, align=center] (adv) at (-0.7,0)
+      {\textbf{advisor}\\explainable cost model\\policy thresholds};
+    \node[liIceberg, text width=2.8cm, align=center] (plan) at (2.7,0)
+      {\textbf{plan}\\action + reason\\source snapshot};
+    \draw[liArrow] (meta) -- (adv);
+    \draw[liArrow] (par) -- (adv);
+    \draw[liArrow] (wl) -- (adv);
+    \draw[liArrow] (adv) -- (plan);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  A plan is a proposal: which table, which sort order, why, and how confident.
+
+  \note{Explain the advisor in one breath: inputs are Iceberg metadata, Parquet layout and the
+  observed workload; the cost model is explainable and policy-driven; no ML. The plan records
+  the source snapshot and the reason so a human can review it; `advisor plan` is dry-run by
+  default. Toy diagram. Likely question: "Why no ML?" Because the domain is constrained and an
+  explainable plan can be verified and safely rejected; the paper's advice is similarly
+  measurement-driven. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Safe rewrite: invariants software engineers recognize}
+  \small
+  LakeIndex applies layout changes as a two-phase plan and apply. The invariants are the part
+  of the system aimed squarely at engineers:
+
+  \begin{itemize}
+    \item \textbf{Plan then apply:} the plan records the exact source snapshot; before commit
+      the table must still match it, otherwise replan or fail safely.
+    \item \textbf{Never change results:} same rows and delete semantics; \newterm{partition}
+      specs, schema IDs and sort-order metadata are preserved.
+    \item \textbf{Never delete live files:} files referenced by any live snapshot, branch or
+      tag stay.
+    \item \textbf{No blind retry:} an incompatible change fails safely; commits are not
+      retried blindly.
+  \end{itemize}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liIceberg, text width=1.7cm, align=center] (plan) {plan\\\texttt{(snapshot S)}};
+    \node[liIceberg, text width=2.0cm, align=center, right=of plan] (check) {verify table\\still matches S};
+    \node[liPruned, text width=1.7cm, align=center, right=of check] (apply) {apply\\commit};
+    \node[liCost, text width=1.9cm, align=center, below=of check] (fail) {replan / fail safely};
+    \draw[liArrow] (plan) -- (check);
+    \draw[liArrow] (check) -- (apply);
+    \draw[liArrow] (check) -- node[right, font=\tiny] {changed} (fail);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{Immutable snapshots plus compare-and-swap, idempotence and referential integrity.}
+  {enforced by code and tests, not automatic database properties.}
+
+  \note{This is where software engineers should nod: plan then apply, record the source
+  snapshot, verify before commit, fail safely on concurrent change, never delete files that
+  any live snapshot/branch/tag may reference, preserve delete semantics and partition/schema/
+  sort-order metadata. Compare to CAS and referential integrity; limit: it is code-enforced
+  with tests, and rewriting is a job with real I/O. Likely question: "What if someone else
+  commits between plan and apply?" The snapshot check catches it; we replan or fail, never
+  silently overwrite. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Benchmark pipeline: proving it end to end}
+  \small
+  The project also has a staged benchmark pipeline: profile a baseline table, let the advisor
+  propose an action, copy and rewrite into an optimized table, run paired queries against both
+  variants, check result equivalence, and write a report under a hard deadline.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm,
+      st/.style={liBox, text width=1.45cm, align=center, minimum height=1.25cm}]
+    \node[liNeutral, st] (s1) at (-5.2,0) {profile\\baseline};
+    \node[liIceberg, st] (s2) at (-3.5,0) {sync +\\advisor plan};
+    \node[liParquet, st] (s3) at (-1.8,0) {copy + safe\\rewrite};
+    \node[liPruned, st] (s4) at (-0.1,0) {paired\\query runs};
+    \node[liIceberg, st] (s5) at (1.6,0) {equivalence\\check};
+    \node[liNeutral, st] (s6) at (3.3,0) {report\\under deadline};
+    \draw[liArrow] (s1) -- (s2);
+    \draw[liArrow] (s2) -- (s3);
+    \draw[liArrow] (s3) -- (s4);
+    \draw[liArrow] (s4) -- (s5);
+    \draw[liArrow] (s5) -- (s6);
+    \node[liNote, text width=6.2cm, below=6mm of s3]
+      {Correctness is a gate: if results differ, the run fails and no speedup is reported.};
+  \end{tikzpicture}
+  \par\smallskip
+  {\centering\scriptsize\color{liNeutral}Schematic of the pipeline --- design, not a measurement\par}
+  \end{center}
+
+  \analogy{A staging pipeline with a regression test: if the optimized variant returns
+  different results, the change is rejected regardless of how fast it was.}{this is a
+  maintenance-job benchmark, not a full database benchmark; it measures a bounded workload on
+  one machine.}
+
+  \note{Close the engineering section with the benchmark pipeline. It proves the whole idea
+  end to end: profile baseline, sync and advisor plan, make a physical copy, rewrite sorted
+  with Spark, run paired queries on both variants, check result equivalence, write a report
+  under a hard deadline. Correctness is a gate; a speedup without equal results is not a
+  result. The schematic is not a measurement. Likely question: "Is this the same as the paper's
+  harness?" No: the paper harness counts I/O deterministically to answer a research question;
+  the project benchmark is an end-to-end maintenance evaluation. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Recap: Section 6}
+  \recapbox{LakeIndex turns metadata and workload into a reviewed layout plan and applies it
+  safely, with correctness and live-file invariants treated as non-negotiable.}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liIceberg] (a) {sync};
+    \node[liIceberg, right=of a] (b) {workload};
+    \node[liParquet, right=of b] (c) {advisor};
+    \node[liPruned, right=of c] (d) {apply safely};
+    \node[liNeutral, right=of d] (e) {benchmark};
+    \draw[liArrow] (a) -- (b);
+    \draw[liArrow] (b) -- (c);
+    \draw[liArrow] (c) -- (d);
+    \draw[liArrow] (d) -- (e);
+  \end{tikzpicture}
+  \end{center}
+  \note{One sentence recap of the system. The point of this section is context for the paper:
+  the research question is about a real maintenance decision, and safe application is an
+  engineering problem with invariants. Next section gives the measured results. Timing:
+  0.5 min.}
+\end{frame}
+\fi

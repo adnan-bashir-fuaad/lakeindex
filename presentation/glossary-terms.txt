@@ -1,0 +1,51 @@
+# Glossary terms checked by scripts/slides-lint.sh: the first occurrence in the main
+# sections must be inside \newterm{...}. One term per line; lines starting with # are ignored.
+# Common English words are not listed; every listed term is a technical term of the talk.
+Toy example
+data lake
+Iceberg
+Parquet
+page
+page index
+pruning
+object storage
+transactional workload
+analytical workload
+columnar storage
+row group
+column chunk
+footer
+compression
+encoding
+min/max statistics
+predicate
+selectivity
+snapshot
+manifest list
+manifest
+catalog
+query engine
+scan planning
+delete file
+partition
+sort order
+compaction
+small-files problem
+false positive
+false negative
+ColumnIndex
+OffsetIndex
+net benefit
+rewrite
+maintenance
+LakeIndex
+advisor
+policy
+correctness gate
+accounting gate
+benchmark
+Polaris
+Trino
+Spark
+metadata
+z-order

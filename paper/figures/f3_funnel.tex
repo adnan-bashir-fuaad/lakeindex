@@ -6,9 +6,9 @@
   \node[box] (l1) {L1 files: \PilotSortedPointFilesPages{} pages,
     \PilotSortedPointFilesRows{} rows decoded,\\
     \PilotSortedPointFilesBytes{} bytes fetched};
-  \node[box, below=2.5mm of l1] (l2) {L2 row groups: one row group per file survives\\
+  \node[box, below=5mm of l1] (l2) {L2 row groups: one row group per file survives\\
     (same pages, rows and bytes at this geometry)};
-  \node[box, below=2.5mm of l2] (l3) {L3 pages: \PilotSortedPointPagesPages{} page,
+  \node[box, below=5mm of l2] (l3) {L3 pages: \PilotSortedPointPagesPages{} page,
     \PilotSortedPointPagesRows{} rows decoded,\\
     \PilotSortedPointPagesBytes{} bytes fetched\\
     (of which \PilotSortedPointPagesIndexBytes{} are index bytes)};

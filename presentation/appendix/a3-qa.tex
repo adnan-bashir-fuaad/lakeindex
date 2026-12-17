@@ -1,0 +1,48 @@
+% Appendix A8-A9 — anticipated questions with data-backed answers.
+
+\begin{frame}{Appendix: backup Q\&A 1 --- performance and layout}
+  \small
+  \begin{description}\setlength{\itemsep}{3pt}
+    \item[Q. Is sorting alone enough?]
+      Sorting is the dominant layout factor and raises the L1 baseline; page pruning still
+      cuts decode and bytes on top of it for selective/correlated predicates, but loses bytes
+      at high selectivity.
+    \item[Q. Why not shrink pages?]
+      Point L3 totals become \SweepPrlFiveKPointPagesBytes{} B at 5,000 and
+      \SweepPrlTwoKPointPagesBytes{} B at 2,000, versus \SweepSortedPointPagesBytes{} B at the
+      default; index bytes grow from \PilotSortedPointPagesIndexBytes{} to
+      \SweepPrlFiveKPointPagesIndexBytes{} B at 5,000.
+    \item[Q. What about row-group size and file size?]
+      With 4\,MiB row groups L2 prunes before L3 (point \SweepRgFourMPointFilesBytes{} $\to$
+      \SweepRgFourMPointRgsBytes{} $\to$ \SweepRgFourMPointPagesBytes); with 128\,MiB files L3
+      recovers much of weaker L1 pruning (\SweepBigFilePointFilesBytes{} $\to$
+      \SweepBigFilePointPagesBytes, index \SweepBigFilePointPagesIndexBytes).
+    \item[Q. Does z-order replace sorting?]
+      Z-order helps conjunctions (\SweepZorderConjFilesBytes{} $\to$ \SweepZorderConjPagesBytes{}
+      B) but weakens single-column file pruning (\SweepZorderPointFilesBytes{} at L1).
+  \end{description}
+  \note{Anticipated performance questions, answered only with macros from the committed
+  summaries. For layout trade-offs keep pointing back to RQ2; do not invent a universal best
+  layout.}
+\end{frame}
+
+\begin{frame}{Appendix: backup Q\&A 2 --- method and correctness}
+  \small
+  \begin{description}\setlength{\itemsep}{3pt}
+    \item[Q. Why should I trust the byte counts?]
+      Two gates run on every scan: correctness (every level equals the full-scan row count) and
+      accounting (bytes = footer + index + data; L1 data bytes = footer-declared chunk sizes).
+      Both are green on all \SweepRows{} sweep rows.
+    \item[Q. Why count bytes instead of only wall-clock time?]
+      Deterministic counters are hardware-independent; a fanless laptop thrashes thermally. We
+      also report a stock-Trino end-to-end latency as a secondary signal.
+    \item[Q. Doesn't local RustFS invalidate latency claims?]
+      Bytes and rows are primary; local storage has no object-store latency, declared as a
+      threat. The object-store latency/bandwidth model was not run.
+    \item[Q. Does the index cost appear in the result?]
+      Yes: L3 includes ColumnIndex + OffsetIndex bytes and extra reads; we report net bytes
+      (L3 minus L1) and rows decoded separately.
+  \end{description}
+  \note{Anticipated method questions. Emphasise correctness/accounting gates, the deterministic
+  counters, and the explicitly declared local-storage limitation.}
+\end{frame}

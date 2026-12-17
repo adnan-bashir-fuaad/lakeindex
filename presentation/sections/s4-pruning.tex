@@ -1,0 +1,295 @@
+% Section 4 — The pruning ladder (slides 24-31).
+
+\begin{frame}{Where we are: the pruning ladder}
+  \progress{4}
+  \small
+  A query narrows the data it must read at several levels, each using a different piece of
+  metadata and often a different piece of software.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm,
+      lvl/.style={liBox, text width=1.75cm, align=center, minimum height=1.1cm}]
+    \node[liNeutral, lvl] (t) at (-5.6,0) {\textbf{table}\\\texttt{orders}};
+    \node[liIceberg, lvl] (f) at (-3.9,0) {\textbf{files}\\\textbf{L1}\\Iceberg manifests};
+    \node[liParquet, lvl] (rg) at (-2.0,0) {\textbf{row groups}\\\textbf{L2}\\footer stats};
+    \node[liPruned, lvl] (p) at (-0.1,0) {\textbf{pages}\\\textbf{L3}\\page index};
+    \node[liPruned, lvl] (r) at (1.8,0) {\textbf{rows}\\decoded\\by the reader};
+    \draw[liArrow] (t) -- (f);
+    \draw[liArrow] (f) -- (rg);
+    \draw[liArrow] (rg) -- (p);
+    \draw[liArrow] (p) -- (r);
+    \node[liNote, text width=4.4cm, align=left, anchor=west] at (2.9,0.15)
+      {At every level the question is: \emph{can this piece possibly contain a matching row?}
+       If no, skip it. If unsure, keep it.};
+  \end{tikzpicture}
+  \par\smallskip
+  {\centering\scriptsize\color{liNeutral}Schematic --- structure, not a measurement\par}
+  \end{center}
+
+  \analogy{Checking a book's index, then its table of contents, then the headings on each page.}
+  {unlike a book index, every rung here must be conservative: an uncertain level keeps the
+  data rather than skipping it.}
+
+  \note{This is the central teaching idea of the talk. A query starts with the whole table and
+  narrows: files are filtered by Iceberg manifests (L1), row groups by Parquet footer
+  statistics (L2), pages by the page index (L3), and finally rows are decoded by the reader.
+  Each level has a different owner and a different metadata source; slide annotations show
+  them. The schematic is structure only, not a measurement. Likely question: "Why not go
+  straight to rows?" Metadata only exists at these granularities, and finer metadata costs
+  bytes to store and read. Timing: 1.0 min.}
+\end{frame}
+
+\begin{frame}{Pruning step by step: files, then row groups}
+  \small
+  Take the running example: predicate window \texttt{2026-01-04 .. 2026-01-05}.
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[font=\small\bfseries, anchor=west] at (-6.4,2.2) {L1 --- file level (Iceberg manifests)};
+    \node[liSkippedLabel, minimum width=2.9cm, minimum height=0.65cm] (f1) at (-4.5,1.35)
+      {\texttt{f1} (01-01..01-02): skip};
+    \node[liPruned, minimum width=2.9cm, minimum height=0.65cm] (f2) at (-1.2,1.35)
+      {\texttt{f2} (01-03..01-06): keep};
+    \node[liNote, anchor=west, text width=3.0cm] at (1.5,1.35) {window misses \texttt{f1}};
+
+    \onslide<2->{
+      \node[font=\small\bfseries, anchor=west] at (-6.4,0.15)
+        {L2 --- row-group level inside \texttt{f2} (footer statistics)};
+      \node[liSkippedLabel, minimum width=2.9cm, minimum height=0.65cm] (ga) at (-4.5,-0.75)
+        {row group A (01-03): skip};
+      \node[liPruned, minimum width=2.9cm, minimum height=0.65cm] (gb) at (-1.2,-0.75)
+        {row group B (01-04..01-06): keep};
+      \node[liNote, anchor=west, text width=3.0cm] at (1.5,-0.75)
+        {only B overlaps the window};
+    }
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{Checking the shelf label first, then each box's label inside the shelf.}{file
+  statistics can be wide or stale-looking even when rows match; only a provable no-overlap
+  skips a file or row group.}
+
+  \note{Animate in two steps. Step 1: the manifest bounds skip file f1 because its dates are
+  01-01..01-02, outside the window; f2 survives. Step 2: inside f2, footer statistics describe
+  row group A (01-03 only) and B (01-04..01-06); A is skipped, B survives. This is the L1/L2
+  part of the funnel and both use min/max stats we already know. The toy values are invented to
+  show the mechanism. Likely question: "Why didn't f1 have a row group skip?" L1 already proved
+  it irrelevant, so there is no reason to open it. Timing: 1.25 min.}
+\end{frame}
+
+\begin{frame}{Pruning step by step: pages}
+  \small
+  On the surviving row group B (dates \texttt{01-04..01-06}), the page index records bounds
+  per page. With the same window \texttt{01-04..01-05}:
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[font=\small\bfseries, anchor=west] at (-6.5,2.3) {L3 --- page level (page index)};
+    \node[liParquet, minimum width=2.6cm] (p1) at (-4.7,1.4) {page 1: 01-04..01-04};
+    \node[liParquet, minimum width=2.6cm] (p2) at (-1.8,1.4) {page 2: 01-05..01-05};
+    \node[liParquet, minimum width=2.6cm] (p3) at (1.1,1.4) {page 3: 01-06..01-06};
+    \onslide<2->{
+      \node[liPruned, minimum width=2.6cm] at (-4.7,1.4) {page 1: keep};
+      \node[liPruned, minimum width=2.6cm] at (-1.8,1.4) {page 2: keep};
+      \node[liSkipped, minimum width=2.6cm] at (1.1,1.4) {};
+      \node[font=\tiny] at (1.1,1.4) {page 3: skip};
+      \node[liNote, below=7mm of p2] {Reading only pages 1 and 2 saves decoding page 3;
+        the page index itself costs index bytes to read.};
+    }
+    \node[liCost, text width=3.6cm, align=center, anchor=west] at (-0.6,-0.4)
+      {Who skips pages?\\the Parquet reader that understands\\the page index};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{Checking the first and last entry on each page of a ledger before reading the page.}
+  {pages are aligned by row ranges, and the page index is optional metadata: files without it
+  simply cannot do L3.}
+
+  \note{Step 3: the page index knows page 1 has 01-04 only, page 2 has 01-05 only, page 3 has
+  01-06 only, so pages 1 and 2 intersect the window and page 3 can be skipped. The reader
+  implementing L3 in our harness is parquet-mr's ColumnIndexFilter; the paper's L3 uses the
+  real library implementation. Note the cost side already visible: reading the page index
+  itself costs bytes, and files without it cannot prune pages. Toy data. Likely question:
+  "What if a page has mixed dates?" Then its range spans the mixed values and it may be kept;
+  sorting is what makes ranges narrow. Timing: 1.25 min.}
+\end{frame}
+
+\begin{frame}{Why sorting changes everything}
+  \small
+  A page can be skipped only if its value range misses the predicate window. Sorting by the
+  predicate column (changing the physical \newterm{sort order} of the rows) makes ranges narrow
+  and non-overlapping.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    % left panel: unsorted, every page spans the whole range
+    \node[font=\small\bfseries] at (-3.9,2.2) {unsorted};
+    \foreach \p/\y in {1/1.55, 2/0.95, 3/0.35, 4/-0.25} {
+      \node[liParquet, minimum width=4.5cm, minimum height=0.38cm] at (-3.9,\y)
+        {page \p: 01-01..01-06};
+    }
+    \fill[liPruned, fill opacity=0.22] (-4.35,1.85) rectangle (-3.75,-0.55);
+    \draw[liPruned!85!black, thick] (-4.35,1.85) -- (-4.35,-0.55);
+    \draw[liPruned!85!black, thick] (-3.75,1.85) -- (-3.75,-0.55);
+    \node[font=\tiny] at (-4.05,-0.75) {window};
+    \node[liNote] at (-3.9,-1.15) {all pages overlap $\to$ none skippable};
+
+    % right panel: sorted by order\_date; bars placed on a date axis
+    \node[font=\small\bfseries] at (2.0,2.2) {sorted by \texttt{order\_date}};
+    \draw[liNeutral!70, ->] (-0.25,-0.6) -- (5.25,-0.6);
+    \foreach \i/\d in {0/01-01, 1/01-02, 2/01-03, 3/01-04, 4/01-05, 5/01-06} {
+      \draw[liNeutral!70] (-0.1+\i,-0.65) -- (-0.1+\i,-0.55);
+      \node[font=\tiny, below] at (-0.1+\i,-0.68) {\d};
+    }
+    \node[font=\tiny, anchor=east] at (-0.35,1.55) {page 1};
+    \node[font=\tiny, anchor=east] at (-0.35,0.95) {page 2};
+    \node[font=\tiny, anchor=east] at (-0.35,0.35) {page 3};
+    \node[font=\tiny, anchor=east] at (-0.35,-0.25) {page 4};
+    \node[liSkipped, minimum width=1.0cm, minimum height=0.38cm] at (0.4,1.55) {};
+    \node[liSkipped, minimum width=1.0cm, minimum height=0.38cm] at (1.4,0.95) {};
+    \node[liPruned, minimum width=1.0cm, minimum height=0.38cm] at (3.4,0.35) {};
+    \node[liPruned, minimum width=1.0cm, minimum height=0.38cm] at (4.4,-0.25) {};
+    \fill[liPruned, fill opacity=0.22] (2.9,1.85) rectangle (3.9,-0.5);
+    \draw[liPruned!85!black, thick] (2.9,1.85) -- (2.9,-0.5);
+    \draw[liPruned!85!black, thick] (3.9,1.85) -- (3.9,-0.5);
+    \node[font=\tiny] at (3.4,2.0) {window};
+    \node[liNote] at (2.4,-1.15) {pages 1--2 outside $\to$ skip; pages 3--4 overlap $\to$ keep};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{An unsorted shelf forces you to check every box; a sorted shelf lets you jump to the
+  right range and skip the rest.}{sorting has to be created and kept up to date by rewriting
+  files; the diagram only shows the geometry, not measured ranges.}
+
+  \note{Left panel: all four pages have wide overlapping ranges, so no page can be skipped for
+  the window. Right panel: after sorting by order\_date, ranges are narrow and monotone; only
+  pages 3 and 4 intersect the window (00-04..00-05) while pages 1 and 2 can be skipped (the
+  drawing shows conceptual ranges). This is why sorting is the dominant layout factor in the
+  results. Analogy: sorted shelf; limit: sorting is not free and has to be maintained. Likely
+  question: "Does sorting help every query?" It helps predicates on the sort column or
+  correlated columns; an unrelated column may still be wide. Timing: 1.25 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{The \newterm{small-files problem} and file size}
+  \small
+  Many tiny files create the \newterm{small-files problem}: every file has its own footer and
+  open cost, and a tiny file gives a planner little to skip. \newterm{Compaction} (a
+  \newterm{rewrite} job) packs small files into larger ones; \newterm{maintenance} is the
+  general name for these background table jobs.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    \foreach \i/\y in {1/1.5, 2/1.05, 3/0.6, 4/0.15} {
+      \node[liCost, minimum width=0.75cm, minimum height=0.3cm] at (-5.2+\i*0.5,\y) {};
+    }
+    \node[font=\tiny, align=center] at (-4.45,2.1) {many tiny files};
+    \draw[liArrow] (-3.2,0.8) -- (-2.0,0.8) node[midway, above, font=\tiny] {compaction / rewrite};
+    \node[liParquet, minimum width=2.6cm, minimum height=1.75cm] at (-0.4,0.8) {};
+    \node[font=\tiny, align=center] at (-0.4,0.8) {fewer larger files\\with row groups\\and pages};
+    \node[liNote, anchor=west, text width=4.8cm] at (1.5,0.8)
+      {Larger files improve file-level pruning and give pages room to pay off; too many small
+       files amplify per-file overhead and requests.};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{LSM-tree compaction merges small sorted runs into larger ones.}{table compaction is
+  an explicit maintenance job with its own snapshot and commit, not an automatic background
+  merge inside a database engine.}
+
+  \note{Tie layout to operations. Object storage charges per request and each Parquet file
+  needs a footer read; thousands of tiny files mean thousands of extra opens and fewer useful
+  ranges. Compaction/rewrite reads old files and writes new larger ones; it is maintenance. Our
+  benchmark's rewrite changes file layout and sort order. Analogy: LSM-tree compaction; limit:
+  this is an explicit table job. Likely question: "How big should files be?" Trade-off: bigger
+  files improve file-level pruning but make page-level work more important; the paper tests
+  several sizes. Timing: 0.75 min.}
+\end{frame}
+\fi
+
+\begin{frame}{False positives are fine; false negatives are bugs}
+  \small
+  Pruning can err in two directions:
+  \begin{itemize}
+    \item \newterm{false positive}: keeps a chunk with no match --- extra work, still correct.
+    \item \newterm{false negative}: skips a chunk that has a match --- wrong results;
+      unacceptable.
+  \end{itemize}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm, scale=0.92, transform shape]
+    \node[liIceberg, text width=2.7cm, align=center] (st) {statistics present and exact?};
+    \node[liPruned, text width=2.0cm, align=center, below left=6mm and -4mm of st] (yes) {compare bounds};
+    \node[liNeutral, text width=2.0cm, align=center, below right=6mm and -4mm of st] (no) {keep the chunk};
+    \node[liPruned, text width=2.1cm, align=center, below=of yes] (skip) {disjoint $\to$ skip};
+    \node[liCost, text width=2.1cm, align=center, right=of skip] (keep) {overlap/unsure $\to$ keep};
+    \draw[liArrow] (st) -- node[left, font=\tiny] {yes} (yes);
+    \draw[liArrow] (st) -- node[right, font=\tiny] {missing/truncated/null/NaN} (no);
+    \draw[liArrow] (yes) -- node[left, font=\tiny] {} (skip);
+    \draw[liArrow] (yes) -- node[right, font=\tiny] {} (keep);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  Conservative rule: NULL (missing) and NaN (not-a-number) never satisfy a comparison;
+  missing, truncated or inexact statistics never prove irrelevance.
+
+  \analogy{A Bloom filter or cache invalidation: false hits cost work; false misses return
+  wrong answers.}{here no false negative is tolerated, so uncertain metadata always keeps the
+  chunk.}
+
+  \note{Make correctness feel like an engineering invariant. False positives waste work;
+  false negatives lose rows. The flow: only exact, present statistics that prove disjointness
+  can skip; missing/truncated/null/NaN cases keep. NULL and NaN never satisfy a comparison.
+  This mirrors cache invalidation/Bloom filters where false positives cost work; the limit is
+  that no false negatives are tolerated at all. Likely question: "What does truncated mean?"
+  Parquet writers may store a shortened string bound; if the bound is not an exact upper/lower
+  bound, our evaluator refuses to prune. Timing: 1.0 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Recap: Section 4}
+  \recapbox{Pruning is a ladder of metadata checks from table to files to row groups to pages;
+  sorting tightens page ranges, and conservative rules keep the result correct.}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liIceberg] (f) {files (L1)};
+    \node[liParquet, right=of f] (rg) {row groups (L2)};
+    \node[liPruned, right=of rg] (p) {pages (L3)};
+    \node[liPruned, right=of p] (r) {rows};
+    \draw[liArrow] (f) -- (rg);
+    \draw[liArrow] (rg) -- (p);
+    \draw[liArrow] (p) -- (r);
+  \end{tikzpicture}
+  \end{center}
+  \note{Recap the ladder and the two key ideas: each level uses metadata to skip; sorting is
+  what makes page ranges narrow enough to matter. Next section explains the page index itself
+  and our measurement approach. Timing: 0.5 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Check your understanding (Section 4)}
+  \small
+  \begin{itemize}
+    \item \textbf{Q1.} Which pruning level uses Iceberg manifests, and which uses Parquet
+      footer statistics?
+      \onslide<2->{\par\textbf{Answer.} L1 (files) uses Iceberg manifests; L2 (row groups)
+      uses Parquet footer statistics; L3 (pages) uses the page index.}
+    \item \textbf{Q2.} Why does sorting by the predicate column make page pruning effective?
+      \onslide<2->{\par\textbf{Answer.} Sorted pages have narrow, non-overlapping ranges, so
+      most pages fall outside the predicate window; unsorted pages overlap.}
+    \item \textbf{Q3.} A reader skips a page that actually has a matching row. Which kind of
+      error is that?
+      \onslide<2->{\par\textbf{Answer.} A false negative --- a correctness bug. Keeping an
+      irrelevant page is only a false positive (wasted work).}
+  \end{itemize}
+  \note{Quiz answers. Q1 map levels to metadata. Q2 sorting narrows ranges. Q3 false negative =
+  wrong result. Ask the room before revealing; likely someone asks how the harness enforces
+  this, which is exactly the gate we show next. Timing: 0.75 min.}
+\end{frame}
+\fi

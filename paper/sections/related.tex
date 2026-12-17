@@ -1,4 +1,5 @@
 \section{Related Work}
+\label{sec:related}
 
 \emph{Lakehouse architecture and table formats.} The lakehouse vision~\cite{armbrust2021lakehouse}
 argues for open columnar storage with transactional metadata and auxiliary structures for
@@ -29,5 +30,5 @@ clustering~\cite{iceberg-spark-procedures}.
 
 \paragraph{Gap.} No public measurement establishes how much additional data page-level pruning
 skips beyond Iceberg file-level plus Parquet row-group pruning on Iceberg tables---as a
-function of layout, sizing and selectivity---nor its net cost after index bytes; our harness,
-gates and sweep close that gap.
+function of layout, sizing and selectivity---nor its net cost after index bytes; our gated
+measurement study closes that gap.

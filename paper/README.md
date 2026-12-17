@@ -40,8 +40,14 @@ pdflatex -interaction=nonstopmode -halt-on-error -file-line-error main.tex
 pdflatex -interaction=nonstopmode -halt-on-error -file-line-error main.tex
 ```
 
-`make slides` builds `presentation/slides.tex` the same way. `make paper-smoke` builds the four
-smoke documents. `make paper-clean` removes LaTeX artifacts and PDFs under `paper/` and
+`make slides` builds the long explanatory talk `presentation/slides.tex` the same way;
+`make slides-short` builds its `\ifshort` ~20-minute path, `make slides-handout` builds the
+handout + speaker-notes PDF, and `make slides-lint` checks frame notes, glossary first-use
+order and placeholder markers. `make slides-script` regenerates `presentation/talk-script.md`
+from the speaker notes (the Bengali translation is `presentation/talk-script.bn.md`). The talk
+contract is `presentation/BRIEF.md`, outline `presentation/OUTLINE.md`, teach-back
+`presentation/TEACHBACK.md`, review `presentation/REVIEW.md`. `make paper-smoke` builds the
+four smoke documents. `make paper-clean` removes LaTeX artifacts and PDFs under `paper/` and
 `presentation/`.
 
 Constraints: BibTeX, not biber; no shell-escape packages (no `minted`; use `listings`); no

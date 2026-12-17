@@ -1,0 +1,27 @@
+% Shared TikZ styles for the talk (and reusable by paper figures).
+% Colors are defined in preamble/theme.tex.
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,patterns,decorations.pathreplacing,shapes.misc}
+
+\tikzset{
+  liArrow/.style={-{Stealth[length=2.2mm]}, thick},
+  liTinyArrow/.style={-{Stealth[length=1.6mm]}, thick},
+  liBox/.style={draw, rounded corners=1.5pt, align=center, inner sep=3pt},
+  liIceberg/.style={liBox, draw=liIceberg, fill=liLightIceberg, thick},
+  liParquet/.style={liBox, draw=liParquet!85!black, fill=liLightParquet, thick},
+  liPruned/.style={liBox, draw=liPruned!85!black, fill=liLightPruned, thick},
+  liCost/.style={liBox, draw=liCost, fill=liLightCost, thick},
+  liNeutral/.style={liBox, draw=liNeutral, fill=white!96!black},
+  liNote/.style={font=\scriptsize, text=liNeutral, align=center},
+  liRow/.style={draw=liNeutral, fill=white, minimum height=4.6mm, inner sep=2pt,
+    font=\scriptsize\ttfamily},
+  liHead/.style={draw=liNeutral, fill=black!8, minimum height=4.6mm, inner sep=2pt,
+    font=\scriptsize\ttfamily\bfseries},
+  liSkipped/.style={draw=liPruned!85!black, fill=liPruned!18, pattern=north east lines,
+    pattern color=liPruned!70!black},
+  liSaved/.style={draw=liPruned!85!black, fill=liPruned!22, thick},
+}
+
+% Skipped cell with a readable label (dashed outline + light fill instead of hatching).
+\tikzset{
+  liSkippedLabel/.style={liBox, draw=liPruned!85!black, dashed, thick, fill=liPruned!10},
+}

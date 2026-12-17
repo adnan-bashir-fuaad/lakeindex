@@ -1,4 +1,5 @@
 \section{Background and Pruning Levels}
+\label{sec:background}
 
 \paragraph{Iceberg metadata.} An Iceberg table's metadata points to a manifest list and
 manifests, which record data files together with per-column bounds and counts. The table
@@ -10,9 +11,9 @@ specification documents only two blob types and no custom-type rule~\cite{iceber
 
 \paragraph{Parquet page index.} The Parquet page index is optional chunk metadata stored near
 the footer: a ColumnIndex with per-page min/max bounds (possibly truncated) and an OffsetIndex
-with page locations. Readers binary-search ordered columns or scan bounds sequentially for
-unordered ones, and a reader supporting ColumnIndex should not also use page statistics
-\cite{parquet-pageindex}.
+with page locations. Readers binary-search the bounds for ordered columns and scan them
+sequentially for unordered ones. A reader that supports the ColumnIndex should not also use
+page statistics \cite{parquet-pageindex}.
 
 \begin{figure}[t]
 \centering

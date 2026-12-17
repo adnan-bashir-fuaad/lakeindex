@@ -1,18 +1,20 @@
 \section{Conclusion}
+\label{sec:conclusion}
 
 We asked when Parquet page indexes help Apache Iceberg and answered it with a gated
 I/O-accounting harness, a factor sweep on TPC-H SF1 and SF10, and the NYC TLC taxi dataset.
-Page-level pruning cuts rows decoded by up to 97\% and bytes by 24--80\% for selective or
-correlated predicates on sorted or time-ordered files whose writers emit page indexes; but the
-byte-level net benefit turns negative at 10\% or higher selectivity, on uncorrelated columns,
-and wherever page indexes are absent. Writer support is the first obstacle: Trino 484 writes
-no page indexes while Spark/Iceberg writes them on every chunk, and stock Trino 484 already
-page-prunes on Spark-written files. Emitting page indexes by default, sorting filtered columns,
-and keeping default page geometry are the practical levers.
+Page-level pruning cuts rows decoded by up to \SweepSortedPointRowsReducedPct\% and bytes by
+\SweepSortedPointSavedPct--\SweepReceiptSavedPct\% for selective or correlated predicates on
+sorted or time-ordered files whose writers emit page indexes; but the byte-level net benefit
+turns negative at 10\% or higher selectivity on SF1, on uncorrelated columns, and wherever
+page indexes are absent. Writer support is the first obstacle: Trino 484 writes no page indexes
+while Spark/Iceberg writes them on every chunk, and stock Trino 484 already page-prunes on
+Spark-written files but not on Trino-written ones, which carry no page index. Emitting page
+indexes by default, sorting filtered columns, and keeping default page geometry are the
+practical levers.
 
 \paragraph{Reproducibility.} All numbers in this paper are generated from committed CSV
-summaries in \texttt{paper/data/} through \texttt{paper/data/numbers.tex}; the experiment
-harness is the Scala module \texttt{lakeindex-research}, driven by \texttt{make
-paper-experiments}, \texttt{make paper-sf10} and \texttt{make paper-taxi}, with exact commands,
-runtimes and disk use in \texttt{REPRODUCE.md}. The artifact link is a placeholder to be filled
-at submission.
+summaries in \path{paper/data/} through \path{paper/data/numbers.tex}; the experiment
+harness is the Scala module \texttt{lakeindex-research}, driven by \texttt{make paper-experiments},
+\texttt{make paper-sf10} and \texttt{make paper-taxi}, with exact commands, runtimes and disk use
+in \path{REPRODUCE.md}. The artifact link is a placeholder to be filled at submission.

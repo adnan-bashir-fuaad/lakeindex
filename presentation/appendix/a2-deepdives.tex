@@ -1,0 +1,135 @@
+% Appendix A4-A7 — technical deep dives.
+
+\begin{frame}{Appendix: Parquet layers and statistics}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \textbf{Layout}\\[1mm]
+      \begin{itemize}
+        \item A file is split into row groups.
+        \item Each row group stores one column chunk per column.
+        \item A column chunk is split into pages.
+        \item The footer at the end records chunk locations, index locations and statistics.
+        \item ColumnIndex and OffsetIndex sit near the footer, separate from the row group.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Statistics safety}\\[1mm]
+      \begin{itemize}
+        \item Bounds can be missing, truncated or non-exact; our evaluator never prunes on
+          uncertain bounds.
+        \item All-null pages and NULL/NaN comparisons never prove a match.
+        \item Page and row-group pruning both use conservative interval checks.
+        \item Page bytes include the page header; estimates excluding headers can slightly
+          undercount.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \source{Parquet format documentation (\cite{parquet-pageindex}, \cite{parquet-format-thrift});
+  paper Approach/Background.}
+  \note{Deep dive for appendix questions. The layout is the standard Parquet hierarchy; the
+  safety rules are the same conservative evaluator used by the harness: uncertain metadata
+  keeps data. Mention the page-header caveat from the paper's SF10 metadata-only estimate.}
+\end{frame}
+
+\begin{frame}{Appendix: Iceberg metadata and scan planning}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{Metadata tree}\\[1mm]
+      \begin{itemize}
+        \item Table metadata points at the current snapshot.
+        \item A snapshot points at a manifest list; the list points at manifests.
+        \item Manifest entries carry file paths, row counts and per-column bounds/counts.
+        \item Catalog commits serialize concurrent writers; readers keep using their snapshot.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Planning and design note}\\[1mm]
+      \begin{itemize}
+        \item File pruning uses per-file bounds in manifests (L1).
+        \item Iceberg's scan planning is file-granularity; the spec defines no page index.
+        \item Puffin documents two blob types and no custom-type rule; RQ5 is design only.
+        \item Delete files are applied on read; pruning must preserve delete semantics.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \source{Iceberg table specification (\cite{iceberg-spec}) and Puffin spec
+  (\cite{iceberg-puffin}); paper Background/Approach.}
+  \note{Deep dive on Iceberg. Emphasise file-granularity planning and the Puffin custom-type
+  gap; do not imply an engine consumes Iceberg-side page bounds today.}
+\end{frame}
+
+\begin{frame}{Appendix: ColumnIndex/OffsetIndex and row-range alignment}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{ColumnIndex (per page)}\\[1mm]
+      \begin{itemize}
+        \item \texttt{null\_pages}: page contains only nulls.
+        \item \texttt{min\_values}, \texttt{max\_values}: bounds (possibly truncated).
+        \item \texttt{boundary\_order}: unordered, ascending or descending.
+        \item optional \texttt{null\_counts}; optional histograms and NaN counts.
+        \item Requires OffsetIndex to be present.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{OffsetIndex (per page)}\\[1mm]
+      \begin{itemize}
+        \item \texttt{page\_locations}: ordered list.
+        \item \texttt{offset}, \texttt{compressed\_page\_size},
+          \texttt{first\_row\_index}.
+        \item Pages must start at repetition level 0.
+        \item May exist without a ColumnIndex.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \medskip
+  \textbf{Cross-column skipping:} use the predicate column's ColumnIndex to find surviving
+  pages, turn them into row ranges via first-row indexes, then read only pages of other
+  columns whose row ranges overlap. The Parquet docs state that rows skipped in one column
+  must be skipped in the others.
+
+  \source{Parquet docs (\cite{parquet-pageindex}) and \texttt{parquet.thrift}
+  (\cite{parquet-format-thrift}), verified 2026-12-17.}
+  \note{Deep dive for readers who want field-level details. The field names and semantics were
+  checked directly against the Parquet docs and the format IDL on 2026-12-17. Note the
+  requirement direction: ColumnIndex requires OffsetIndex; OffsetIndex may exist alone. The
+  cross-column rule is the key correctness subtlety for early materialization.}
+\end{frame}
+
+\begin{frame}{Appendix: LakeIndex architecture and invariants}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{Components}\\[1mm]
+      \begin{itemize}
+        \item Metadata sync over Iceberg tables.
+        \item Workload ingest from query observations.
+        \item Advisor with explainable cost model and policy thresholds; no ML.
+        \item Maintenance worker applying plans; benchmark pipeline.
+        \item PostgreSQL stores LakeIndex operational state only; Iceberg metadata is the
+          authority.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Invariants}\\[1mm]
+      \begin{itemize}
+        \item Plan records the exact source snapshot; verify before commit; replan or fail
+          safely on incompatible change.
+        \item Never change results; preserve delete semantics, partition specs, schema IDs and
+          sort-order metadata.
+        \item Never delete files referenced by live snapshots, branches or tags.
+        \item No blind retry of non-idempotent commits.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \source{These are summarized from the project architecture and plan documents, not a new
+  measurement.}
+  \note{Appendix deep dive on the system context. The invariants are the same ones on slide 41
+  and in CLAUDE.md; the advisor has no ML by design.}
+\end{frame}

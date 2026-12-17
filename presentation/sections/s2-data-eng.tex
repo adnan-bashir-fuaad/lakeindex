@@ -1,0 +1,279 @@
+% Section 2 — Data engineering 101 (slides 8-15).
+
+\ifshort\else
+\begin{frame}{Where we are: Data engineering 101}
+  \progress{2}
+  \small
+  A \newterm{transactional workload} is what a normal application does: a few rows per request,
+  read or updated by key, many small operations at once.
+
+  An \newterm{analytical workload} is what reporting and dashboards do: read a large number of
+  rows, usually only a few columns, to compute a summary.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=6mm]
+    \node[liIceberg, minimum width=4.4cm, align=center] (t) at (-4.1,0.4)
+      {\textbf{transactional:} API call\\\texttt{UPDATE orders SET amount=...}\\\texttt{WHERE order\_id=7}};
+    \node[liParquet, minimum width=4.4cm, align=center] (a) at (4.1,0.4)
+      {\textbf{analytical:} report / dashboard\\\texttt{SELECT SUM(amount) ...}\\\texttt{WHERE order\_date BETWEEN ...}};
+    \draw[liArrow] (-1.6,-0.4) -- node[below, font=\tiny] {few rows per query} (1.6,-0.4);
+    \draw[liArrow] (-1.6,-1.2) -- node[below, font=\tiny] {many rows, few columns} (1.6,-1.2);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{A transactional request is like fetching one user profile by id; an analytical query
+  is like a nightly report that scans a whole log.}{analytics can also be streaming or a
+  point lookup, and transactions can touch many rows; the split is about shape, not product
+  category.}
+  \note{Data engineering 101 starts with the workload shape. Most application engineers know
+  the transactional side: a REST call or SQL update touches a few rows by key. Analytics asks
+  the opposite question: scan many rows but usually only a few columns. The diagram is a toy
+  comparison. Likely question: "Is analytics always big?" No; shape matters more than size. This
+  is why the next slide is about how files are laid out. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\begin{frame}{Row storage vs column storage}
+  \small
+  \newterm{Columnar storage} keeps all values of one column together, instead of keeping whole
+  rows together. An analytical query that needs two columns then reads only those two.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=2mm]
+    % row layout
+    \node[font=\small\bfseries, anchor=west] at (-6.7,1.75) {row storage};
+    \foreach \r/\id/\d/\a in {1/1/01-01/120, 2/2/01-01/45, 3/3/01-02/300, 4/4/01-02/80} {
+      \pgfmathsetmacro{\y}{1.1-(\r-1)*0.42}
+      \node[draw=liNeutral, fill=white, minimum width=2.0cm, minimum height=3.6mm] at (-5.4,\y) {\texttt{\id, 2026-\d, \a}};
+    }
+    \node[font=\tiny, below] at (-5.4,-1.0) {each row stored together};
+    % column layout
+    \node[font=\small\bfseries, anchor=west] at (0.2,1.75) {column storage};
+    \foreach \r/\id/\d/\a in {1/1/01-01/120, 2/2/01-01/45, 3/3/01-02/300, 4/4/01-02/80} {
+      \pgfmathsetmacro{\y}{1.1-(\r-1)*0.42}
+      \node[draw=liParquet!85!black, fill=liLightParquet, minimum width=1.1cm, minimum height=3.6mm] at (1.2,\y) {\id};
+      \node[draw=liPruned!85!black, fill=liLightPruned, minimum width=1.65cm, minimum height=3.6mm] at (2.85,\y) {2026-\d};
+      \node[draw=liNeutral, fill=white, minimum width=1.2cm, minimum height=3.6mm] at (4.55,\y) {\a};
+    }
+    \node[font=\tiny, below] at (2.85,-1.0) {all dates together, all amounts together};
+    \draw[liArrow] (3.85,1.45) -- node[above, font=\tiny] {read these two} (3.85,0.5);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{A row store is a filing cabinet of complete forms; a column store is a set of
+  folders holding all dates together, all amounts together.}{updating one row or fetching one
+  row becomes harder, which is why row stores remain natural for transactional workloads.}
+  \note{Show the same four toy rows in two physical layouts. On the left each row sits together;
+  on the right all `order\_id` values, all `order\_date` values and all `amount` values sit in
+  separate groups. Our report query needs `order\_date` and `amount`, so column storage lets the
+  reader touch those groups and ignore the rest. Analogy: complete forms vs grouped folders;
+  limit: point updates and single-row fetches become harder. Likely question: "Why not use a
+  column store for everything?" Answer: transactional updates suffer. Timing: 1.25 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Parquet from scratch, part 1: file $\to$ row groups $\to$ column chunks}
+  \small
+  A \newterm{Parquet} file is a stack of layers. The rows are divided into a \newterm{row group};
+  inside each row group, each column is stored as its own \newterm{column chunk}.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[liNeutral, rounded corners=2pt, minimum width=2.1cm, minimum height=3.2cm,
+          label=above:{\textbf{one file}}] (file) at (-5.7,0) {};
+    \node[liParquet, minimum width=1.55cm, minimum height=1.15cm] (rg1) at (-5.7,0.82) {row group 1};
+    \node[liParquet, minimum width=1.55cm, minimum height=1.15cm] (rg2) at (-5.7,-0.82) {row group 2};
+
+    \node[liPruned, minimum width=1.45cm, minimum height=0.6cm] (c1) at (-1.7,0.9) {\texttt{order\_id}};
+    \node[liPruned, minimum width=1.45cm, minimum height=0.6cm] (c2) at (-1.7,0.1) {\texttt{order\_date}};
+    \node[liPruned, minimum width=1.45cm, minimum height=0.6cm] (c3) at (-1.7,-0.7) {\texttt{amount}};
+    \node[font=\tiny, above=1mm of c1] {column chunks of row group 1};
+    \draw[liArrow] (rg1.east) ++(4mm,0) -- (c2.west) node[pos=0.28, above, font=\tiny] {split by column};
+
+    \node[liIceberg, minimum width=1.45cm, minimum height=0.6cm] (c4) at (-1.7,-1.65) {row group 2 chunks};
+    \node[liNote, below=1mm of c4] {the same three chunks again};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  \analogy{A row group is like a chapter of a book; a column chunk is that chapter's section
+  for one column.}{row groups are a storage unit chosen by the writer, not a semantic chapter;
+  a query may still skip or read them independently.}
+  \note{Build the file from the top down. A file is not a flat pile of rows; it is split into
+  row groups, and each row group splits each column into its own column chunk. For our toy
+  `orders` table, row group 1 has three chunks: order\_id, order\_date, amount. That is the key
+  to reading only some columns. The diagram uses toy block sizes. Likely question: "Who chooses
+  row group size?" The writer does; we see later why it matters. Timing: 1.25 min.}
+\end{frame}
+\fi
+
+\begin{frame}{Parquet from scratch, part 2: pages and the \newterm{footer}}
+  \small
+  Each column chunk is split into \newterm{pages}. The \newterm{footer} sits at the end of the
+  file and records where the row groups, chunks, pages and their summary values are.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
+    \node[liParquet, minimum width=1.35cm, minimum height=0.75cm] (h1) at (-5.5,0) {page 1};
+    \node[liParquet, minimum width=1.35cm, minimum height=0.75cm] (h2) at (-3.95,0) {page 2};
+    \node[liParquet, minimum width=1.35cm, minimum height=0.75cm] (h3) at (-2.4,0) {page 3};
+    \node[font=\tiny, above=1mm of h2] {one column chunk, split into pages};
+    \node[liIceberg, minimum width=3.8cm, minimum height=0.85cm] (foot) at (2.0,0)
+      {\textbf{footer}: metadata + page locations + summaries};
+    \draw[liArrow] (h3.east) -- (foot.west) node[midway, above, font=\tiny] {pointers};
+    \node[liNote, below=5mm of foot] {reader starts at the end of the file, then seeks to the needed ranges};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  So a reader can learn \emph{what} is in the file and \emph{where} it is without reading every
+  data page: the footer is the map, and pages are the unit that can later be skipped.
+
+  \analogy{The footer is a table of contents plus the index at the back of a file; pages are
+  the pages of the chapter.}{a reader must first seek to the end of the file to read the footer;
+  the footer itself costs a read and can be large.}
+  \note{Add the next layer. Column chunks are themselves split into pages: the small blocks of
+  encoded values. At the end of the file sits the footer, which is the map: it says where each
+  row group and column chunk is and carries summary information. The key sentence for the whole
+  talk: a reader can look at the map before reading the data pages. Analogy: table of contents
+  and back-of-book index; limit: reading the map costs a seek and bytes. Likely question: "Why
+  the end of the file?" That is where the Parquet format stores the footer; a reader opens the
+  end first. Timing: 1.25 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{\newterm{Compression} and \newterm{encoding} in one slide}
+  \small
+  Two different tricks shrink storage:
+  \begin{itemize}
+    \item \newterm{Encoding} maps values to compact codes; for example repeated values become
+      a dictionary id instead of the full value.
+    \item \newterm{Compression} then squeezes the resulting byte stream, trading CPU for bytes.
+  \end{itemize}
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
+    \node[font=\small, anchor=west] at (-6.4,1.1) {values:};
+    \foreach \i/\v in {1/120, 2/120, 3/120, 4/45} {
+      \node[liNeutral, minimum width=0.9cm] at (-4.2+\i*1.0,1.1) {\v};
+    }
+    \node[liParquet, minimum width=2.5cm] at (1.5,1.1) {dictionary: 120 $\to$ 0,\ 45 $\to$ 1};
+    \draw[liArrow] (-0.3,1.1) -- (0.0,1.1);
+    \node[liPruned, minimum width=4.6cm] at (1.5,0.0) {encoded stream: 0, 0, 0, 1};
+    \node[liPruned!70!black, minimum width=4.6cm, fill=liPruned!28] at (1.5,-1.0)
+      {compressed bytes (smaller)};
+    \draw[liArrow] (1.5,-0.3) -- (1.5,-0.7);
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  Columnar data compresses well because neighboring values come from the same column and look
+  alike. That is why the bytes in a column chunk are usually much smaller than raw row data.
+
+  \analogy{Compression is like zipping a log; dictionary encoding is like interning repeated
+  strings in a program.}{decompressing costs CPU, and compressed data is opaque: you cannot
+  inspect a value without decoding its page.}
+  \note{Keep this conceptual; no codec details needed. Encoding is value-level: dictionary
+  encoding replaces repeated values with small ids; run-length encoding stores repeated runs.
+  Compression is byte-level: zlib/zstd/snappy squeeze the encoded stream. The toy example shows
+  four values becoming three dictionary references and then smaller bytes. This matters because
+  pruning works on metadata, not by looking inside compressed data pages. Likely question: "If
+  it is compressed, how can min/max values work?" The footer stores statistics separately from
+  compressed data pages. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\begin{frame}{\newterm{Min/max statistics}: the index at the back of the book}
+  \small
+  A chunk can carry \newterm{min/max statistics}: the smallest and largest value in that chunk.
+  A query's filter is a \newterm{predicate}; \newterm{selectivity} is the fraction of rows the
+  predicate keeps.
+
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize]
+    % rows as toy pages with ranges
+    \node[liParquet, minimum width=2.4cm, minimum height=0.6cm] (p1) at (-4.3,1.0)
+      {page 1: 01-01 .. 01-02};
+    \node[liParquet, minimum width=2.4cm, minimum height=0.6cm] (p2) at (-4.3,0.15)
+      {page 2: 01-03 .. 01-04};
+    \node[liParquet, minimum width=2.4cm, minimum height=0.6cm] (p3) at (-4.3,-0.7)
+      {page 3: 01-05 .. 01-06};
+    % predicate band
+    \fill[liPruned!22] (-0.6,1.55) rectangle (1.4,0.75);
+    \draw[liPruned!85!black, thick] (-0.6,1.55) rectangle (1.4,0.75);
+    \node[font=\tiny] at (0.4,1.72) {predicate window: 01-04 .. 01-05};
+    \draw[liArrow] (p1.east) -- ++(0.4,0) node[right, font=\tiny] {outside $\to$ skip};
+    \draw[liArrow] (p2.east) -- ++(0.4,0) node[right, font=\tiny] {overlaps $\to$ keep};
+    \draw[liArrow] (p3.east) -- ++(0.4,0) node[right, font=\tiny] {overlaps $\to$ keep};
+  \end{tikzpicture}
+  \toylabel
+  \end{center}
+
+  If a page's range cannot overlap the predicate window, the reader can skip the whole page
+  without decoding it.
+
+  \analogy{The index at the back of a book tells you which chapters to skip; a bounding box on
+  a box tells you whether the contents could possibly match before you open it.}{if statistics
+  are missing, truncated, or involve NULL/NaN (missing / not-a-number) values, they cannot
+  prove a chunk irrelevant, so the reader keeps it.}
+  \note{This is the payoff of the last three slides. Each chunk (row group or page) has a range:
+  its smallest and largest value. A predicate is the query filter, here a date window. If the
+  range and the window do not overlap, no row in that chunk can match, so the reader skips it.
+  The toy pages show page 1 outside the window and pages 2 and 3 overlapping. Define selectivity
+  as the fraction of rows a predicate keeps; the next slide shows 2 of 3 toy pages kept. Analogy:
+  back-of-book index and bounding box; limit: missing/truncated/NULL/NaN stats never prune.
+  Likely question: "What if the stats lie?" The format and our harness treat exactness
+  conservatively; more on that in Section 4. Timing: 1.25 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{Recap: Section 2}
+  \recapbox{Parquet stores a table as a file split into row groups of column chunks split into
+  pages, with a footer that records where everything is and what its ranges are.}
+
+  \medskip
+  \begin{center}
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
+    \node[liNeutral] (file) {file};
+    \node[liParquet, right=of file] (rg) {row groups};
+    \node[liPruned, right=of rg] (cc) {column chunks};
+    \node[liPruned, right=of cc] (pg) {pages};
+    \node[liIceberg, right=of pg] (ft) {footer};
+    \draw[liArrow] (file) -- (rg);
+    \draw[liArrow] (rg) -- (cc);
+    \draw[liArrow] (cc) -- (pg);
+    \draw[liArrow] (pg) -- (ft);
+  \end{tikzpicture}
+  \end{center}
+  \note{One sentence recap: Parquet has layers, and the footer carries range metadata over
+  those layers. Check understanding of the order: file → row groups → column chunks → pages,
+  with the footer at the end. We have not talked about Iceberg yet; next section explains why
+  plain files are not a table and how Iceberg adds the table layer. Timing: 0.5 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Check your understanding (Section 2)}
+  \small
+  \begin{itemize}
+    \item \textbf{Q1.} Why does columnar storage help an analytical query that uses two of
+      twelve columns?
+      \onslide<2->{\par\textbf{Answer.} It reads only the column chunks for those two columns;
+      the other ten stay untouched.}
+    \item \textbf{Q2.} What lives in the footer, and why read it first?
+      \onslide<2->{\par\textbf{Answer.} Where row groups, chunks and pages are, plus
+      statistics; reading it avoids opening data pages.}
+    \item \textbf{Q3.} A page's min/max range does not overlap the predicate window. What may
+      the reader do?
+      \onslide<2->{\par\textbf{Answer.} Skip that page: no value on it can satisfy the
+      predicate (when the bounds are exact and present).}
+  \end{itemize}
+  \note{Ask the room; reveal answers with the second overlay. Q1: two columns means two column
+  chunks, not the other ten. Q2: the footer is the map plus statistics; read it before data
+  pages. Q3: skip the page when exact bounds prove no overlap; if bounds are absent or
+  uncertain, keep it. Likely confusion: "statistics" vs "metadata"; statistics are just the
+  min/max values we use. Timing: 0.75 min.}
+\end{frame}
+\fi

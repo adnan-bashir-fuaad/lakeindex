@@ -55,7 +55,11 @@ needs a plan ID and explicit confirmation; `bench clean` is explicit.
 ```bash
 # --- research paper (Phase R; contract: paper/BRIEF.md) ---
 make paper                            # paper/ via TeX Live 2026 (pdflatex + bibtex)
-make slides                           # presentation/ via TeX Live
+make slides                           # long explanatory talk (Phase R-slides, presentation/slides.tex)
+make slides-short                     # trimmed ~20-minute path (\ifshort)
+make slides-handout                   # handout + speaker-notes PDF
+make slides-lint                      # frame notes / glossary order / placeholder check
+make slides-script                    # English talk-script.md from speaker notes
 make paper-smoke                      # toolchain smoke documents
 make paper-clean                      # remove LaTeX build outputs
 make paper-experiments                # SF1 pilot scans + writer study (needs infra + bench-seed)
@@ -148,3 +152,8 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 - Toolchain: TeX Live (D37); BibTeX, not biber; no shell-escape packages, `listings` not `minted`;
   figures are TikZ/pgfplots reading CSV; the experiment harness is Scala (`lakeindex-research`);
   no Python in the repo.
+- Long explanatory talk (Phase R-slides): contract `presentation/BRIEF.md`; gates S1–S4 and
+  checklist in `PLAN.md` Phase R-slides (D42: TeX Live, not the brief's Tectonic assumption).
+  Theme in `presentation/preamble/theme.tex`, shared TikZ styles in
+  `presentation/figures/tikz-lib.tex`; speaker notes on every frame; numbers only via
+  `paper/data/numbers.tex`; `make slides-lint` must stay green.

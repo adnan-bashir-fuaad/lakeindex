@@ -1,14 +1,19 @@
 \section{Approach: Harness, Gates and Costs}
+\label{sec:approach}
 
-\paragraph{Scan harness.} The harness (Scala, no Python; separate module that nothing else
-depends on) plans files with Iceberg's Java \texttt{TableScan} filtered by the predicate, then
-opens each file with a parquet-mr reader whose options toggle the pruning sources:
-L1 reads every row group of planned files; L2 additionally skips row groups whose footer
-bounds can prove the predicate unsatisfiable (our conservative evaluator: missing, null, NaN
-or non-exact bounds never prune; NULL never matches a comparison; NaN never matches a
-comparison); L3 keeps L2's row-group choice and delegates page pruning to parquet-mr's
-ColumnIndexFilter via \texttt{readFilteredRowGroup}. Predicate columns only are projected.
-Files written without an OffsetIndex simply cannot be page-pruned.
+\paragraph{Scan harness.} The harness is a standalone Scala module. It plans files with
+Iceberg's Java \texttt{TableScan} filtered by the predicate, then opens each file with a
+parquet-mr reader whose options toggle the pruning sources:
+\begin{itemize}
+  \item \textbf{L1} reads every row group of the planned files.
+  \item \textbf{L2} additionally skips row groups whose footer bounds can prove the predicate
+    unsatisfiable. Our evaluator is conservative: bounds that are missing, truncated, or
+    otherwise non-exact never prune, and NULL and NaN never satisfy a comparison.
+  \item \textbf{L3} keeps L2's row-group choice and delegates page pruning to parquet-mr's
+    ColumnIndexFilter via \texttt{readFiltered\-RowGroup}.
+\end{itemize}
+Predicate columns only are projected. Files written without an OffsetIndex simply cannot be
+page-pruned.
 
 \paragraph{Accounting.} The Iceberg input stream is wrapped by a counting adapter that records
 every read call (offset, length). We report bytes fetched, read-call count, and a partition of
@@ -20,14 +25,15 @@ predicate columns, summed through a separate uncounted pass.
 
 \paragraph{Costs.} Page pruning is not free: a reader must fetch the ColumnIndex and
 OffsetIndex of every surviving row group's predicate column and decode them (byte-wise in
-parquet-mr's Thrift reader), and page-level reads are smaller. We therefore always report
-\emph{net} bytes (L3 minus L1) and rows decoded, not gross savings.
+parquet-mr's Thrift reader), and reads become smaller and more numerous. We therefore always
+report \emph{net} bytes (L3 minus L1) and rows decoded, not gross savings.
 
 \begin{figure}[t]
 \centering
 \input{figures/f3_funnel}
 \caption{Pruning funnel for the SF1 sorted point lookup (measured): Iceberg file planning
-selects 1 file, the row group survives L2, and the page index keeps 1 of 36 pages. Numbers
-from \texttt{paper/data/pilot-summary.csv} via generated macros.}
+selects \PilotSortedPointFilesPlanned{} file, the row group survives L2, and the page index
+keeps \PilotSortedPointPagesPages{} of \PilotSortedPointFilesPages{} pages. Numbers from
+\texttt{paper/data/pilot-summary.csv} via generated macros.}
 \label{fig:funnel}
 \end{figure}

@@ -1,0 +1,117 @@
+% Section 8 — Takeaways (slides 53-56).
+
+\begin{frame}{Where we are: rules of thumb for engineers}
+  \progress{8}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[liPruned, text width=0.92\linewidth, align=left]
+          {\textbf{Do}\\[1mm]
+           \textbullet\ Emit page indexes by default (writers).\\
+           \textbullet\ Sort frequently filtered columns.\\
+           \textbullet\ Keep default page geometry unless you measure otherwise.\\
+           \textbullet\ Expect decode savings even when bytes do not fall.};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[liCost, text width=0.92\linewidth, align=left]
+          {\textbf{Do not expect}\\[1mm]
+           \textbullet\ Byte wins at 10\%+ selectivity on SF1-sized files.\\
+           \textbullet\ Byte wins on uncorrelated columns.\\
+           \textbullet\ Any page pruning where the writer omits the page index.\\
+           \textbullet\ Free savings: index bytes are paid on every opened file.};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+
+  \medskip
+  \alert{Rows decoded still fall up to \SweepSortedPointRowsReducedPct\% even when the byte
+  balance is negative, so CPU-bound scans can still win.}
+
+  \note{Turn the results into Monday actions. On the writer side, emit ColumnIndex/OffsetIndex
+  by default and sort columns that are filtered often; keep default page geometry unless you
+  have evidence to shrink pages. On the reader side, use the page index when the format
+  provides it, and remember that the client or engine must actually wire it in. Do not expect
+  byte wins at high selectivity, on uncorrelated columns, or when the file carries no page
+  index; the index itself costs bytes on every opened file. But rows decoded collapse even when
+  bytes do not, which matters for CPU-bound scans. Likely question: "What is the single highest
+  leverage change?" Writer support: Trino currently writes no page index, so its own files
+  cannot benefit. Timing: 1.0 min.}
+\end{frame}
+
+\ifshort\else
+\begin{frame}{What is still open, and what we would do next}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{Open gaps}\\[1mm]
+      \begin{itemize}
+        \item Writer support: emit ColumnIndex/OffsetIndex by default.
+        \item Reader support: Iceberg's own Parquet reader is row-group-only.
+        \item Iceberg-side page summaries (RQ5 design; Puffin documents two blob types and no
+          custom-type rule).
+        \item More real datasets, versions and object stores.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Next experiments}\\[1mm]
+      \begin{itemize}
+        \item Six-query TPC-H end-to-end suite.
+        \item Harness latency/CPU repetitions.
+        \item Hilbert clustering vs z-order.
+        \item Object-store latency/bandwidth model.
+        \item Page bounds in planning metadata with a tested adapter.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \note{Be explicit about what remains. Writer support is the first practical gap; reader
+  support is the second. RQ5 asks whether page bounds could be surfaced through Iceberg-side
+  metadata so planning can prune into byte ranges; Puffin documents two blob types and no
+  custom-type rule, so we present it only as design and do not claim an engine consumes it.
+  The next experiments are the declared gaps: full six-query TPC-H end-to-end, harness latency
+  repetitions, Hilbert clustering, and an object-store latency model. Likely question: "Would
+  more page-level metadata in Iceberg help?" Potentially, but it needs a format rule and an
+  engine adapter before we can claim benefit. Timing: 0.5 min.}
+\end{frame}
+\fi
+
+\begin{frame}{Recap: Section 8}
+  \recapbox{Page indexes pay under stated conditions, and supporting them is mostly a
+  writer/reader engineering problem: emit the structures, sort what you filter, and report net
+  bytes alongside rows decoded.}
+
+  \note{Close the loop: the technical result is conditional; the engineering punchline is
+  concrete and actionable. If the audience remembers one thing, it should be the boundary:
+  selective/correlated/sorted/present versus high-selectivity/uncorrelated/absent. Timing:
+  0.5 min.}
+\end{frame}
+
+\begin{frame}{Thank you, contact, reproducibility}
+  \small
+  \begin{center}
+  \begin{tikzpicture}[font=\small]
+    \node[liIceberg, text width=0.72\textwidth, align=center, inner sep=7pt]
+      {\textbf{Shekh Ahammed Adnan Bashir}\\
+       CSE, BUET\\
+       \texttt{1018052026@grad.cse.buet.ac.bd}};
+  \end{tikzpicture}
+  \end{center}
+
+  \begin{itemize}\small
+    \item \textbf{Paper:} \texttt{paper/main.pdf} (CIDR 2028 draft)
+    \item \textbf{Slides:} \texttt{presentation/slides.pdf}
+    \item \textbf{Reproduction:} \texttt{paper/REPRODUCE.md}; \texttt{make paper-experiments},
+      \texttt{make paper-sf10}, \texttt{make paper-taxi}
+    \item \textbf{Artifact package:} \texttt{REPRODUCE.md}; link not live at draft time
+  \end{itemize}
+
+  \note{Thank the audience and give the honest pointers. Everything in the talk comes from the
+  paper, the generated numbers and the reproduction package. The artifact URL is not live at
+  draft time, so the current pointers are the repository, paper/REPRODUCE.md and the make
+  targets. Contact is the author email. Likely question: "Can I reproduce this on my laptop?"
+  The reproduction package lists commands, runtimes and disk use; some experiments need the
+  local infrastructure up and seeded. Timing: 0.5 min.}
+\end{frame}

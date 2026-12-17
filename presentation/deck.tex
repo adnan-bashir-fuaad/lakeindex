@@ -1,0 +1,57 @@
+% Shared deck setup for the long explanatory talk (Phase R-slides, contract: presentation/BRIEF.md).
+% Entry points: slides.tex (full), slides-short.tex (\ifshort path), slides-handout.tex (handout + notes).
+% Do not compile this file directly; the wrappers set \ifshort and \deckhandout first.
+\providecommand{\deckhandout}{0}
+% The wrapper entry points define \ifshort before this file is read.
+\documentclass{beamer}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{natbib}
+\setcitestyle{numbers,square}
+\pgfplotsset{compat=1.18}
+\input{preamble/theme}
+\input{figures/tikz-lib}
+\input{preamble/macros}
+
+% Shared generated macros and the --datadir prefix for pgfplots CSV files.
+\providecommand{\datadir}{../paper/data}
+\input{../paper/data/numbers}
+
+\ifnum\deckhandout=1 \setbeameroption{show notes}\fi
+% Keep PDF bookmarks quiet about Beamer's \translate in appendix/bibliography titles.
+\pdfstringdefDisableCommands{\def\translate#1{#1}}
+
+\title{When Do Page Indexes Help Apache Iceberg?}
+\subtitle{An explanatory talk for software engineers}
+\author{Shekh Ahammed Adnan Bashir}
+\institute{CSE, BUET}
+\date{CIDR 2028 draft \textperiodcentered{} December 2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+  \note{Welcome. The paper asks a narrow question about an Apache Iceberg table: when does
+  the optional Parquet page index actually help? The paper version is five dense pages; this
+  talk rebuilds the background from scratch for software engineers with no data-engineering
+  background, then walks through the experiment and the honest answer. Everything measured on
+  a slide comes from generated macros over the paper's CSVs; toy teaching examples are labeled
+  as toy examples. Timing: 0.5 min.}
+\end{frame}
+
+\input{sections/s1-problem}
+\input{sections/s2-data-eng}
+\input{sections/s3-iceberg}
+\input{sections/s4-pruning}
+\input{sections/s5-approach}
+\input{sections/s6-lakeindex}
+\input{sections/s7-results}
+\input{sections/s8-takeaways}
+
+\appendix
+\input{appendix/a1-glossary}
+\input{appendix/a2-deepdives}
+\input{appendix/a3-qa}
+\input{appendix/a4-references}
+
+\end{document}
