@@ -174,7 +174,9 @@ order (recorded in the results summary).
 - Artifact-link placeholder (to be replaced with the archival repository URL at submission;
   PVLDB v20 requires the link at initial submission, CIDR 2028 call pending):
   `https://TODO-artifact-link.invalid/lakeindex-artifact`.
-- Artifact license: not yet chosen by the author (`TODO`); no license is asserted here.
+- Artifact license: Apache-2.0 for first-party code, build files, scripts and configuration;
+  see `README.md` "License" for the full map (CC-BY-4.0 documentation/data and the `paper/`
+  draft note). The machine-readable map is `REUSE.toml`.
 
 ## Cleanup
 

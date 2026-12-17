@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Rendered by scripts/render-configs.sh into infra/generated/trino/iceberg.properties.
 # The generated file contains local-only credentials and is gitignored.
 connector.name=iceberg

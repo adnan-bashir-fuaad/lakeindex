@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 package lakeindex.model
 
 /** Iceberg v2 file content. Deletes must stay distinguishable from data files. */

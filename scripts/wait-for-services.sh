@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Wait for selected services to become reachable. With no arguments, waits for all.
 # Usage: scripts/wait-for-services.sh [postgres] [rustfs] [polaris] [trino]
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 import java.io.File
 
 import scala.io.Source

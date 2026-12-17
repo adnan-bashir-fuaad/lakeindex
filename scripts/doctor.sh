@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Preflight checks for the LakeIndex development machine (ARCHITECTURE §11.5).
 # Phase 0a does not need containers; a missing runtime is a warning, not a failure.
 

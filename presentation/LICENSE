@@ -1,0 +1,7 @@
+Files in this directory (presentation sources, diagrams and speaker scripts) are licensed
+under the Creative Commons Attribution 4.0 International License (CC-BY-4.0), matching the
+repository documentation license decision in PLAN.md D46.
+
+The full license text is in LICENSES/CC-BY-4.0.txt. Diagram and theme files configure
+standard Beamer themes and TikZ styles supplied by TeX Live; no third-party source is bundled
+here.

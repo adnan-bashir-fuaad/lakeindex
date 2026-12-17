@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Idempotent bootstrap: create the Polaris catalog and the RustFS bucket.
 # Safe to run repeatedly; existing resources are reported and left unchanged.
 

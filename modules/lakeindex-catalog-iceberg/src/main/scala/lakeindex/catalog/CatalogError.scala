@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 package lakeindex.catalog
 
 /** Expected catalog failures, typed so callers can decide between retry, replan and abort.

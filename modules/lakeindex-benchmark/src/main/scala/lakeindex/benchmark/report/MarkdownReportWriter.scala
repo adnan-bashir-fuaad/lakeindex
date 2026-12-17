@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 package lakeindex.benchmark.report
 
 /** Human-readable Markdown report with the same sections as the JSON form. */

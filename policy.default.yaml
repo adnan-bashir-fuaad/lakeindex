@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Conservative production-like defaults (ARCHITECTURE §6.2).
 # On TPC-H SF1 these thresholds are expected to produce "no optimization".
 min_table_bytes: 10737418240            # 10 GiB

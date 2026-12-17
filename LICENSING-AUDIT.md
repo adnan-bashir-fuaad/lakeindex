@@ -4,7 +4,10 @@ Prepared 2026-12-17 for user review at Gate L1 (STOP). Basis for `CLAUDE.md` §9
 machine-readable map is `REUSE.toml`. This file is not legal advice: items that look like legal
 questions are flagged in §6 for the user to resolve, not settled here.
 
-Status: **Gate L1 audit — awaiting user review** (no L2 files are written before that review).
+Status: **L2 applied; Gate L3 verification passed — awaiting user review** (2026-12-17). The L1
+audit was reviewed and the user approved the L2 implementation (D45–D49). `REUSE.toml`, the SPDX
+headers, the paper/presentation notices and `make license-check` now carry this map; the TPC-H
+terms question in §6 remains open.
 
 ## 1. Decisions (user-confirmed 2026-12-17)
 

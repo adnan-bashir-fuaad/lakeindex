@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+#
+# License information for files that cannot carry an in-file SPDX tag (generated data,
+# TeX/BibTeX sources, test goldens, second- or third-party text) plus the migration SQL and
+# Trino JVM config, which must stay comment-free (PLAN D16, D49).
+#
+# REUSE spec 3.2: when several annotations match, the last matching annotation wins. Keep
+# broad rules first and specific exceptions after them. Files that carry an in-file SPDX tag
+# are not listed here. LICENSE, NOTICE and LICENSES/** are legal texts and are checked
+# separately by scripts/license-check.sh.
+
+version = 1
+
+# Repository documentation (README, ARCHITECTURE, PLAN, CLAUDE, REPRODUCE, ...).
+[[annotations]]
+path = "*.md"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "infra/README.md"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Presentation sources, diagrams and speaker scripts (D46).
+[[annotations]]
+path = "presentation/**"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# The paper tree is an unlicensed draft manuscript (D47, paper/LICENSE-NOTE.md).
+[[annotations]]
+path = "paper/**"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "LicenseRef-LakeIndex-Paper-Draft"
+
+# Measured benchmark data is CC-BY-4.0 (D46); override the paper draft default.
+[[annotations]]
+path = "paper/data/**"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Third-party CIDR class, kept verbatim and never hand-edited.
+[[annotations]]
+path = "paper/cidr-2027.cls"
+SPDX-FileCopyrightText = "ACM"
+SPDX-License-Identifier = "LicenseRef-CIDR-2027-CLS"
+
+# Benchmark report goldens are benchmark result data (D46).
+[[annotations]]
+path = "modules/lakeindex-benchmark/src/test/resources/reports/**"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# D16 checksums cover the migration SQL, so it cannot carry a comment header.
+[[annotations]]
+path = "modules/lakeindex-metadata/src/main/resources/db/migration/*.sql"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Trino's launcher turns every line into a JVM argument; no comment is possible (D49).
+[[annotations]]
+path = "infra/trino/jvm.config"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "Apache-2.0"
+
+# TPC-H query text: TPC copyright, no license claimed, terms to confirm (D48).
+[[annotations]]
+path = "bench/tpch-sf1-quick/queries/*.sql"
+SPDX-FileCopyrightText = "1988-2026 TPC"
+SPDX-License-Identifier = "LicenseRef-TPC-H-Query-Text"

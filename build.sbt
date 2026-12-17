@@ -1,8 +1,17 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 import Dependencies.{Deps, Versions}
+import de.heikoseeberger.sbtheader.{CommentStyle, FileType, License}
 
 ThisBuild / organization := "io.lakeindex"
 ThisBuild / scalaVersion := Versions.scala
 ThisBuild / version := Versions.lakeIndex
+// Phase L (D45–D46): license metadata; homepage is the repository's real remote.
+ThisBuild / organizationName := "LakeIndex"
+ThisBuild / startYear := Some(2026)
+ThisBuild / licenses := Seq("Apache-2.0" -> url("https://www.apache.org/licenses/LICENSE-2.0"))
+ThisBuild / homepage := Some(url("https://github.com/adnan-bashir-fuaad/lakeindex"))
 
 lazy val IntegrationTagName = "lakeindex.tags.Integration"
 
@@ -32,7 +41,18 @@ lazy val commonSettings = Seq(
   Test / test := (Test / testOnly).toTask(s" -- -l $IntegrationTagName").value,
   itestOnly := (Test / testOnly).toTask(s" -- -n $IntegrationTagName").value,
   // Phase L (D49): per-project dependency license rows; the root task merges them.
-  licenseReportRows := LicenseReport.rowsFrom(update.value)
+  licenseReportRows := LicenseReport.rowsFrom(update.value),
+  // Phase L (D49): short SPDX header in every Scala source (`SPDX-FileCopyrightText: 2026
+  // Adnan Bashir` + `SPDX-License-Identifier: Apache-2.0`), two `//` lines; `headerCheckAll`
+  // (part of `sbt ci`) enforces it via sbt-header. License.Custom is used because the
+  // SpdxSyntax style of License.ALv2 emits a plain "Copyright ..." line instead of the
+  // SPDX-FileCopyrightText tag.
+  headerLicense := Some(
+    License.Custom(
+      "SPDX-FileCopyrightText: 2026 Adnan Bashir\nSPDX-License-Identifier: Apache-2.0"
+    )
+  ),
+  headerMappings := headerMappings.value + (FileType.scala -> CommentStyle.cppStyleLineComment)
 )
 
 /** Stage a self-contained launcher: the module jar plus its dependency classpath under
@@ -304,7 +324,7 @@ lazy val root = (project in file("."))
   )
 
 addCommandAlias("fmtCheck", ";scalafmtCheckAll;scalafmtSbtCheck")
-addCommandAlias("ci", ";fmtCheck;compile;test")
+addCommandAlias("ci", ";fmtCheck;headerCheckAll;compile;test")
 addCommandAlias(
   "itest",
   Seq(

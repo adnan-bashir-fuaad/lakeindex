@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # LakeIndex local infrastructure (Phase 0b).
 # Images are pinned in versions.env and forced to linux/arm64. Do not start this
 # stack until the container runtime and VM memory (12 GiB) are chosen (PLAN D8).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -10,9 +13,9 @@ import sbt.librarymanagement.UpdateReport
   * The maintained plugin `com.github.sbt:sbt-license-report:1.5.0` was evaluated at Gate L1 and
   * rejected: its Ivy re-resolution fails on `netty-codec-native-quic`, whose POM declares
   * `<packaging>${packaging.type}</packaging>` (Ivy builds the artifact URL
-  * `...netty-codec-native-quic-4.2.7.Final.${packaging.type}` and throws URISyntaxException).
-  * This task reads the same POM-declared license metadata directly from the coursier-backed
-  * update report instead: no extra resolution, no extra plugin, no network beyond the build.
+  * `...netty-codec-native-quic-4.2.7.Final.${packaging.type}` and throws URISyntaxException). This
+  * task reads the same POM-declared license metadata directly from the coursier-backed update
+  * report instead: no extra resolution, no extra plugin, no network beyond the build.
   */
 object LicenseReport {
 
@@ -26,16 +29,20 @@ object LicenseReport {
   )
 
   def rowsFrom(report: UpdateReport): Vector[Row] =
-    report.configurations.flatMap(_.modules).filterNot(_.evicted).map { module =>
-      Row(
-        organization = module.module.organization,
-        name = module.module.name,
-        revision = module.module.revision,
-        licenses = module.licenses.map(_._1).distinct.sorted.toVector,
-        licenseUrls = module.licenses.flatMap(_._2).distinct.sorted.toVector,
-        homepage = module.homepage.getOrElse("")
-      )
-    }.toVector
+    report.configurations
+      .flatMap(_.modules)
+      .filterNot(_.evicted)
+      .map { module =>
+        Row(
+          organization = module.module.organization,
+          name = module.module.name,
+          revision = module.module.revision,
+          licenses = module.licenses.map(_._1).distinct.sorted.toVector,
+          licenseUrls = module.licenses.flatMap(_._2).distinct.sorted.toVector,
+          homepage = module.homepage.getOrElse("")
+        )
+      }
+      .toVector
 
   /** Distinct rows by (organization, name, revision); licenses are unioned across projects. */
   def merge(rows: Seq[Row]): Vector[Row] =

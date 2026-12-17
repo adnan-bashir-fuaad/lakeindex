@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Phase 7 quick evaluation wrapper (ARCHITECTURE §10.6-10.7).
 #
 #   make bench-quick

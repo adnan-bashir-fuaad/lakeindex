@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 package lakeindex.benchmark.bench
 
 import org.scalatest.funsuite.AnyFunSuite

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Materialize the eight TPC-H SF1 tables into <catalog>.bench_base as Iceberg v2/Parquet
 # through Trino CTAS, then capture per-table inventory.
 #

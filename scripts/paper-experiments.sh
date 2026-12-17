@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Phase R paper experiments (PLAN R3-R4): layout preparation, SF1 pilot scans, G4 factor sweep,
 # writer study, and the generated paper/data/numbers.tex.
 #

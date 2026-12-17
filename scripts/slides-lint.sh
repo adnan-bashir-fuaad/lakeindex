@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Lint the long explanatory deck (Phase R-slides, Gate S4).
 # Checks:
 #   1. every main-deck and appendix frame has a speaker note (\note{...});

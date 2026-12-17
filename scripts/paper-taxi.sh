@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Phase R gap: real-dataset sweep on NYC TLC Yellow Taxi trip records (D39; paper/DATASETS.md).
 #
 # Downloads the two official monthly Parquet files (2024-01, 2024-02) from the TLC data host

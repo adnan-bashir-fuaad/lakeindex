@@ -1,9 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 SHELL := /bin/bash
 
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check
 
 doctor:
 	@bash scripts/doctor.sh
@@ -19,6 +22,10 @@ wait-for-services:
 
 bootstrap:
 	@bash scripts/bootstrap.sh
+
+# SPDX headers, dependency license screen and REUSE completeness (Phase L).
+license-check:
+	@bash scripts/license-check.sh
 
 # One-time SF1 materialization + inventory; outside the 30-minute budget.
 # Re-running skips tables that already match the profile. RESEED=yes drops and recreates.

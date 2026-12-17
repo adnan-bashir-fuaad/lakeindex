@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Render the Trino Iceberg catalog config from the local-only .env values.
 # The generated file contains credentials and is gitignored.
 

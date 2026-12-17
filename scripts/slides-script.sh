@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Generate presentation/talk-script.md (English) from the Beamer speaker notes (Phase R-slides).
 # The notes are the single source of truth; this script extracts title + \note per frame in deck
 # order and converts the LaTeX to plain Markdown. Bengali translation lives separately in

@@ -186,5 +186,16 @@ Exact reproduction steps, runtimes, disk use and enforced gates: `REPRODUCE.md`.
 
 ## License
 
-None chosen yet. No license is asserted for this repository or its artifact package (tracked as
-a TODO for submission; see `REPRODUCE.md`).
+- **Apache-2.0** (`LICENSE`) for first-party code, build files, scripts and configuration.
+- **CC-BY-4.0** (`LICENSES/CC-BY-4.0.txt`) for repository documentation, presentation sources
+  and diagrams, and benchmark result data.
+- **Draft, all rights reserved** for the `paper/` manuscript (`paper/LICENSE-NOTE.md`), except
+  `paper/data/**` (CC-BY-4.0) and `paper/cidr-2027.cls`, which keeps its own notice.
+- **TPC copyright** for the query text under `bench/tpch-sf1-quick/queries/`; no license is
+  claimed for it and the terms are to be confirmed (see `LICENSING-AUDIT.md`).
+
+`REUSE.toml` is the machine-readable file map and `LICENSING-AUDIT.md` records the reasons and
+the dependency findings. Build dependencies are resolved from Maven Central under their own
+licenses and screened against the deny list (GPL, AGPL, SSPL, BSL/BUSL, Commons Clause,
+NonCommercial; LGPL only with explicit approval). `make license-check` verifies the SPDX headers,
+the dependency report and the file map. See `NOTICE` for the repository-level notice.

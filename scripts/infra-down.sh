@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Stop containers but keep named volumes (seeded data survives; CLAUDE.md §1).
 
 set -euo pipefail

@@ -18,10 +18,11 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
-- Licensing track (Phase L, 2026-12-17): **L0 committed — L1 audit next**. Apache-2.0 for
-  first-party code with a mixed-license layout (CC-BY-4.0 docs/slides/data, paper draft note,
+- Licensing track (Phase L, 2026-12-17): **Gate L3 passed — awaiting user review**. Apache-2.0
+  for first-party code with a mixed-license layout (CC-BY-4.0 docs/slides/data, paper draft note,
   LicenseRef markers for third-party material) and enforcement (`sbt headerCheckAll` in `sbt ci`,
-  `make license-check`). Gates L1–L3 STOP for user review; decisions D45–D49. See `## Phase L`.
+  `make license-check`). The L2 changes are in the working tree, not yet committed; decisions
+  D45–D49. TPC-H query terms (D48) remain to be confirmed. See `## Phase L`.
 - Phase: **Phase 7 exit gate passed (2026-12-16)** — the full `make bench-quick` completed
   twice on AC power on the target laptop. Root cause of the earlier failure fixed: the Polaris
   image runs its JVM with `-XX:MaxRAMPercentage=80`, so at the 1 GiB container limit heap plus
@@ -740,31 +741,31 @@ REUSE annotations, never comment headers.
 - [x] L0. Phase L added to PLAN.md; CLAUDE.md licensing rules (§2, §5, §9) and commands
       (`sbt headerCreateAll`, `sbt headerCheckAll` in `sbt ci`, `make license-check`) documented.
       Verify: docs-only diff (`git show --stat`: PLAN.md + CLAUDE.md only).
-- [ ] L1. `LICENSING-AUDIT.md`: pattern→license table, third-party findings (TPC-H,
+- [x] L1. `LICENSING-AUDIT.md`: pattern→license table, third-party findings (TPC-H,
       `cidr-2027.cls`, shaded bundles, container images), dependency license report screened
       against the deny list; open questions listed. Verify: `sbt licenseReport` runs; no
       unapproved deny-list hit; **user reviewed the audit. STOP (gate L1).**
-- [ ] L2.1 `LICENSE` (official Apache-2.0 text from apache.org) + `LICENSES/` texts
+- [x] L2.1 `LICENSE` (official Apache-2.0 text from apache.org) + `LICENSES/` texts
       (Apache-2.0, CC-BY-4.0, LicenseRef-*). Verify: texts fetched from canonical sources, read
       before commit; `sbt compile` unaffected.
-- [ ] L2.2 `NOTICE` at the root (name, copyright line, no invented attributions).
+- [x] L2.2 `NOTICE` at the root (name, copyright line, no invented attributions).
       Verify: every statement cross-checked against `LICENSING-AUDIT.md`.
-- [ ] L2.3 Short SPDX headers in code files: sbt-header + `headerCreateAll` for Scala sources;
+- [x] L2.3 Short SPDX headers in code files: sbt-header + `headerCreateAll` for Scala sources;
       scripted insertion for sh/sbt/conf/properties/yaml/env/Makefile/pl/template (shebang-safe;
       `infra/trino/jvm.config`, migrations, TPC queries, goldens, CSVs excluded).
       Verify: `sbt headerCheckAll`, `sbt fmtCheck`, `bash -n` on all scripts, `make -n`.
-- [ ] L2.4 Build automation: sbt-header pin in `project/plugins.sbt` (same literal-pin precedent
+- [x] L2.4 Build automation: sbt-header pin in `project/plugins.sbt` (same literal-pin precedent
       as sbt-scalafmt), header settings (`licenses`, `organizationName`, `startYear`, `homepage`),
       `ci` alias → `fmtCheck; headerCheckAll; compile; test`. Verify: `sbt evicted`, `sbt ci`.
-- [ ] L2.5 `REUSE.toml` covering every file without in-file headers (spec 3.2, last-match-wins).
+- [x] L2.5 `REUSE.toml` covering every file without in-file headers (spec 3.2, last-match-wins).
       Verify: completeness check reports 0 uncovered tracked files.
-- [ ] L2.6 `paper/LICENSE-NOTE.md` + `presentation/LICENSE` pointer + TPC-H attribution comments.
+- [x] L2.6 `paper/LICENSE-NOTE.md` + `presentation/LICENSE` pointer + TPC-H attribution comments.
       Verify: consistent with `paper/VENUE.md` (D38); query text otherwise untouched.
-- [ ] L2.7 README License section + `REPRODUCE.md` artifact-license TODO resolved.
+- [x] L2.7 README License section + `REPRODUCE.md` artifact-license TODO resolved.
       Verify: `grep -c 'None chosen yet' README.md` → 0.
-- [ ] L2.8 `make license-check`: `sbt headerCheckAll` + dependency report vs deny list + REUSE
+- [x] L2.8 `make license-check`: `sbt headerCheckAll` + dependency report vs deny list + REUSE
       completeness (`scripts/license-check.sh`). Verify: green from a clean tree.
-- [ ] L3. Final verification. Verify: `sbt headerCheckAll`, `sbt ci`, `make license-check` pass
+- [x] L3. Final verification. Verify: `sbt headerCheckAll`, `sbt ci`, `make license-check` pass
       with output shown; unit-test counts equal the Step 0 baseline; 10-file sample correct.
       **STOP (gate L3).**
 
@@ -902,3 +903,4 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Polaris memory headroom fix (D41) | Root cause: Polaris image runs the JVM with `-XX:MaxRAMPercentage=80`; at the 1 GiB container limit heap (up to 819 MiB) plus non-heap crossed 1 GiB and the kernel OOM-killed it in stage 6. Idle RSS at 1 GiB limit 417.1 MiB. After raising `mem_limit` to 2 GiB: Polaris RSS 815.6 MiB / 2 GiB after full run 2, `RestartCount=0`, `OOMKilled=false` across both runs; `make doctor` 7 passed / 0 warnings / 0 failed (AC power, 0 s clock skew, 12.0 GiB Colima VM). Trino restarted once after the Polaris recreation to drop its cached OAuth token | 2026-12-16 | b640e45 + working tree |
 | Full `make bench-quick` run 1 (AC power; Colima 12 GiB; JDK 21.0.13.1) | exit 0, status `completed`; wall 63 s from make start to process exit (plan stamp 17:23:29Z, report generated 2026-12-16T17:24:17.817559Z); stages: preflight 994 ms, profiling 5,442 ms, plan 720 ms, copy 7,636 ms, rewrite 19,773 ms, measure 13,169 ms, report 22 ms (0 ms overrun each; contingency remaining 180,000 ms); equivalence `equivalent` (q01/q03/q06/q12/q14/q19 3/3 repetition pairs; q03 3/3 ordered comparisons identical; tolerance 1e-9; digest 9657db0913be6e126943f466395390315682f8c3084e5dd8d1e7dd91c827f421); bytes-read reduction 0.6113; latency ratio 0.9533; reducedRepetitions=false; suspectThermalState=false; timeout=false; AC power at start and end; no thermal warnings; advisor plan `0ec53c9f…` (2 actions); report `bench/results/bench-quick-20261216T172329Z.{md,json,csv}` | 2026-12-16 | b640e45 + D41 working tree |
 | Full `make bench-quick` run 2 — repeatability (same profile) | exit 0, status `completed`; wall 56 s from make start to process exit; stages: preflight 731 ms, profiling 2,926 ms, plan 105 ms, copy 6,010 ms, rewrite 19,706 ms, measure 11,054 ms, report 20 ms; equivalence `equivalent` (all six 3/3; q03 ordered identical); bytes-read reduction 0.6123; latency ratio 1.0275 (slightly worse than base — recorded honestly); reducedRepetitions=false; suspectThermalState=false; timeout=false; AC power; no thermal warnings; Polaris 815.6 MiB / 2 GiB, `RestartCount=0`, `OOMKilled=false` after the run; report `bench/results/bench-quick-20261216T172555Z.{md,json,csv}` | 2026-12-16 | b640e45 + D41 working tree |
+| Phase L licensing verification (`sbt ci`, `make license-check`) | `sbt ci` exit 0: scalafmt, `headerCheckAll`, compile, 10 suites / 324 tests / 0 failed (matches the 2026-12-17 baseline); `make license-check` exit 0: 273 dependency rows, 265 accepted (3 via empty-metadata allowlist, 8 first-party modules skipped), 0 rejected; 305 tracked files at check time: 207 in-file SPDX, 91 via `REUSE.toml`, 7 legal texts; 3 `LicenseRef-*` texts resolved. The four new files are untracked at check time and are covered by in-file headers or `REUSE.toml` once added | 2026-12-17 | working tree |

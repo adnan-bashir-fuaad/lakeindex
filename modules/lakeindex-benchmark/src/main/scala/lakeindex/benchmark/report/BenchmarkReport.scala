@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Adnan Bashir
+// SPDX-License-Identifier: Apache-2.0
+
 package lakeindex.benchmark.report
 
 /** A metric is either measured or explicitly unavailable. `Unavailable` is never rendered as zero

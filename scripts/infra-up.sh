@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Start PostgreSQL, RustFS and Polaris, bootstrap the catalog/bucket, then start Trino.
 # Keeps the startup order required because Trino loads its Iceberg catalog from Polaris.
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Build one LaTeX document with the classic pdflatex -> bibtex -> pdflatex x2 recipe.
 # TeX Live 2026 has no latexmk and Tectonic is not installed (PLAN D37). No shell-escape is used.
 set -euo pipefail

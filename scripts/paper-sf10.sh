@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Phase R gap: SF10 metadata-only pruning-potential analysis (PLAN R4.1; paper/BRIEF.md §4.2).
 #
 # Long job (outside the ~5-minute paper-experiments run): materializes TPC-H SF10 lineitem

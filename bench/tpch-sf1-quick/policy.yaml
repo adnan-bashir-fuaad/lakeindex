@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Benchmark profile: scaled-down thresholds so SF1 tables are eligible.
 # Initial values; calibrated in Phase 1/5. Target file size follows PLAN D3.
 min_table_bytes: 1048576                # 1 MiB

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
 # Sample container memory (docker stats) and host JVM RSS during a seed-like load.
 #
 # Default load: Trino CTAS of tpch.sf1.lineitem into iceberg.smoke.lineitem_seed.
