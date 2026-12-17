@@ -1,0 +1,19 @@
+LakeIndex
+Copyright 2026 Adnan Bashir
+
+License map (machine-readable: REUSE.toml; texts: LICENSES/; reasons: LICENSING-AUDIT.md):
+- first-party code, build files, scripts and configuration: Apache License 2.0 (LICENSE)
+- repository documentation and presentation sources and diagrams: CC-BY-4.0
+- benchmark result data: CC-BY-4.0
+- paper/ draft manuscript: see paper/LICENSE-NOTE.md
+
+This repository bundles no third-party code, binaries, images or fonts. Runtime dependencies
+are resolved by the build from Maven Central and remain under their own licenses: the generated
+license report is produced by the sbt task `licenseReport`
+(target/license-reports/dependency-licenses.csv) and screened by `make license-check`.
+Container images pinned in versions.env run under their own licenses (LICENSING-AUDIT.md
+section 5).
+
+Third-party material kept in-tree keeps its own terms and is marked in REUSE.toml and
+LICENSING-AUDIT.md: paper/cidr-2027.cls (ACMart docstrip, LPPL 1.3 per its own notice) and the
+TPC-H query text under bench/tpch-sf1-quick/queries/ (TPC copyright; terms to confirm).
