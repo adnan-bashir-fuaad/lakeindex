@@ -8,19 +8,30 @@
   each page's byte offset, compressed size and first row index.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    \node[liNote] at (-4.9,1.85) {row group B: \texttt{order\_date} chunk};
-    \node[liParquet, minimum width=1.25cm, minimum height=0.65cm] (p1) at (-4.3,1.2) {page 1};
-    \node[liParquet, minimum width=1.25cm, minimum height=0.65cm] (p2) at (-2.9,1.2) {page 2};
-    \node[liParquet, minimum width=1.25cm, minimum height=0.65cm] (p3) at (-1.5,1.2) {page 3};
-    \node[liPruned, minimum width=1.25cm, minimum height=0.45cm] at (-4.3,0.55) {01-04};
-    \node[liPruned, minimum width=1.25cm, minimum height=0.45cm] at (-2.9,0.55) {01-05};
-    \node[liPruned, minimum width=1.25cm, minimum height=0.45cm] at (-1.5,0.55) {01-06};
-    \node[liIceberg, text width=4.6cm, align=center] (ci) at (-3.1,-0.45)
+  \begin{tikzpicture}[liDiagram]
+    \node[liParquet, text width=1.4cm, minimum width=1.6cm] (p1) {page 1};
+    \node[liParquet, text width=1.4cm, minimum width=1.6cm, right=4mm of p1] (p2)
+      {page 2};
+    \node[liParquet, text width=1.4cm, minimum width=1.6cm, right=4mm of p2] (p3)
+      {page 3};
+    \node[liPruned, text width=1.4cm, minimum width=1.6cm, below=4mm of p1] (d1)
+      {01-04};
+    \node[liPruned, text width=1.4cm, minimum width=1.6cm, below=4mm of p2] (d2)
+      {01-05};
+    \node[liPruned, text width=1.4cm, minimum width=1.6cm, below=4mm of p3] (d3)
+      {01-06};
+    \path (p1.north) -- (p3.north) coordinate[midway] (pmtop);
+    \path (pmtop) ++(0,2mm) coordinate (titlepos);
+    \node[liNote, text width=5.2cm, anchor=south] at (titlepos)
+      {row group B: \texttt{order\_date} chunk};
+    \node[liIceberg, text width=5.2cm, minimum width=5.4cm, below=6mm of d2,
+          xshift=-3.2cm] (ci)
       {\textbf{ColumnIndex}: per-page min/max (and null info)};
-    \node[liIceberg, text width=4.8cm, align=center] (oi) at (2.2,-0.45)
+    \node[liIceberg, text width=5.6cm, minimum width=5.8cm, right=6mm of ci] (oi)
       {\textbf{OffsetIndex}: offset, compressed size, first row index};
-    \node[liNote, anchor=west, text width=2.4cm] at (2.5,1.2)
+    \path (ci.south) -- (oi.south) coordinate[midway] (midbot);
+    \path (midbot) ++(0,-1.5mm) coordinate (notepos);
+    \node[liNote, text width=12.0cm, anchor=north] at (notepos)
       {Both sit near the footer; OffsetIndex can exist without ColumnIndex.};
   \end{tikzpicture}
   \toylabel
@@ -44,28 +55,36 @@
   pages whose row ranges overlap.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    % column headers
-    \node[liNeutral, minimum width=2.2cm] at (-4.2,1.55) {\texttt{order\_date}};
-    \node[liNeutral, minimum width=2.2cm] at (-1.6,1.55) {\texttt{amount}};
-    \node[liNeutral, minimum width=2.2cm] at (1.0,1.55) {\texttt{order\_id}};
-    % predicate column: page 2 (rows 3-4) survives
-    \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (-4.2,0.85)
-      {page 1: skip};
-    \node[liPruned, minimum width=2.2cm, minimum height=0.65cm] at (-4.2,0.0)
-      {page 2: keep};
-    \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (-4.2,-0.85)
-      {page 3: skip};
-    % other columns: only the page covering the surviving rows 3-4 is read
-    \foreach \x in {-1.6, 1.0} {
-      \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (\x,0.85)
-        {page 1: skip};
-      \node[liPruned, minimum width=2.2cm, minimum height=0.65cm] at (\x,0.0)
-        {page 2: read};
-      \node[liSkippedLabel, minimum width=2.2cm, minimum height=0.65cm] at (\x,-0.85)
-        {page 3: skip};
-    }
-    \node[liNote, anchor=west, text width=2.5cm] at (2.8,0)
+  \begin{tikzpicture}[liDiagram]
+    \node[liNeutral, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt] (h1) {\texttt{order\_date}};
+    \node[liNeutral, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, right=4mm of h1] (h2) {\texttt{amount}};
+    \node[liNeutral, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, right=4mm of h2] (h3) {\texttt{order\_id}};
+
+    \node[liSkippedLabel, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of h1] (a1) {page 1: skip};
+    \node[liPruned, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of a1] (a2) {page 2: keep};
+    \node[liSkippedLabel, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of a2] (a3) {page 3: skip};
+
+    \node[liSkippedLabel, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of h2] (b1) {page 1: skip};
+    \node[liPruned, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of b1] (b2) {page 2: read};
+    \node[liSkippedLabel, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of b2] (b3) {page 3: skip};
+
+    \node[liSkippedLabel, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of h3] (c1) {page 1: skip};
+    \node[liPruned, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of c1] (c2) {page 2: read};
+    \node[liSkippedLabel, text width=2.4cm, minimum width=2.6cm, minimum height=0.5cm,
+          inner sep=1pt, below=4mm of c2] (c3) {page 3: skip};
+
+    \node[liNote, text width=2.8cm, right=6mm of c2]
       {The live row range is rows 3--4; other columns read only pages overlapping it.};
   \end{tikzpicture}
   \toylabel
@@ -90,16 +109,19 @@
   the gross saving.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    \node[liPruned, text width=3.2cm, align=center, minimum height=1.7cm] (save) at (-4.3,0.4)
+  \begin{tikzpicture}[liDiagram]
+    \node[liPruned, text width=3.4cm, minimum width=3.6cm, minimum height=2.0cm] (save)
       {\textbf{saved}\\data-page bytes\\decoded rows\\requests};
-    \node[liCost, text width=3.2cm, align=center, minimum height=1.7cm] (cost) at (4.3,0.4)
-      {\textbf{paid}\\ColumnIndex + OffsetIndex bytes\\extra small reads\\paid whenever a file is opened};
-    \node[liNeutral, draw=liNeutral, text width=2.0cm, align=center, minimum height=1.0cm] (net) at (0,0.4)
+    \node[liNeutral, text width=2.4cm, right=16mm of save] (net)
       {\textbf{net benefit}};
+    \node[liCost, text width=5.0cm, minimum width=5.2cm, minimum height=2.0cm,
+          right=16mm of net] (cost)
+      {\textbf{paid}\\ColumnIndex + OffsetIndex bytes\\extra small reads\\paid whenever a file is opened};
     \draw[liArrow] (save) -- (net);
     \draw[liArrow] (cost) -- (net);
-    \node[liCost, text width=7.4cm, align=center, below=8mm of net]
+    \path (save.south) -- (cost.south) coordinate[midway] (midbot);
+    \path (midbot) ++(0,-4mm) coordinate (notepos);
+    \node[liCost, text width=8.4cm, anchor=north] at (notepos)
       {If index bytes exceed data saved, the net is negative --- even though pages were
        skipped.};
   \end{tikzpicture}
@@ -209,17 +231,23 @@
   \texttt{ColumnIndexFilter}). A counting stream records bytes, read calls, pages and rows.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    \node[liNeutral, text width=1.5cm, align=center] (sql) at (-5.0,1.0) {predicate\\+ layout};
-    \node[liIceberg, text width=1.9cm, align=center] (plan) at (-2.7,1.0) {Iceberg Java\\API (\texttt{TableScan})\\L1};
-    \node[liParquet, text width=1.9cm, align=center] (read) at (-0.4,1.0) {Parquet\\reader\\L2 $\to$ L3};
-    \node[liPruned, text width=1.9cm, align=center] (cnt) at (1.9,1.0) {counting stream\\bytes / calls\\pages / rows};
+  \begin{tikzpicture}[liDiagram]
+    \node[liNeutral, text width=1.8cm, minimum width=2.0cm] (sql)
+      {predicate\\+ layout};
+    \node[liIceberg, text width=2.2cm, minimum width=2.4cm, right=6mm of sql] (plan)
+      {Iceberg Java\\API (\texttt{TableScan})\\L1};
+    \node[liParquet, text width=2.2cm, minimum width=2.4cm, right=6mm of plan] (read)
+      {Parquet\\reader\\L2 $\to$ L3};
+    \node[liPruned, text width=2.3cm, minimum width=2.5cm, right=6mm of read] (cnt)
+      {counting stream\\bytes / calls\\pages / rows};
     \draw[liArrow] (sql) -- (plan);
     \draw[liArrow] (plan) -- (read);
     \draw[liArrow] (read) -- (cnt);
-    \node[liPruned, text width=4.4cm, align=left] (g1) at (-3.5,-0.5)
+    \path (sql.south west) ++(0,-5mm) coordinate (g1pos);
+    \node[liPruned, text width=5.4cm, anchor=north west] (g1) at (g1pos)
       {\textbf{\newterm{correctness gate}:} every level returns the full-scan row count};
-    \node[liIceberg, text width=4.6cm, align=left] (g2) at (1.7,-0.5)
+    \path (g1.north east) ++(6mm,0) coordinate (g2pos);
+    \node[liIceberg, text width=6.8cm, anchor=north west] (g2) at (g2pos)
       {\textbf{\newterm{accounting gate}:} bytes $=$ footer $+$ index $+$ data; L1 data bytes
        $=$ footer-declared chunk sizes};
   \end{tikzpicture}
@@ -249,11 +277,14 @@
   but costs index bytes, so we measure net bytes and rows under two hard gates.}
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[liParquet] (p) {pages + bounds};
-    \node[liPruned, right=of p] (s) {skip};
-    \node[liCost, right=of s] (c) {index bytes};
-    \node[liIceberg, right=of c] (g) {gates};
+  \begin{tikzpicture}[liDiagram, node distance=6mm and 6mm]
+    \node[liParquet, text width=2.4cm, minimum width=2.6cm] (p)
+      {pages + bounds};
+    \node[liPruned, text width=1.2cm, minimum width=1.4cm, right=of p] (s) {skip};
+    \node[liCost, text width=1.8cm, minimum width=2.0cm, right=of s] (c)
+      {index bytes};
+    \node[liIceberg, text width=1.4cm, minimum width=1.6cm, right=of c] (g)
+      {gates};
     \draw[liArrow] (p) -- (s);
     \draw[liArrow] (s) -- (c);
     \draw[liArrow] (c) -- (g);

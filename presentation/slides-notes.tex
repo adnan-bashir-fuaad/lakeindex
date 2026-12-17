@@ -1,0 +1,8 @@
+% Speaker-notes-only PDF built from the same deck (no slide pages, notes only).
+% Build: make slides-notes (Phase F, F1.2: the requested target was absent from the Phase 0a
+% contract; added here rather than substituting slides-handout).
+\PassOptionsToClass{aspectratio=169}{beamer}
+\newif\ifshort\shortfalse
+\def\deckhandout{0}
+\def\decknotesonly{1}
+\input{deck}

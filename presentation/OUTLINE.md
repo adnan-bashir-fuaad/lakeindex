@@ -18,7 +18,7 @@ examples are labeled **"Toy example — not a measurement"**; every measured num
   speaker note; `make slides`, `make slides-short`, `make slides-handout`, `make slides-lint`
   all exit 0 on the skeleton.
 - Theme/colors in `presentation/preamble/theme.tex`; shared TikZ styles in
-  `presentation/figures/tikz-lib.tex`; paper figures reused where appropriate.
+  `presentation/preamble/tikz-styles.tex`; paper figures reused where appropriate.
 
 ## Timing summary
 
@@ -51,7 +51,7 @@ pgfplots reading a committed `paper/data/*.csv`.
 | 3 | 1 | Why "read less data" is the whole game | Analytical query time and cost scale with bytes read, not lines of code | Toy scan-cost diagram: bytes scanned vs bytes needed | Analogy: a remote API billed per MB; limit: engines also spend CPU on decode, not only I/O | 1.0 | no |
 | 4 | 1 | Object storage in two minutes | Object storage is a huge key-value store of immutable files; you pay for bytes and requests; no cheap directory walk | Toy bucket with immutable objects + ranged-read arrows | Analogy: giant immutable key-value store; limit: S3-style stores have rich metadata APIs and strong consistency, but listing is not free and objects are not edited in place | 0.75 | no |
 | 5 | 1 | Database vs data lake: what is missing when data is just files | Raw files lose schema enforcement, atomic transactions and query planning | Two-column comparison table (database vs files in a bucket) | Analogy: source files without a build system/version control; limit: files are not source code — they are data and are read by engines | 0.75 | no |
-| 6 | 1 | Legend: how to read the diagrams | One color/shape code for Iceberg, Parquet, pruned and cost elements | Legend panel using `tikz-lib.tex` styles | none | 0.75 | no |
+| 6 | 1 | Legend: how to read the diagrams | One color/shape code for Iceberg, Parquet, pruned and cost elements | Legend panel using `tikz-styles.tex` styles | none | 0.75 | no |
 | 7 | 1 | Recap: Section 1 | Analytics is I/O-bound; a data lake is files in object storage; metadata is how we avoid reading files | Mini roadmap progress bar | none | 0.5 | no |
 | 8 | 2 | Where we are: Data engineering 101 | Transactional workloads touch few rows; analytical workloads scan many rows and few columns | Two-panel workload diagram (API call vs report scan) | Analogy: REST request for one user vs nightly report over a log; limit: analytics can also be streaming or point lookups | 1.0 | no |
 | 9 | 2 | Row storage vs column storage | Analytics reads few columns of many rows, so columnar layout reads less | Toy 12-row `orders` table drawn row-wise and column-wise | Analogy: row store = complete forms; column store = all dates together, all amounts together; limit: updates and single-row lookups become harder | 1.25 | yes |

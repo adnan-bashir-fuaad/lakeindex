@@ -33,3 +33,6 @@ paper/**/*.out
 presentation/**/*.out
 paper/**/*.pdf
 presentation/**/*.pdf
+
+# Phase F diagram-check renders and audit report (generated; AUDIT.md itself is tracked).
+presentation/figures/audit/

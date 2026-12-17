@@ -7,18 +7,24 @@
   metadata and often a different piece of software.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm,
-      lvl/.style={liBox, text width=1.75cm, align=center, minimum height=1.1cm}]
-    \node[liNeutral, lvl] (t) at (-5.6,0) {\textbf{table}\\\texttt{orders}};
-    \node[liIceberg, lvl] (f) at (-3.9,0) {\textbf{files}\\\textbf{L1}\\Iceberg manifests};
-    \node[liParquet, lvl] (rg) at (-2.0,0) {\textbf{row groups}\\\textbf{L2}\\footer stats};
-    \node[liPruned, lvl] (p) at (-0.1,0) {\textbf{pages}\\\textbf{L3}\\page index};
-    \node[liPruned, lvl] (r) at (1.8,0) {\textbf{rows}\\decoded\\by the reader};
+  \begin{tikzpicture}[liDiagram, node distance=5mm and 5mm]
+    \node[liNeutral, text width=1.8cm, minimum width=2.0cm] (t)
+      {\textbf{table}\\\texttt{orders}};
+    \node[liIceberg, text width=2.8cm, minimum width=3.0cm, right=of t] (f)
+      {\textbf{files}\\\textbf{L1}\\Iceberg manifests};
+    \node[liParquet, text width=2.4cm, minimum width=2.6cm, right=of f] (rg)
+      {\textbf{row groups}\\\textbf{L2}\\footer stats};
+    \node[liPruned, text width=2.0cm, minimum width=2.2cm, right=of rg] (p)
+      {\textbf{pages}\\\textbf{L3}\\page index};
+    \node[liPruned, text width=2.0cm, minimum width=2.2cm, right=of p] (r)
+      {\textbf{rows}\\decoded\\by the reader};
     \draw[liArrow] (t) -- (f);
     \draw[liArrow] (f) -- (rg);
     \draw[liArrow] (rg) -- (p);
     \draw[liArrow] (p) -- (r);
-    \node[liNote, text width=4.4cm, align=left, anchor=west] at (2.9,0.15)
+    \path (t.south) -- (r.south) coordinate[midway] (midbotx);
+    \path (midbotx |- f.south) ++(0,-2mm) coordinate (notepos);
+    \node[liNote, text width=13.4cm, anchor=north] at (notepos)
       {At every level the question is: \emph{can this piece possibly contain a matching row?}
        If no, skip it. If unsure, keep it.};
   \end{tikzpicture}
@@ -43,23 +49,28 @@
   \small
   Take the running example: predicate window \texttt{2026-01-04 .. 2026-01-05}.
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    \node[font=\small\bfseries, anchor=west] at (-6.4,2.2) {L1 --- file level (Iceberg manifests)};
-    \node[liSkippedLabel, minimum width=2.9cm, minimum height=0.65cm] (f1) at (-4.5,1.35)
+  \begin{tikzpicture}[liDiagram]
+    \node[liSkippedLabel, text width=4.6cm, minimum width=4.8cm] (f1)
       {\texttt{f1} (01-01..01-02): skip};
-    \node[liPruned, minimum width=2.9cm, minimum height=0.65cm] (f2) at (-1.2,1.35)
+    \node[liPruned, text width=4.6cm, minimum width=4.8cm, right=6mm of f1] (f2)
       {\texttt{f2} (01-03..01-06): keep};
-    \node[liNote, anchor=west, text width=3.0cm] at (1.5,1.35) {window misses \texttt{f1}};
+    \node[liNote, text width=2.4cm, right=8mm of f2] {window misses \texttt{f1}};
+    \path (f1) -- (f2) coordinate[midway] (m1);
+    \path (m1) ++(0,4mm) coordinate (t1pos);
+    \node[font=\small\bfseries, text width=8.0cm, anchor=south] at (t1pos)
+      {L1 --- file level (Iceberg manifests)};
 
-    \onslide<2->{
-      \node[font=\small\bfseries, anchor=west] at (-6.4,0.15)
-        {L2 --- row-group level inside \texttt{f2} (footer statistics)};
-      \node[liSkippedLabel, minimum width=2.9cm, minimum height=0.65cm] (ga) at (-4.5,-0.75)
-        {row group A (01-03): skip};
-      \node[liPruned, minimum width=2.9cm, minimum height=0.65cm] (gb) at (-1.2,-0.75)
-        {row group B (01-04..01-06): keep};
-      \node[liNote, anchor=west, text width=3.0cm] at (1.5,-0.75)
+    \onslide<2->{%
+      \node[liSkippedLabel, text width=5.0cm, minimum width=5.2cm, below=14mm of f1]
+        (ra) {row group A (01-03): skip};
+      \node[liPruned, text width=5.0cm, minimum width=5.2cm, right=6mm of ra]
+        (rb) {row group B (01-04..01-06): keep};
+      \node[liNote, text width=2.4cm, right=8mm of rb]
         {only B overlaps the window};
+      \path (ra) -- (rb) coordinate[midway] (m2);
+      \path (m2) ++(0,4mm) coordinate (t2pos);
+      \node[font=\small\bfseries, text width=10.4cm, anchor=south] at (t2pos)
+        {L2 --- row-group level inside \texttt{f2} (footer statistics)};
     }
   \end{tikzpicture}
   \toylabel
@@ -83,21 +94,26 @@
   per page. With the same window \texttt{01-04..01-05}:
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[font=\small\bfseries, anchor=west] at (-6.5,2.3) {L3 --- page level (page index)};
-    \node[liParquet, minimum width=2.6cm] (p1) at (-4.7,1.4) {page 1: 01-04..01-04};
-    \node[liParquet, minimum width=2.6cm] (p2) at (-1.8,1.4) {page 2: 01-05..01-05};
-    \node[liParquet, minimum width=2.6cm] (p3) at (1.1,1.4) {page 3: 01-06..01-06};
-    \onslide<2->{
-      \node[liPruned, minimum width=2.6cm] at (-4.7,1.4) {page 1: keep};
-      \node[liPruned, minimum width=2.6cm] at (-1.8,1.4) {page 2: keep};
-      \node[liSkipped, minimum width=2.6cm] at (1.1,1.4) {};
-      \node[font=\tiny] at (1.1,1.4) {page 3: skip};
-      \node[liNote, below=7mm of p2] {Reading only pages 1 and 2 saves decoding page 3;
-        the page index itself costs index bytes to read.};
+  \begin{tikzpicture}[liDiagram]
+    \node[liPage, text width=3.1cm] (p1) {page 1: 01-04..01-04};
+    \node[liPage, text width=3.1cm, right=4mm of p1] (p2) {page 2: 01-05..01-05};
+    \node[liPage, text width=3.1cm, right=4mm of p2] (p3) {page 3: 01-06..01-06};
+    \path (p1) -- (p3) coordinate[midway] (pm);
+    \path (pm) ++(0,6mm) coordinate (tpos);
+    \node[font=\small\bfseries, text width=8.0cm, anchor=south] at (tpos)
+      {L3 --- page level (page index)};
+    \uncover<2->{%
+      \node[liRead, text width=3.1cm, below=4mm of p1] (c1) {keep};
+      \node[liRead, text width=3.1cm, below=4mm of p2] (c2) {keep};
+      \node[liSkippedLabel, text width=3.1cm, below=4mm of p3] (c3) {skip};
+      \path (c1.south) -- (c3.south) coordinate[midway] (cm);
+      \path (cm) ++(0,-2mm) coordinate (npos);
+      \node[liNote, text width=10.0cm, anchor=north] at (npos)
+        {Reading only pages 1 and 2 saves decoding page 3; the page index itself costs
+         index bytes to read.};
     }
-    \node[liCost, text width=3.6cm, align=center, anchor=west] at (-0.6,-0.4)
-      {Who skips pages?\\the Parquet reader that understands\\the page index};
+    \node[liCost, text width=3.1cm, right=6mm of p3] (who)
+      {Who skips pages?\\the Parquet reader\\that understands\\the page index};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -122,39 +138,81 @@
   and non-overlapping.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    % left panel: unsorted, every page spans the whole range
-    \node[font=\small\bfseries] at (-3.9,2.2) {unsorted};
-    \foreach \p/\y in {1/1.55, 2/0.95, 3/0.35, 4/-0.25} {
-      \node[liParquet, minimum width=4.5cm, minimum height=0.38cm] at (-3.9,\y)
-        {page \p: 01-01..01-06};
-    }
-    \fill[liPruned, fill opacity=0.22] (-4.35,1.85) rectangle (-3.75,-0.55);
-    \draw[liPruned!85!black, thick] (-4.35,1.85) -- (-4.35,-0.55);
-    \draw[liPruned!85!black, thick] (-3.75,1.85) -- (-3.75,-0.55);
-    \node[font=\tiny] at (-4.05,-0.75) {window};
-    \node[liNote] at (-3.9,-1.15) {all pages overlap $\to$ none skippable};
+  \begin{tikzpicture}[liDiagram]
+    % Named grid: four rows per panel; right axis has one day per cm (01-01..01-06).
+    \coordinate (Lr1) at (-4.6,0);
+    \coordinate (Lr2) at (-4.6,-0.75);
+    \coordinate (Lr3) at (-4.6,-1.5);
+    \coordinate (Lr4) at (-4.6,-2.25);
+    \coordinate (Rlab1) at (-0.25,0);
+    \coordinate (Rlab2) at (-0.25,-0.75);
+    \coordinate (Rlab3) at (-0.25,-1.5);
+    \coordinate (Rlab4) at (-0.25,-2.25);
+    \coordinate (B1) at (1.0,0);
+    \coordinate (B2) at (2.0,-0.75);
+    \coordinate (B3) at (4.0,-1.5);
+    \coordinate (B4) at (5.0,-2.25);
+    \coordinate (K1) at (0.5,-2.82);
+    \coordinate (K2) at (1.5,-2.82);
+    \coordinate (K3) at (2.5,-2.82);
+    \coordinate (K4) at (3.5,-2.82);
+    \coordinate (K5) at (4.5,-2.82);
+    \coordinate (K6) at (5.5,-2.82);
+    \coordinate (TtlL) at (-4.6,0.68);
+    \coordinate (TtlR) at (3.0,0.68);
+    \coordinate (WlabR) at (5.15,-0.75);
+    \coordinate (NtsL) at (-4.6,-2.85);
+    \coordinate (NtsR) at (3.0,-3.18);
 
-    % right panel: sorted by order\_date; bars placed on a date axis
-    \node[font=\small\bfseries] at (2.0,2.2) {sorted by \texttt{order\_date}};
-    \draw[liNeutral!70, ->] (-0.25,-0.6) -- (5.25,-0.6);
-    \foreach \i/\d in {0/01-01, 1/01-02, 2/01-03, 3/01-04, 4/01-05, 5/01-06} {
-      \draw[liNeutral!70] (-0.1+\i,-0.65) -- (-0.1+\i,-0.55);
-      \node[font=\tiny, below] at (-0.1+\i,-0.68) {\d};
+    % Predicate-window bands sit behind the boxes, so no border crosses text.
+    \begin{scope}[on background layer]
+      \filldraw[fill=liPruned!22, draw=liPruned!85!black]
+        (-4.13,0.24) rectangle (-3.20,-2.48);
+      \filldraw[fill=liPruned!22, draw=liPruned!85!black]
+        (3.50,0.24) rectangle (4.50,-2.48);
+    \end{scope}
+
+    % Left panel: unsorted pages all span the full range.
+    \node[font=\small\bfseries, text width=2.6cm] at (TtlL) {unsorted};
+    \node[liParquet, font=\footnotesize, text width=4.5cm, minimum width=4.6cm,
+          minimum height=0.34cm, inner sep=0.5pt] at (Lr1) {page 1: 01-01 .. 01-06};
+    \node[liParquet, font=\footnotesize, text width=4.5cm, minimum width=4.6cm,
+          minimum height=0.34cm, inner sep=0.5pt] at (Lr2) {page 2: 01-01 .. 01-06};
+    \node[liParquet, font=\footnotesize, text width=4.5cm, minimum width=4.6cm,
+          minimum height=0.34cm, inner sep=0.5pt] at (Lr3) {page 3: 01-01 .. 01-06};
+    \node[liParquet, font=\footnotesize, text width=4.5cm, minimum width=4.6cm,
+          minimum height=0.34cm, inner sep=0.5pt] at (Lr4) {page 4: 01-01 .. 01-06};
+    \node[liNote, font=\footnotesize, text width=6.5cm, inner sep=1pt] at (NtsL)
+      {window: all pages overlap $\to$ none skippable};
+
+    % Right panel: pages sorted by order_date on the date axis.
+    \node[font=\small\bfseries, text width=4.4cm] at (TtlR) {sorted by \texttt{order\_date}};
+    \node[liNote, text width=1.2cm, inner sep=1pt] at (WlabR) {window};
+    \node[liNote, text width=1.2cm, inner sep=1pt] at (Rlab1) {page 1};
+    \node[liNote, text width=1.2cm, inner sep=1pt] at (Rlab2) {page 2};
+    \node[liNote, text width=1.2cm, inner sep=1pt] at (Rlab3) {page 3};
+    \node[liNote, text width=1.2cm, inner sep=1pt] at (Rlab4) {page 4};
+    \node[liSkipped, text width=0pt, minimum width=1.0cm, minimum height=0.34cm,
+          inner sep=0pt] at (B1) {};
+    \node[liSkipped, text width=0pt, minimum width=1.0cm, minimum height=0.34cm,
+          inner sep=0pt] at (B2) {};
+    \node[liPruned, text width=0pt, minimum width=1.0cm, minimum height=0.34cm,
+          inner sep=0pt] at (B3) {};
+    \node[liPruned, text width=0pt, minimum width=1.0cm, minimum height=0.34cm,
+          inner sep=0pt] at (B4) {};
+
+    \draw[draw=liNeutral!70] (-0.1,-2.55) -- (5.8,-2.55);
+    \foreach \x in {0.5,1.5,...,5.5} {
+      \draw[draw=liNeutral!70] (\x,-2.61) -- (\x,-2.49);
     }
-    \node[font=\tiny, anchor=east] at (-0.35,1.55) {page 1};
-    \node[font=\tiny, anchor=east] at (-0.35,0.95) {page 2};
-    \node[font=\tiny, anchor=east] at (-0.35,0.35) {page 3};
-    \node[font=\tiny, anchor=east] at (-0.35,-0.25) {page 4};
-    \node[liSkipped, minimum width=1.0cm, minimum height=0.38cm] at (0.4,1.55) {};
-    \node[liSkipped, minimum width=1.0cm, minimum height=0.38cm] at (1.4,0.95) {};
-    \node[liPruned, minimum width=1.0cm, minimum height=0.38cm] at (3.4,0.35) {};
-    \node[liPruned, minimum width=1.0cm, minimum height=0.38cm] at (4.4,-0.25) {};
-    \fill[liPruned, fill opacity=0.22] (2.9,1.85) rectangle (3.9,-0.5);
-    \draw[liPruned!85!black, thick] (2.9,1.85) -- (2.9,-0.5);
-    \draw[liPruned!85!black, thick] (3.9,1.85) -- (3.9,-0.5);
-    \node[font=\tiny] at (3.4,2.0) {window};
-    \node[liNote] at (2.4,-1.15) {pages 1--2 outside $\to$ skip; pages 3--4 overlap $\to$ keep};
+    \node[liNote, text width=0.95cm, inner sep=1pt] at (K1) {01-01};
+    \node[liNote, text width=0.95cm, inner sep=1pt] at (K2) {01-02};
+    \node[liNote, text width=0.95cm, inner sep=1pt] at (K3) {01-03};
+    \node[liNote, text width=0.95cm, inner sep=1pt] at (K4) {01-04};
+    \node[liNote, text width=0.95cm, inner sep=1pt] at (K5) {01-05};
+    \node[liNote, text width=0.95cm, inner sep=1pt] at (K6) {01-06};
+    \node[liNote, text width=8.2cm, inner sep=1pt] at (NtsR)
+      {pages 1--2 outside $\to$ skip; pages 3--4 overlap $\to$ keep};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -181,17 +239,28 @@
   general name for these background table jobs.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    \foreach \i/\y in {1/1.5, 2/1.05, 3/0.6, 4/0.15} {
-      \node[liCost, minimum width=0.75cm, minimum height=0.3cm] at (-5.2+\i*0.5,\y) {};
-    }
-    \node[font=\tiny, align=center] at (-4.45,2.1) {many tiny files};
-    \draw[liArrow] (-3.2,0.8) -- (-2.0,0.8) node[midway, above, font=\tiny] {compaction / rewrite};
-    \node[liParquet, minimum width=2.6cm, minimum height=1.75cm] at (-0.4,0.8) {};
-    \node[font=\tiny, align=center] at (-0.4,0.8) {fewer larger files\\with row groups\\and pages};
-    \node[liNote, anchor=west, text width=4.8cm] at (1.5,0.8)
-      {Larger files improve file-level pruning and give pages room to pay off; too many small
-       files amplify per-file overhead and requests.};
+  \begin{tikzpicture}[liDiagram]
+    \node[liCost, text width=0pt, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=0pt] (f1) {};
+    \node[liCost, text width=0pt, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=0pt, right=4mm of f1] (f2) {};
+    \node[liCost, text width=0pt, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=0pt, below=4mm of f1] (f3) {};
+    \node[liCost, text width=0pt, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=0pt, below=4mm of f2] (f4) {};
+    \path (f1) -- (f2) coordinate[midway] (ftop);
+    \path (ftop) ++(0,1.5mm) coordinate (ftitlepos);
+    \node[liNote, text width=2.6cm, anchor=south] at (ftitlepos) {many tiny files};
+
+    \path (f2.east) -- (f4.east) coordinate[midway] (gridright);
+    \path (gridright) ++(right:24mm) coordinate (bigpos);
+    \node[liParquet, text width=2.6cm, anchor=west] (big) at (bigpos)
+      {fewer larger files\\with row groups\\and pages};
+    \draw[liArrow] (gridright) --
+      node[above, liEdgeLabel, text width=2.1cm] {compaction / rewrite} (big.west);
+    \node[liNote, text width=4.2cm, right=6mm of big]
+      {Larger files improve file-level pruning and give pages room to pay off; too many
+       small files amplify per-file overhead and requests.};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -220,16 +289,23 @@
   \end{itemize}
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm, scale=0.92, transform shape]
-    \node[liIceberg, text width=2.7cm, align=center] (st) {statistics present and exact?};
-    \node[liPruned, text width=2.0cm, align=center, below left=6mm and -4mm of st] (yes) {compare bounds};
-    \node[liNeutral, text width=2.0cm, align=center, below right=6mm and -4mm of st] (no) {keep the chunk};
-    \node[liPruned, text width=2.1cm, align=center, below=of yes] (skip) {disjoint $\to$ skip};
-    \node[liCost, text width=2.1cm, align=center, right=of skip] (keep) {overlap/unsure $\to$ keep};
-    \draw[liArrow] (st) -- node[left, font=\tiny] {yes} (yes);
-    \draw[liArrow] (st) -- node[right, font=\tiny] {missing/truncated/null/NaN} (no);
-    \draw[liArrow] (yes) -- node[left, font=\tiny] {} (skip);
-    \draw[liArrow] (yes) -- node[right, font=\tiny] {} (keep);
+  \begin{tikzpicture}[liDiagram]
+    \node[liIceberg, text width=3.4cm, minimum width=3.6cm] (st)
+      {statistics present\\and exact?};
+    \path (st.south) ++(-3.6cm,-8mm) coordinate (yespos);
+    \path (st.south) ++(3.6cm,-8mm) coordinate (nopos);
+    \node[liPruned, text width=2.4cm] (yes) at (yespos) {compare bounds};
+    \node[liNeutral, text width=2.6cm] (no) at (nopos) {keep the chunk};
+    \draw[liArrow] (st.south) -- node[midway, above left, liEdgeLabel, text width=0.8cm]
+      {yes} (yes.north);
+    \draw[liArrow] (st.south) --
+      node[midway, above right, liEdgeLabel, text width=3.6cm]
+      {missing/\allowbreak truncated/\allowbreak null/\allowbreak NaN} (no.north);
+    \node[liPruned, text width=2.4cm, below=6mm of yes] (skip) {disjoint $\to$ skip};
+    \node[liCost, text width=2.8cm, right=4mm of skip] (keep)
+      {overlap/unsure $\to$ keep};
+    \draw[liArrow] (yes) -- (skip);
+    \draw[liArrow] (yes.south east) -- (keep.north west);
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -256,11 +332,13 @@
   sorting tightens page ranges, and conservative rules keep the result correct.}
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[liIceberg] (f) {files (L1)};
-    \node[liParquet, right=of f] (rg) {row groups (L2)};
-    \node[liPruned, right=of rg] (p) {pages (L3)};
-    \node[liPruned, right=of p] (r) {rows};
+  \begin{tikzpicture}[liDiagram, node distance=6mm and 6mm]
+    \node[liIceberg, text width=1.6cm, minimum width=1.8cm] (f) {files (L1)};
+    \node[liParquet, text width=2.5cm, minimum width=2.7cm, right=of f] (rg)
+      {row groups (L2)};
+    \node[liPruned, text width=1.9cm, minimum width=2.1cm, right=of rg] (p)
+      {pages (L3)};
+    \node[liPruned, text width=1.1cm, minimum width=1.3cm, right=of p] (r) {rows};
     \draw[liArrow] (f) -- (rg);
     \draw[liArrow] (rg) -- (p);
     \draw[liArrow] (p) -- (r);

@@ -66,20 +66,11 @@
     \begin{column}{0.61\textwidth}
       \centering
       \begin{tikzpicture}
-        \begin{loglogaxis}[
-            width=\linewidth,
-            height=5.4cm,
-            xlabel={selectivity (\% of rows)},
-            ylabel={bytes fetched},
-            legend pos=north west,
-            legend style={font=\tiny, draw=none, fill=none},
-            grid=major,
-            tick label style={font=\tiny},
-            label style={font=\scriptsize}]
-          \addplot[mark=*, thick, color=liIceberg] table[col sep=comma, x=selectivity_pct,
+        \begin{loglogaxis}[liChartAxis]
+          \addplot[liPlotL1] table[col sep=comma, x=selectivity_pct,
             y=l1_bytes] {\datadir/fig-sweep-sorted.csv};
           \addlegendentry{L1 files}
-          \addplot[mark=square, thick, dashed, color=liCost] table[col sep=comma,
+          \addplot[liPlotL3] table[col sep=comma,
             x=selectivity_pct, y=l3_bytes] {\datadir/fig-sweep-sorted.csv};
           \addlegendentry{L3 pages}
         \end{loglogaxis}
@@ -322,10 +313,10 @@
   SF1, on uncorrelated columns, and where the writer omits the index.}
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[liPruned, text width=3.1cm, align=center] (yes) {When it pays:\\selective / correlated;
+  \begin{tikzpicture}[liDiagram]
+    \node[liPruned, text width=3.1cm] (yes) {When it pays:\\selective / correlated;
       sorted; index present};
-    \node[liCost, text width=3.1cm, align=center, right=10mm of yes] (no) {When it does not:\\
+    \node[liCost, text width=3.1cm, right=10mm of yes] (no) {When it does not:\\
       high selectivity; uncorrelated; no index};
   \end{tikzpicture}
   \end{center}

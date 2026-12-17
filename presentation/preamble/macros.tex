@@ -7,7 +7,7 @@
 
 % Required label for every teaching diagram with made-up values.
 \newcommand{\toylabel}{%
-  \par\vspace{-1mm}{\centering\scriptsize\color{liNeutral}%
+  \par\smallskip{\centering\footnotesize\color{liNeutral}%
     \newterm{Toy example} --- not a measurement\par}%
 }
 
@@ -21,17 +21,15 @@
 \newcommand{\progress}[1]{%
   \begin{center}
   \vspace{-1.5mm}%
-  \begin{tikzpicture}[font=\tiny, every node/.style={inner sep=2pt, minimum height=3.6mm}]
-    \foreach \i/\name in {1/Problem, 2/101, 3/Iceberg, 4/Pruning, 5/Question, 6/Built, 7/Results, 8/Rules} {
-      \pgfmathsetmacro{\x}{(\i-1)*1.72}
-      \ifnum\i=#1\relax
-        \node[fill=liIceberg, draw=liIceberg, text=white, rounded corners=1.5pt, minimum width=1.6cm]
-          at (\x,0) {\i\ \name};
-      \else
-        \node[draw=liNeutral!45, text=liNeutral, rounded corners=1.5pt, minimum width=1.6cm]
-          at (\x,0) {\i\ \name};
-      \fi
-    }
+  \begin{tikzpicture}[liDiagram, node distance=4mm and 4mm]
+    \ifnum#1=1\relax\node[liProgressOn] (p1) {1 Problem};\else\node[liProgressOff] (p1) {1 Problem};\fi
+    \ifnum#1=2\relax\node[liProgressOn, right=of p1] (p2) {2 101};\else\node[liProgressOff, right=of p1] (p2) {2 101};\fi
+    \ifnum#1=3\relax\node[liProgressOn, right=of p2] (p3) {3 Iceberg};\else\node[liProgressOff, right=of p2] (p3) {3 Iceberg};\fi
+    \ifnum#1=4\relax\node[liProgressOn, right=of p3] (p4) {4 Pruning};\else\node[liProgressOff, right=of p3] (p4) {4 Pruning};\fi
+    \ifnum#1=5\relax\node[liProgressOn, right=of p4] (p5) {5 Question};\else\node[liProgressOff, right=of p4] (p5) {5 Question};\fi
+    \ifnum#1=6\relax\node[liProgressOn, right=of p5] (p6) {6 Built};\else\node[liProgressOff, right=of p5] (p6) {6 Built};\fi
+    \ifnum#1=7\relax\node[liProgressOn, right=of p6] (p7) {7 Results};\else\node[liProgressOff, right=of p6] (p7) {7 Results};\fi
+    \ifnum#1=8\relax\node[liProgressOn, right=of p7] (p8) {8 Rules};\else\node[liProgressOff, right=of p7] (p8) {8 Rules};\fi
   \end{tikzpicture}
   \end{center}\vspace{-2mm}%
 }

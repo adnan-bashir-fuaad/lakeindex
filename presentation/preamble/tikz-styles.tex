@@ -1,0 +1,119 @@
+% Shared TikZ style library for every slide diagram (Phase F, PLAN D43/D44).
+% One source for the deck: loaded after preamble/theme.tex (colours) by deck.tex and by the
+% standalone wrapper in scripts/figures-check.pl. Do not define styles inside a figure.
+%
+% Rules encoded here (AUDIT.md root causes):
+%  - Arrows: one line width (0.8pt, explicit numeric — no `thick` keywords) and one absolute
+%    tip (`Stealth[length=2.2mm,width=1.6mm]`). Only liArrow and its strong/faint variants.
+%  - Nodes: liBox is the base: align=center, text width, minimum width/height, inner sep,
+%    rounded corners, font=\small and a 0.6pt outline. Vocabulary styles below carry the
+%    deck's colour semantics and wrapping defaults.
+%  - Spacing: `liDiagram` fixes node distance at 5mm and 5mm (>= 4mm minimum gap between
+%    boxes). Use positioning/on grid (`liGrid`), matrices, fit, or named grid coordinates.
+%  - Fonts: nothing below \footnotesize; \small is the diagram default. Never scale a
+%    picture that contains text (\resizebox, scale, transform shape are forbidden).
+%  - Overlays: place every node once at its final position; reveal with `visible on` /
+%    `\uncover` (see macros/figures); never redraw a path or node an earlier step drew.
+%  - Debug: `\debugdiagramstrue` outlines every node's bounding box in red (off by default;
+%    use only while fixing geometry).
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,patterns,decorations.pathreplacing,shapes.misc,matrix,chains}
+
+\newif\ifdebugdiagram
+\debugdiagramfalse
+
+% Red bounding-box outline for debug runs. It is a key (not a fixed style) so the flag can
+% be toggled after this file is loaded. It is appended last in box styles so it overrides
+% the semantic border colour; `every node` catches text-only/raw nodes in debug runs.
+\tikzset{
+  liDebug/.code={%
+    \ifdebugdiagram
+      \pgfkeysalso{draw=red, line width=0.35pt, draw opacity=0.9}%
+    \fi
+  },
+  every node/.append style={liDebug},
+}
+
+% Picture-level defaults: \begin{tikzpicture}[liDiagram] (or [liGrid]).
+\tikzset{
+  liDiagram/.style={font=\small, node distance=5mm and 5mm},
+  liGrid/.style={liDiagram, on grid},
+}
+
+% --- Arrows: one fixed 0.8pt line and one absolute Stealth tip; no thick/very thick. -----
+\tikzset{
+  liArrow/.style={
+    -{Stealth[length=2.2mm,width=1.6mm]},
+    line width=0.8pt,
+    draw=liNeutral!85!black,
+  },
+  liArrowStrong/.style={liArrow, draw=black},
+  liArrowFaint/.style={liArrow, draw=liNeutral!55},
+}
+
+% --- Base node and the colour families (legend semantics, never colour alone). -----------
+\tikzset{
+  liBox/.style={
+    draw,
+    rounded corners=2pt,
+    align=center,
+    text width=2.3cm,
+    minimum width=2.5cm,
+    minimum height=0.65cm,
+    inner sep=2.5pt,
+    font=\small,
+    line width=0.6pt,
+    liDebug,
+  },
+  liIceberg/.style={liBox, draw=liIceberg, fill=liLightIceberg, liDebug},
+  liParquet/.style={liBox, draw=liParquet!85!black, fill=liLightParquet, liDebug},
+  liPruned/.style={liBox, draw=liPruned!85!black, fill=liLightPruned, liDebug},
+  liCost/.style={liBox, draw=liCost, fill=liLightCost, liDebug},
+  liNeutral/.style={liBox, draw=liNeutral, fill=white!96!black, liDebug},
+}
+
+% --- Deck vocabulary. Box roles default to the Parquet-level orange; state styles
+% --- (liRead, liSkipped) may follow a role to override only the state colour, e.g.
+% --- [liFile, liRead] or [liPage, liSkipped]. They never carry information by colour alone.
+\tikzset{
+  liFile/.style={liBox, draw=liParquet!85!black, fill=liLightParquet, liDebug},
+  liRowGroup/.style={liBox, draw=liParquet!85!black, fill=liLightParquet, liDebug},
+  liColumnChunk/.style={liBox, draw=liParquet!85!black, fill=liLightParquet, liDebug},
+  liPage/.style={liBox, draw=liParquet!85!black, fill=liLightParquet, liDebug},
+  liRead/.style={liBox, draw=liPruned!85!black, fill=liLightPruned, liDebug},
+  liSkipped/.style={liBox, draw=liPruned!85!black, fill=liPruned!18,
+    pattern=north east lines, pattern color=liPruned!70!black, liDebug},
+  % Dashed/light variant for skipped cells that carry a readable label.
+  liSkippedLabel/.style={liBox, draw=liPruned!85!black, dashed, fill=liPruned!10, liDebug},
+  % Text-only note/label: grey, wrapped, at the \small floor.
+  liNote/.style={font=\small, text=liNeutral, align=center,
+    text width=3.2cm, liDebug},
+  % Legend/annotation card: neutral chrome + roomier text box.
+  liLegend/.style={liBox, draw=liNeutral, fill=white!96!black,
+    text width=3.8cm, minimum width=4.0cm, minimum height=0.9cm, liDebug},
+  % White-backed edge label for arrows (use with auto/above/below/midway/sloped).
+  liEdgeLabel/.style={font=\small, inner sep=2pt, fill=white, draw=none,
+    align=center, text width=2.4cm, liDebug},
+  % Progress bar boxes (macro \progress). Eight 15mm boxes with 4mm gaps fit the 151mm
+  % text width: 8 * 15 + 7 * 4 = 148mm.
+  liProgress/.style={liBox, text width=15mm, minimum width=15mm, minimum height=4.8mm,
+    inner sep=0.4pt, font=\footnotesize, rounded corners=1.5pt, liDebug},
+  liProgressOn/.style={liProgress, draw=liIceberg, fill=liIceberg, text=white, liDebug},
+  liProgressOff/.style={liProgress, draw=liNeutral!45, fill=white, text=liNeutral, liDebug},
+}
+
+% --- pgfplots chart styles (slides' data charts; CSV data, no hand-typed numbers). -------
+\pgfplotsset{
+  liChartAxis/.style={
+    width=0.97\linewidth,
+    height=5.4cm,
+    xlabel={selectivity (\% of rows)},
+    ylabel={bytes fetched},
+    legend pos=north west,
+    legend style={font=\footnotesize, draw=none, fill=none},
+    grid=major,
+    tick label style={font=\footnotesize},
+    label style={font=\small},
+  },
+  liPlotL1/.style={mark=*, line width=0.8pt, color=liIceberg},
+  liPlotL3/.style={mark=square, line width=0.8pt, dashed, color=liCost},
+}

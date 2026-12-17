@@ -50,20 +50,26 @@
   \newterm{manifest list}, which points to \newterm{manifest} files, which list the data files.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[liIceberg, text width=2.1cm, align=center] (meta) {table metadata\\\textbf{current snapshot}};
-    \node[liIceberg, text width=2.1cm, align=center, right=of meta] (snap) {snapshot\\\texttt{id 7}};
-    \node[liIceberg, text width=2.1cm, align=center, right=of snap] (ml) {manifest list};
-    \node[liIceberg, text width=1.9cm, align=center, right=of ml] (man) {manifests};
-    \node[liParquet, text width=1.9cm, align=center, below=6mm of man] (df) {data files\\\texttt{.parquet}};
+  \begin{tikzpicture}[liDiagram, node distance=7mm and 7mm]
+    \node[liIceberg, text width=2.4cm, minimum width=2.6cm] (meta)
+      {table metadata\\\textbf{current snapshot}};
+    \node[liIceberg, text width=2.0cm, minimum width=2.2cm, right=of meta] (snap)
+      {snapshot\\\texttt{id 7}};
+    \node[liIceberg, text width=2.3cm, minimum width=2.5cm, right=of snap] (ml)
+      {manifest list};
+    \node[liIceberg, text width=2.1cm, minimum width=2.3cm, right=of ml] (man)
+      {manifests};
     \draw[liArrow] (meta) -- (snap);
     \draw[liArrow] (snap) -- (ml);
     \draw[liArrow] (ml) -- (man);
-    \draw[liArrow] (man) -- (df);
-    \node[liNote, below=2mm of meta] {atomically swap a pointer};
-    \node[liNote, below=2mm of snap] {immutable};
-    \node[liNote, below=2mm of ml] {which manifests};
-    \node[liNote, below=2mm of man] {which files + bounds};
+    \node[liNote, text width=3.2cm, below=1.5mm of meta] {atomically swap a pointer};
+    \node[liNote, text width=1.8cm, below=1.5mm of snap] {immutable};
+    \node[liNote, text width=2.6cm, below=1.5mm of ml] {which manifests};
+    \node[liParquet, text width=2.2cm, minimum width=2.4cm, below=14mm of man] (df)
+      {data files\\\texttt{.parquet}};
+    \draw[liArrow] (man.south) --
+      node[right, liNote, fill=white, inner sep=1pt, text width=2.2cm]
+        {which files\\+ bounds} (df.north);
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -89,19 +95,35 @@
   gets file-level min/max statistics for filtering files before reading them.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
-    \node[liIceberg, text width=1.8cm, align=center] (mf) at (-5.6,0) {manifest\\file};
-    \node[liNeutral, text width=1.5cm] (h1) at (-3.6,0.75) {file path};
-    \node[liNeutral, text width=1.1cm] (h2) at (-1.8,0.75) {rows};
-    \node[liNeutral, text width=2.5cm] (h3) at (0.4,0.75) {\texttt{order\_date} bounds};
-    \node[liParquet, text width=1.5cm] (r1) at (-3.6,0.1) {\texttt{f1.parquet}};
-    \node[liParquet, text width=1.1cm] (r2) at (-1.8,0.1) {4};
-    \node[liPruned, text width=2.5cm] (r3) at (0.4,0.1) {2026-01-01 .. 2026-01-02};
-    \node[liParquet, text width=1.5cm] (s1) at (-3.6,-0.65) {\texttt{f2.parquet}};
-    \node[liParquet, text width=1.1cm] (s2) at (-1.8,-0.65) {4};
-    \node[liPruned, text width=2.5cm] (s3) at (0.4,-0.65) {2026-01-03 .. 2026-01-06};
-    \node[liNeutral, draw=none, text width=2.8cm] at (3.3,0) {a query can compare its predicate with these bounds \emph{before} opening any data file};
-    \draw[liArrow] (mf.east) -- (r1.west);
+  \begin{tikzpicture}[liDiagram, node distance=4mm and 4mm]
+    \node[liNeutral, text width=2.0cm, minimum width=2.2cm, minimum height=0.45cm] (h1)
+      {file path};
+    \node[liNeutral, text width=0.8cm, minimum width=1.0cm, minimum height=0.45cm,
+          right=of h1] (h2) {rows};
+    \node[liNeutral, text width=4.0cm, minimum width=4.2cm, minimum height=0.45cm,
+          right=of h2] (h3) {\texttt{order\_date} bounds};
+
+    \node[liParquet, text width=2.0cm, minimum width=2.2cm, minimum height=0.45cm,
+          below=of h1] (f1) {\texttt{f1.parquet}};
+    \node[liParquet, text width=0.8cm, minimum width=1.0cm, minimum height=0.45cm,
+          below=of h2] (r1) {4};
+    \node[liPruned, text width=4.0cm, minimum width=4.2cm, minimum height=0.45cm,
+          below=of h3] (b1) {2026-01-01 .. 2026-01-02};
+
+    \node[liParquet, text width=2.0cm, minimum width=2.2cm, minimum height=0.45cm,
+          below=of f1] (f2) {\texttt{f2.parquet}};
+    \node[liParquet, text width=0.8cm, minimum width=1.0cm, minimum height=0.45cm,
+          below=of r1] (r2) {4};
+    \node[liPruned, text width=4.0cm, minimum width=4.2cm, minimum height=0.45cm,
+          below=of b1] (b2) {2026-01-03 .. 2026-01-06};
+
+    \node[liIceberg, text width=2.0cm, minimum width=2.2cm, minimum height=0.45cm,
+          left=6mm of f1] (mf) {manifest\\file};
+    \draw[liArrow] (mf.east) -- (f1.west);
+    \path (f2.south) -- (b2.south) coordinate[midway] (mid2);
+    \path (mid2) ++(0,-1.5mm) coordinate (notepos);
+    \node[liNote, text width=12.4cm, anchor=north] at (notepos)
+      {a query can compare its predicate with these bounds \emph{before} opening any data file};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -132,15 +154,22 @@
   plans and executes queries by reading that metadata and the data files.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=8mm]
-    \node[liIceberg, text width=2.5cm, align=center] (cat) {\textbf{catalog}\\e.g.\ \newterm{Polaris}\\holds the current pointer};
-    \node[liParquet, text width=2.5cm, align=center, right=15mm of cat] (eng) {\textbf{query engine}\\e.g.\ \newterm{Trino}, \newterm{Spark}\\plans + reads files};
-    \node[liNeutral, text width=2.4cm, align=center, below=of eng] (os) {\textbf{object store}\\immutable files};
-    \draw[liArrow] (eng) -- node[above, font=\tiny] {ask for metadata} (cat);
-    \draw[liArrow] (eng) -- node[right, font=\tiny] {read files} (os);
-    \node[liCost, text width=3.2cm, align=center, below=of cat]
+  \begin{tikzpicture}[liDiagram]
+    \node[liIceberg, text width=3.9cm, minimum width=4.1cm] (cat)
+      {\textbf{catalog}\\e.g.\ \newterm{Polaris}\\holds the current pointer};
+    \node[liParquet, text width=3.4cm, minimum width=3.6cm, right=30mm of cat] (eng)
+      {\textbf{query engine}\\e.g.\ \newterm{Trino}, \newterm{Spark}\\plans + reads files};
+    \node[liNeutral, text width=2.8cm, minimum width=3.0cm, below=6mm of eng] (os)
+      {\textbf{object store}\\immutable files};
+    \node[liCost, text width=3.9cm, minimum width=4.1cm, below=6mm of cat] (commit)
       {commit: compare-and-swap\\(swap only if unchanged)};
-    \draw[liArrow] (eng) -- node[above, font=\tiny] {write new snapshot} (cat);
+    \draw[liArrow] ([yshift=3mm]eng.west) --
+      node[above, liEdgeLabel, text width=2.4cm] {ask for metadata}
+      ([yshift=3mm]cat.east);
+    \draw[liArrowFaint] ([yshift=-3mm]eng.west) --
+      node[below, liEdgeLabel, text width=2.4cm] {write new snapshot}
+      ([yshift=-3mm]cat.east);
+    \draw[liArrow] (eng) -- node[right, liEdgeLabel, text width=1.4cm] {read files} (os);
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -165,18 +194,22 @@
   On our running example:
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=3mm,
-      pstep/.style={liBox, text width=2.45cm, align=center, minimum height=1.35cm}]
-    \node[liNeutral, pstep] (s1) at (-5.0,0) {\textbf{1. SQL arrives}\\\texttt{WHERE order\_date}\\\texttt{BETWEEN 01-04 AND 01-06}};
-    \node[liIceberg, pstep] (s2) at (-2.3,0) {\textbf{2. Ask catalog}\\\texttt{orders} current\\snapshot};
-    \node[liIceberg, pstep] (s3) at (0.4,0) {\textbf{3. Read metadata}\\\texttt{snapshot} $\to$ manifest list\\$\to$ manifests};
-    \node[liIceberg, pstep] (s4) at (3.1,0) {\textbf{4. Compare bounds}\\\texttt{order\_date} range vs\\predicate window};
-    \node[liParquet, pstep] (s5) at (5.8,0) {\textbf{5. Open survivors}\\\texttt{f2.parquet} only};
+  \begin{tikzpicture}[liDiagram, node distance=5mm and 5mm]
+    \node[liNeutral, text width=2.3cm] (s1)
+      {\textbf{1. SQL arrives}\\\texttt{WHERE order\_date}\\\texttt{BETWEEN 01-04}\\\texttt{AND 01-06}};
+    \node[liIceberg, text width=2.3cm, right=of s1] (s2)
+      {\textbf{2. Ask catalog}\\\texttt{orders} current\\snapshot};
+    \node[liIceberg, text width=2.3cm, right=of s2] (s3)
+      {\textbf{3. Read metadata}\\\texttt{snapshot} $\to$ manifest list\\$\to$ manifests};
+    \node[liIceberg, text width=2.3cm, right=of s3] (s4)
+      {\textbf{4. Compare bounds}\\\texttt{order\_date} range vs\\predicate window};
+    \node[liParquet, text width=2.3cm, right=of s4] (s5)
+      {\textbf{5. Open survivors}\\\texttt{f2.parquet} only};
     \draw[liArrow] (s1) -- (s2);
     \draw[liArrow] (s2) -- (s3);
     \draw[liArrow] (s3) -- (s4);
     \draw[liArrow] (s4) -- (s5);
-    \node[liPruned, text width=6.0cm, below=5mm of s3]
+    \node[liPruned, text width=8.0cm, below=5mm of s3]
       {Files whose bounds cannot overlap the predicate are never opened.};
   \end{tikzpicture}
   \toylabel
@@ -203,11 +236,16 @@
   when a scan reads them.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=5mm]
-    \node[liParquet, text width=2.5cm] (df) at (-3.6,0.6) {data file\\rows 1--4};
-    \node[liCost, text width=2.5cm] (del) at (-3.6,-0.9) {delete file\\``delete row 3''};
-    \node[liNeutral, text width=2.3cm] (read) at (0.2,-0.1) {scan applies\\delete on read};
-    \node[liPruned, text width=2.4cm] (res) at (3.8,-0.1) {results see\\rows 1, 2, 4};
+  \begin{tikzpicture}[liDiagram]
+    \node[liParquet, text width=2.8cm] (df) {data file\\rows 1--4};
+    \node[liCost, text width=2.8cm, below=4mm of df] (del)
+      {delete file\\``delete row 3''};
+    \path (df) -- (del) coordinate[midway] (midleft);
+    \path (midleft) ++(right:42mm) coordinate (readpos);
+    \node[liNeutral, text width=2.8cm, minimum height=1.3cm] (read) at (readpos)
+      {scan applies\\delete on read};
+    \node[liPruned, text width=2.8cm, right=12mm of read] (res)
+      {results see\\rows 1, 2, 4};
     \draw[liArrow] (df.east) -- (read.west);
     \draw[liArrow] (del.east) -- (read.west);
     \draw[liArrow] (read.east) -- (res.west);
@@ -239,12 +277,16 @@
   manifests and statistics, guarded by a catalog and read by query engines.}
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[liIceberg] (m) {table metadata};
-    \node[liIceberg, right=of m] (s) {snapshot};
-    \node[liIceberg, right=of s] (ml) {manifest list};
-    \node[liIceberg, right=of ml] (man) {manifests};
-    \node[liParquet, right=of man] (df) {data files};
+  \begin{tikzpicture}[liDiagram, node distance=6mm and 6mm]
+    \node[liIceberg, text width=2.4cm, minimum width=2.5cm] (m) {table metadata};
+    \node[liIceberg, text width=1.5cm, minimum width=1.7cm, right=of m] (s)
+      {snapshot};
+    \node[liIceberg, text width=2.1cm, minimum width=2.3cm, right=of s] (ml)
+      {manifest list};
+    \node[liIceberg, text width=1.8cm, minimum width=2.0cm, right=of ml] (man)
+      {manifests};
+    \node[liParquet, text width=1.5cm, minimum width=1.7cm, right=of man] (df)
+      {data files};
     \draw[liArrow] (m) -- (s);
     \draw[liArrow] (s) -- (ml);
     \draw[liArrow] (ml) -- (man);

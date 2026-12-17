@@ -57,6 +57,18 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   remaining warning is one harmless underfull hbox on the sorting slide; no overfull boxes,
   no undefined citations. Not run: live timed rehearsal, paper experiment re-execution
   (declared in REVIEW.md).
+- Diagram fixes track (Phase F, 2026-12-17): **complete — all Phase F boxes ticked.**
+  STEP 1 audit reported (`presentation/figures/AUDIT.md`, before renders) then Step 2
+  consolidated the style library (`presentation/preamble/tikz-styles.tex`, old
+  `figures/tikz-lib.tex` removed; D44), added `make slides-notes` (71 pages) and fixed the
+  shared paper figure f3 once (`make paper` still 5 pages, 0 overfull). Step 3 fixed all
+  37 findings figures + macros: `make figures-check` exits 0 — 49 figures / 51 pages, 0
+  LaTeX log warnings, 0 text-text overlaps, 0 edge findings, 0 source lint; full deck 73
+  pages, 0 overlap pairs. `make slides` 73p, `slides-short` 41p, `slides-handout` 134p,
+  `slides-notes` 71p, `slides-lint` OK, `make paper` 5p. Before/after/quarter PNGs in
+  `presentation/figures/audit/`; rules and commands in `presentation/README.md` +
+  CLAUDE.md pointer. Remaining: one pre-existing prose `Underfull \hbox` in a speaker note
+  (not a figure), no overfull warnings. Not run: live timed rehearsal, paper experiments.
 
 ---
 
@@ -628,6 +640,87 @@ with a `\ifshort` trimmed path for conference slots.
 
 ---
 
+## Phase F — Diagram fixes `(agent)` — audit + root-cause fixes for the deck's TikZ diagrams
+
+Goal: every TikZ figure in the long deck is laid out structurally from one shared style
+library, is legible at 1920x1080 and at quarter scale, and `make figures-check` verifies zero
+text-text overlaps, zero LaTeX box/Dimension warnings from figures, zero edge overflows and
+zero source-lint findings outside the shared style file. Meaning, claims, numbers and color
+semantics do not change. Figures shared with the paper are fixed once at `paper/figures/` and
+`make paper` must still build / stay at the same page count (unless an intentional change is
+reported).
+
+Toolchain note: the task text says Tectonic only; Tectonic is not installed (D37/D42) so
+diagrams are built with TeX Live 2026 via `scripts/build-tex.sh` (pdflatex). The requested
+`make slides-notes` target does not exist yet; Phase F adds a notes-only target rather than
+substituting a different command (D43). Work order is low risk first: audit harness and report
+before any diagram edit; shared style library and macros before individual figures; worst
+figures first; final checks last.
+
+- [x] F0.1 STEP 1 audit: add `make figures-check` — extract every TikZ figure of the deck
+  (including figures pulled in from `paper/figures/` and the TikZ macros `\progress`,
+  `\recapbox`), compile each on its own as a 16:9 Beamer frame, render every page/overlay to
+  1920x1080 PNG, and run (a) LaTeX log checks for overfull/underfull/Dimension-too-large,
+  (b) word-box text-text overlap via `pdftotext -bbox-layout`, (c) source lint (thick/very
+  thick/ultra thick/line width outside the shared style file, `\resizebox`/`scale`/
+  `transform shape`, absolute node coordinates, nodes without `text width`, duplicate
+  paths/nodes across overlays, sub-footnotesize diagram text), and (d) edge check against the
+  frame margins. Write `presentation/figures/AUDIT.md` (row per figure/overlay page, defect
+  type, likely root cause, PNG path, severity ranking, shared root causes) and keep the
+  before-fix renders under `presentation/figures/audit/before/`.
+  Verify: `make figures-check` runs end to end and writes the report/renders (non-zero is
+  expected while defects exist); `presentation/figures/AUDIT.md` exists and matches it.
+  Evidence (2026-12-17): `make figures-check` ran end to end (exit 1 as expected) — 49
+  figures / 51 pages / 44 frames; `presentation/figures/audit/figures-check-report.md` +
+  51 before PNGs; `presentation/figures/AUDIT.md` written; 0 log warnings, 0 edge findings,
+  29 in-figure text-overlap pairs + 6 slide-2 toy-label pairs, lint thick=7 / scale=2 /
+  abs=149 / no-text-width=146 / dup-coord=5 / font=73; no diagram edited.
+- [x] F0.2 STOP: show `presentation/figures/AUDIT.md`; do not edit any diagram before the audit is reported. Verify: audit report delivered to the user. Evidence: audit report delivered 2026-12-17; user then directed Step 2.
+- [x] F1.1 Shared style library `presentation/preamble/tikz-styles.tex` (one source for all
+  deck diagrams; `deck.tex` and the figures-check wrapper input it): one arrow line width of
+  0.8 pt (explicit `line width=0.8pt`; no keyword `thick`) with fixed absolute tip `Stealth`
+  (2.2mm x 1.6mm) and only `strong` / `faint` variants; base node style with `align=center`,
+  `text width`, explicit `minimum width`/`minimum height`, `inner sep`, `rounded corners`;
+  named styles for the deck vocabulary (file, row group, column chunk, page, skipped, read,
+  note, legend); fixed spacing and positioning library usage; nothing below `\footnotesize`
+  for diagram text (prefer `\small`); no `\resizebox`/`scale`/`transform shape` on pictures
+  with text; overlay rule (all nodes at final position, no path redrawn across steps);
+  optional `\ifdebugdiagram` red bounding boxes. Remove global width overrides / per-figure
+  style hacks.
+  Verify: `make slides` builds; source lint reports no width/scale findings outside the style file.
+  Evidence (2026-12-17): `presentation/preamble/tikz-styles.tex` created, old figures/tikz-lib.tex removed, deck.tex + figures-check.pl load it; arrow 0.8pt + fixed 2.2x1.6mm Stealth with liArrow/liArrowStrong/liArrowFaint; liBox + liFile/liRowGroup/liColumnChunk/liPage/liSkipped/liSkippedLabel/liRead/liNote/liLegend/liEdgeLabel + chart styles; liDiagram 5mm (4mm floor); \debugdiagramstrue verified red outlines, default off; `make slides` exit 0; final figures-check lint all zero.
+- [x] F1.2 Add `make slides-notes` (notes-only Beamer entry point; `slides-handout` stays the
+  handout+notes build) and list it in the Makefile `PHONY` list and docs.
+  Verify: `make slides-notes` exits 0 and produces a PDF; `make slides-handout` still exits 0. Evidence: new presentation/slides-notes.tex + Makefile target (PHONY); `make slides-notes` -> 71 pages exit 0; `make slides-handout` -> 134 pages exit 0.
+- [x] F1.3 Fix the shared paper figure `paper/figures/f3_funnel.tex` at its source (used on
+  slide RQ1a) per the diagram rules; keep it legible in the paper too.
+  Verify: `make figures-check` lint/overlap clean for `paper-f3_funnel`; `make paper` exits 0 and its page count is unchanged. Evidence: paper/figures/f3_funnel.tex once -> font=\footnotesize, box text width=7.8cm, explicit text width on 3 nodes; figures-check clean; `make paper` exit 0, still 5 pages, 0 overfull.
+- [x] F2.1 Fix severity-1 figures from `AUDIT.md` first (text/box collisions, overlaid
+  redraws) by structural layout: positioning library, `matrix of nodes`, `fit`, chains, or
+  named grid coordinates; use the shared styles. After each batch rebuild, re-render affected
+  PNGs, inspect them, and update `AUDIT.md`; keep before/after PNG pairs under
+  `presentation/figures/audit/`.
+  Verify: `make figures-check` shows zero findings for the fixed figure ids; PNGs reviewed. Evidence: 8 S1 pages (s2-L43, s2-L157, s3-L135, s3-L168, s4-L10, s4-L46-step2, s4-L86-step2, s4-L125) + s4-L46-step2 fixed by structural layouts; before/after pairs in presentation/figures/audit/ and AUDIT.md Step 3 section; s4-L86 redesigned with \uncover step 2, s4-L125 with named grid + background band, s4-L223 scale removed; PNGs reviewed.
+- [x] F2.2 Fix the remaining figures and macros (`\progress`, `\recapbox`, and `\toylabel`
+  spacing where its label collides with the diagram/table): remove thick arrows and
+  sub-footnotesize text, replace absolute node placement with structural layout, add
+  `text width` to every text node, remove scale/transform, fix edge-label placement
+  (`auto`/`midway`/`fill=white`) and redundant re-draws; redesign figures that stay crowded
+  (split overlays or simplify) without changing meaning, claims, numbers or color semantics.
+  Verify: `make figures-check` exits 0 (zero log warnings, zero text overlaps, zero edge findings, zero source-lint findings outside the style file). Evidence: `make figures-check` exit 0 -> 49 figures/51 pages, 0 log warnings, 0 overlaps, 0 edge, 0 lint; deck 73 pages 0 overlaps; macros \progress/\recapbox clean; \toylabel spacing fixed; 37 failed figures + 12 clean all zero findings.
+- [x] F3.1 STEP 4 final checks: run `make figures-check`, `make slides`, `make slides-short`,
+  `make slides-handout`, `make slides-notes`, `make slides-lint`, `make paper`; record page
+  counts (unchanged except intentional splits); visually inspect every figure PNG at
+  1920x1080 and at 480x270 (quarter scale); write `presentation/README.md` with the new make
+  targets and diagram rules; add a short pointer in `CLAUDE.md`; note generated audit renders
+  in `.gitignore` if large.
+  Verify: all commands exit 0; page-count table recorded in the final report; no source-lint findings. Evidence: `make figures-check` 0, `make slides` 73p, `slides-short` 41p, `slides-handout` 134p, `slides-notes` 71p, `make slides-lint` OK, `make paper` 5p / 0 overfull; all logs 0 overfull (one pre-existing prose underfull in speaker note); presentation/README.md created with commands + diagram rules; CLAUDE.md updated; .gitignore covers presentation/figures/audit/; all 51 figure renders inspected (1920x1080 set + 480x270 quarter copies) and deck pages reviewed.
+- [x] F3.2 STOP: final report — figures fixed by defect type, figures redesigned (what/why),
+  anything still imperfect, what the automated checks cannot catch, and commands run vs not
+  run. Verify: report delivered.
+
+---
+
 ## Decision log
 
 | ID | Decision | Status |
@@ -674,6 +767,8 @@ with a `\ifshort` trimmed path for conference slots.
 | D40 | Paper thesis a/b/c (material gain / conditional gain / no net gain): decided only after G4 on the measured numbers | decided (b) conditional gains 2026-12-16 (user approval); gaps to run first: SF10 metadata-only, real dataset (D39), Trino reference (done 2026-12-16) |
 | D41 | Polaris container memory limit raised 1 GiB → 2 GiB (`docker-compose.yml`; ARCHITECTURE §11.1: Polaris row and slack ~4.5 → ~3.5 GiB). Root cause of the stage-6 OOM: the Polaris image runs its JVM with `-XX:MaxRAMPercentage=80`, so heap (up to 819 MiB at 1 GiB) plus non-heap crossed 1 GiB and the kernel OOM-killed the container (idle RSS measured 417 MiB; after the fix 815.6 MiB at 2 GiB with 0 OOM kills across two full runs). Operational note: after the Polaris container is recreated, restart Trino to drop its cached OAuth token signed by the previous instance (bench-seed otherwise fails with `Unauthorized`); then `make bootstrap`, truncate the stale LakeIndex inventory tables (D24 — operational state only), and re-seed `bench_base` | decided 2026-12-16 |
 | D42 | Presentation toolchain and layout (Phase R-slides): Tectonic is not installed (verified on 2026-12-17) and D37 records the user's TeX Live 2026 choice, so the talk builds with `scripts/build-tex.sh` (pdflatex → bibtex → pdflatex × 2), not Tectonic. Look: Beamer Madrid theme + dolphin color theme, 16:9, all theme/colors/optional `\logo` in `presentation/preamble/theme.tex`; shared TikZ styles in `presentation/figures/tikz-lib.tex`. The long explanatory deck replaces the G5 17-slide `presentation/slides.tex` (G5 deck preserved in git history `b640e45`), keeping `make slides` as the entry command and adding a `\ifshort` ~20-minute path. `make slides-handout` builds a handout/notes PDF via `presentation/slides-handout.tex` (Beamer `handout` + `show notes`); `make slides-lint` runs `scripts/slides-lint.sh` (notes on every frame, glossary defined before first use, no TODO/placeholders in the main deck) | decided 2026-12-17 |
+| D43 | Slide-diagram checking and layout rules (Phase F): the task text asks for Tectonic only, but Tectonic is not installed (verified 2026-12-17) and D37/D42 bind the repo to TeX Live 2026 via `scripts/build-tex.sh`, so diagram checks use pdflatex, pdftoppm, pdftotext and pdfinfo (all present; no installs). `make figures-check` extracts each TikZ figure (including `paper/figures/f3_funnel` used by the deck and the `\progress`/`\recapbox` macros), builds it as a 16:9 Beamer frame, renders each overlay/page at 1920x1080 plus a 480x270 gray raster for edge checks, and writes `presentation/figures/audit/`. Shared style library path is `presentation/preamble/tikz-styles.tex`. Arrow width: 0.8pt is the numeric requirement; in TikZ `thick` is also 0.8pt but `semithick` is 0.6pt, so the wording "0.8 pt (never above semithick)" conflicts — the library uses explicit `line width=0.8pt` in the one arrow style and no `thick`/`very thick`/`ultra thick`/`line width` outside the style file. `make slides-notes` does not exist in the Phase 0a contract; Phase F adds a notes-only target instead of substituting `slides-handout`. | decided 2026-12-17 |
+| D44 | Diagram style consolidation and fix (Phase F, 2026-12-17): one shared TikZ style library at `presentation/preamble/tikz-styles.tex`; `presentation/figures/tikz-lib.tex` removed and `deck.tex` + `scripts/figures-check.pl` load the new file. Arrows: single explicit `line width=0.8pt` + absolute `Stealth[length=2.2mm,width=1.6mm]` tip, only `liArrow`/`liArrowStrong`/`liArrowFaint`. Nodes: `liBox` base (align=center, text width 2.3cm, minimum 2.5cm x 0.65cm, inner sep 2.5pt, rounded corners 2pt, 0.6pt outline, `\small`) + vocabulary/state styles (`liFile`, `liRowGroup`, `liColumnChunk`, `liPage`, `liSkipped`, `liSkippedLabel`, `liRead`, `liNote`, `liLegend`, `liEdgeLabel`) + chart styles (`liChartAxis`, `liPlotL1`, `liPlotL3`); `liDiagram` 5mm node distance (4mm box-gap floor). `\debugdiagramstrue` red bounding-box mode via `liDebug` key + per-style append (off by default). All 49 deck figures/macros (including shared paper `f3_funnel` fixed once at source) pass `make figures-check` with zero log/overlap/edge/lint findings; design changes: s4-L86 overlay step 2 uses `\uncover` chips (no redraw), s4-L125 sorting uses one named grid + background-layer window bands, s4-L223 scale/transform removed, notes placed below lowest box via south-edge midpoints. `make slides-notes` added (71 pages; requested target was absent from Phase 0a contract). | decided 2026-12-17 |
 
 ## Measurements log
 

@@ -1,7 +1,9 @@
 % Shared deck setup for the long explanatory talk (Phase R-slides, contract: presentation/BRIEF.md).
-% Entry points: slides.tex (full), slides-short.tex (\ifshort path), slides-handout.tex (handout + notes).
-% Do not compile this file directly; the wrappers set \ifshort and \deckhandout first.
+% Entry points: slides.tex (full), slides-short.tex (\ifshort path), slides-handout.tex
+% (handout + notes), slides-notes.tex (notes only; Phase F make slides-notes).
+% Do not compile this file directly; the wrappers set \ifshort and the deck flags first.
 \providecommand{\deckhandout}{0}
+\providecommand{\decknotesonly}{0}
 % The wrapper entry points define \ifshort before this file is read.
 \documentclass{beamer}
 \usepackage{tikz}
@@ -10,14 +12,18 @@
 \setcitestyle{numbers,square}
 \pgfplotsset{compat=1.18}
 \input{preamble/theme}
-\input{figures/tikz-lib}
+\input{preamble/tikz-styles}
 \input{preamble/macros}
 
 % Shared generated macros and the --datadir prefix for pgfplots CSV files.
 \providecommand{\datadir}{../paper/data}
 \input{../paper/data/numbers}
 
-\ifnum\deckhandout=1 \setbeameroption{show notes}\fi
+\ifnum\decknotesonly=1
+  \setbeameroption{show only notes}%
+\else
+  \ifnum\deckhandout=1 \setbeameroption{show notes}\fi
+\fi
 % Keep PDF bookmarks quiet about Beamer's \translate in appendix/bibliography titles.
 \pdfstringdefDisableCommands{\def\translate#1{#1}}
 

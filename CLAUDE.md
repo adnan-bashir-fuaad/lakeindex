@@ -58,8 +58,10 @@ make paper                            # paper/ via TeX Live 2026 (pdflatex + bib
 make slides                           # long explanatory talk (Phase R-slides, presentation/slides.tex)
 make slides-short                     # trimmed ~20-minute path (\ifshort)
 make slides-handout                   # handout + speaker-notes PDF
+make slides-notes                     # speaker-notes-only PDF (Phase F, F1.2)
 make slides-lint                      # frame notes / glossary order / placeholder check
 make slides-script                    # English talk-script.md from speaker notes
+make figures-check                    # diagram audit: every TikZ figure + full deck (Phase F)
 make paper-smoke                      # toolchain smoke documents
 make paper-clean                      # remove LaTeX build outputs
 make paper-experiments                # SF1 pilot scans + writer study (needs infra + bench-seed)
@@ -155,5 +157,10 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 - Long explanatory talk (Phase R-slides): contract `presentation/BRIEF.md`; gates S1–S4 and
   checklist in `PLAN.md` Phase R-slides (D42: TeX Live, not the brief's Tectonic assumption).
   Theme in `presentation/preamble/theme.tex`, shared TikZ styles in
-  `presentation/figures/tikz-lib.tex`; speaker notes on every frame; numbers only via
+  `presentation/preamble/tikz-styles.tex`; speaker notes on every frame; numbers only via
   `paper/data/numbers.tex`; `make slides-lint` must stay green.
+- Slide diagrams (Phase F): all rules for arrows/nodes/spacing/fonts/labels/scaling/overlays,
+  the shared vocabulary styles and `\debugdiagramstrue` mode are in
+  `presentation/README.md` "Diagram rules"; the single style source is
+  `presentation/preamble/tikz-styles.tex`. Run `make figures-check` before committing any
+  diagram change; `make slides-notes` is the notes-only build.

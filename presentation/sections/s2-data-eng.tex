@@ -11,13 +11,15 @@
   rows, usually only a few columns, to compute a summary.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=6mm]
-    \node[liIceberg, minimum width=4.4cm, align=center] (t) at (-4.1,0.4)
-      {\textbf{transactional:} API call\\\texttt{UPDATE orders SET amount=...}\\\texttt{WHERE order\_id=7}};
-    \node[liParquet, minimum width=4.4cm, align=center] (a) at (4.1,0.4)
-      {\textbf{analytical:} report / dashboard\\\texttt{SELECT SUM(amount) ...}\\\texttt{WHERE order\_date BETWEEN ...}};
-    \draw[liArrow] (-1.6,-0.4) -- node[below, font=\tiny] {few rows per query} (1.6,-0.4);
-    \draw[liArrow] (-1.6,-1.2) -- node[below, font=\tiny] {many rows, few columns} (1.6,-1.2);
+  \begin{tikzpicture}[liDiagram]
+    \node[liIceberg, text width=5.4cm] (t)
+      {\textbf{transactional:} API call\\\texttt{UPDATE orders SET amount=...}\\
+       \texttt{WHERE order\_id=7}};
+    \node[liParquet, text width=5.4cm, right=12mm of t] (a)
+      {\textbf{analytical:} report / dashboard\\\texttt{SELECT SUM(amount) ...}\\
+       \texttt{WHERE order\_date BETWEEN ...}};
+    \node[liNote, text width=4.2cm, below=3mm of t] {few rows per query};
+    \node[liNote, text width=4.2cm, below=3mm of a] {many rows, few columns};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -40,24 +42,48 @@
   rows together. An analytical query that needs two columns then reads only those two.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=2mm]
-    % row layout
-    \node[font=\small\bfseries, anchor=west] at (-6.7,1.75) {row storage};
-    \foreach \r/\id/\d/\a in {1/1/01-01/120, 2/2/01-01/45, 3/3/01-02/300, 4/4/01-02/80} {
-      \pgfmathsetmacro{\y}{1.1-(\r-1)*0.42}
-      \node[draw=liNeutral, fill=white, minimum width=2.0cm, minimum height=3.6mm] at (-5.4,\y) {\texttt{\id, 2026-\d, \a}};
-    }
-    \node[font=\tiny, below] at (-5.4,-1.0) {each row stored together};
-    % column layout
-    \node[font=\small\bfseries, anchor=west] at (0.2,1.75) {column storage};
-    \foreach \r/\id/\d/\a in {1/1/01-01/120, 2/2/01-01/45, 3/3/01-02/300, 4/4/01-02/80} {
-      \pgfmathsetmacro{\y}{1.1-(\r-1)*0.42}
-      \node[draw=liParquet!85!black, fill=liLightParquet, minimum width=1.1cm, minimum height=3.6mm] at (1.2,\y) {\id};
-      \node[draw=liPruned!85!black, fill=liLightPruned, minimum width=1.65cm, minimum height=3.6mm] at (2.85,\y) {2026-\d};
-      \node[draw=liNeutral, fill=white, minimum width=1.2cm, minimum height=3.6mm] at (4.55,\y) {\a};
-    }
-    \node[font=\tiny, below] at (2.85,-1.0) {all dates together, all amounts together};
-    \draw[liArrow] (3.85,1.45) -- node[above, font=\tiny] {read these two} (3.85,0.5);
+  \begin{tikzpicture}[liDiagram]
+    \node[font=\small\bfseries, text width=4.4cm] (rowtitle) {row storage};
+    \node[liNeutral, text width=4.4cm, minimum height=0.4cm, inner sep=1pt,
+          below=1mm of rowtitle] (r1) {\texttt{1, 2026-01-01, 120}};
+    \node[liNeutral, text width=4.4cm, minimum height=0.4cm, inner sep=1pt,
+          below=4mm of r1] (r2) {\texttt{2, 2026-01-01, 45}};
+    \node[liNeutral, text width=4.4cm, minimum height=0.4cm, inner sep=1pt,
+          below=4mm of r2] (r3) {\texttt{3, 2026-01-02, 300}};
+    \node[liNeutral, text width=4.4cm, minimum height=0.4cm, inner sep=1pt,
+          below=4mm of r3] (r4) {\texttt{4, 2026-01-02, 80}};
+    \node[liParquet, text width=0.6cm, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=1pt, right=24mm of r1] (id1) {1};
+    \node[liPruned, text width=1.9cm, minimum width=2.1cm, minimum height=0.4cm,
+          inner sep=1pt, right=4mm of id1] (date1) {2026-01-01};
+    \node[liNeutral, text width=0.9cm, minimum width=1.1cm, minimum height=0.4cm,
+          inner sep=1pt, right=4mm of date1] (amount1) {120};
+    \node[liParquet, text width=0.6cm, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of id1] (id2) {2};
+    \node[liParquet, text width=0.6cm, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of id2] (id3) {3};
+    \node[liParquet, text width=0.6cm, minimum width=0.8cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of id3] (id4) {4};
+    \node[liPruned, text width=1.9cm, minimum width=2.1cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of date1] (date2) {2026-01-01};
+    \node[liPruned, text width=1.9cm, minimum width=2.1cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of date2] (date3) {2026-01-02};
+    \node[liPruned, text width=1.9cm, minimum width=2.1cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of date3] (date4) {2026-01-02};
+    \node[liNeutral, text width=0.9cm, minimum width=1.1cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of amount1] (amount2) {45};
+    \node[liNeutral, text width=0.9cm, minimum width=1.1cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of amount2] (amount3) {300};
+    \node[liNeutral, text width=0.9cm, minimum width=1.1cm, minimum height=0.4cm,
+          inner sep=1pt, below=4mm of amount3] (amount4) {80};
+    \node[font=\small\bfseries, text width=4.6cm, above=2mm of date1] (coltitle)
+      {column storage};
+    \node[draw=liNeutral, dashed, rounded corners=2pt, text width=0pt,
+          fit=(date1)(date4)(amount1)(amount4), inner sep=1mm] (readframe) {};
+    \node[liNote, text width=2.2cm, right=3mm of readframe] {read these two};
+    \node[liNote, text width=6.8cm, below=1.5mm of date4]
+      {all dates together, all amounts together};
+    \node[liNote, text width=4.2cm, below=1.5mm of r4] {each row stored together};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -80,20 +106,31 @@
   inside each row group, each column is stored as its own \newterm{column chunk}.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
-    \node[liNeutral, rounded corners=2pt, minimum width=2.1cm, minimum height=3.2cm,
-          label=above:{\textbf{one file}}] (file) at (-5.7,0) {};
-    \node[liParquet, minimum width=1.55cm, minimum height=1.15cm] (rg1) at (-5.7,0.82) {row group 1};
-    \node[liParquet, minimum width=1.55cm, minimum height=1.15cm] (rg2) at (-5.7,-0.82) {row group 2};
+  \begin{tikzpicture}[liDiagram]
+    \node[liRowGroup, text width=2.1cm, minimum height=0.55cm] (rg1) {row group 1};
+    \node[liRowGroup, text width=2.1cm, minimum height=0.55cm, below=4mm of rg1]
+      (rg2) {row group 2};
+    \begin{scope}[on background layer]
+      \node[liBox, draw=liNeutral, fill=white!96!black, text width=0pt,
+            fit=(rg1)(rg2), inner sep=3mm] (file) {};
+    \end{scope}
+    \node[font=\small\bfseries, text width=2.6cm, above=0.5mm of file] {one file};
 
-    \node[liPruned, minimum width=1.45cm, minimum height=0.6cm] (c1) at (-1.7,0.9) {\texttt{order\_id}};
-    \node[liPruned, minimum width=1.45cm, minimum height=0.6cm] (c2) at (-1.7,0.1) {\texttt{order\_date}};
-    \node[liPruned, minimum width=1.45cm, minimum height=0.6cm] (c3) at (-1.7,-0.7) {\texttt{amount}};
-    \node[font=\tiny, above=1mm of c1] {column chunks of row group 1};
-    \draw[liArrow] (rg1.east) ++(4mm,0) -- (c2.west) node[pos=0.28, above, font=\tiny] {split by column};
-
-    \node[liIceberg, minimum width=1.45cm, minimum height=0.6cm] (c4) at (-1.7,-1.65) {row group 2 chunks};
-    \node[liNote, below=1mm of c4] {the same three chunks again};
+    \node[liColumnChunk, text width=1.8cm, minimum width=2.0cm, minimum height=0.5cm,
+          right=28mm of file] (c1) {order\_id};
+    \node[liColumnChunk, text width=1.8cm, minimum width=2.0cm, minimum height=0.5cm,
+          below=4mm of c1] (c2) {order\_date};
+    \node[liColumnChunk, text width=1.8cm, minimum width=2.0cm, minimum height=0.5cm,
+          below=4mm of c2] (c3) {amount};
+    \node[liNote, text width=5.2cm, above=0.5mm of c1]
+      {column chunks of row group 1};
+    \draw[liArrow] (rg1.east) --
+      node[midway, above, sloped, liEdgeLabel, text width=2.4cm] {split by column}
+      (c2.west);
+    \node[liIceberg, text width=3.2cm, right=8mm of c2] (rg2chunks)
+      {row group 2 chunks};
+    \node[liNote, text width=4.8cm, below=1.5mm of rg2chunks]
+      {the same three chunks again};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -115,15 +152,20 @@
   file and records where the row groups, chunks, pages and their summary values are.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
-    \node[liParquet, minimum width=1.35cm, minimum height=0.75cm] (h1) at (-5.5,0) {page 1};
-    \node[liParquet, minimum width=1.35cm, minimum height=0.75cm] (h2) at (-3.95,0) {page 2};
-    \node[liParquet, minimum width=1.35cm, minimum height=0.75cm] (h3) at (-2.4,0) {page 3};
-    \node[font=\tiny, above=1mm of h2] {one column chunk, split into pages};
-    \node[liIceberg, minimum width=3.8cm, minimum height=0.85cm] (foot) at (2.0,0)
+  \begin{tikzpicture}[liDiagram]
+    \node[liPage, text width=1.3cm, minimum width=1.5cm] (p1) {page 1};
+    \node[liPage, text width=1.3cm, minimum width=1.5cm, right=4mm of p1] (p2)
+      {page 2};
+    \node[liPage, text width=1.3cm, minimum width=1.5cm, right=4mm of p2] (p3)
+      {page 3};
+    \node[liNote, text width=4.8cm, above=1mm of p2]
+      {one column chunk, split into pages};
+    \node[liIceberg, text width=4.2cm, minimum width=4.5cm, right=18mm of p3] (foot)
       {\textbf{footer}: metadata + page locations + summaries};
-    \draw[liArrow] (h3.east) -- (foot.west) node[midway, above, font=\tiny] {pointers};
-    \node[liNote, below=5mm of foot] {reader starts at the end of the file, then seeks to the needed ranges};
+    \draw[liArrow] (p3.east) --
+      node[above, liEdgeLabel, text width=1.5cm] {pointers} (foot.west);
+    \node[liNote, text width=6.0cm, below=3mm of foot]
+      {reader starts at the end of the file, then seeks to the needed ranges};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -154,17 +196,24 @@
   \end{itemize}
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
-    \node[font=\small, anchor=west] at (-6.4,1.1) {values:};
-    \foreach \i/\v in {1/120, 2/120, 3/120, 4/45} {
-      \node[liNeutral, minimum width=0.9cm] at (-4.2+\i*1.0,1.1) {\v};
-    }
-    \node[liParquet, minimum width=2.5cm] at (1.5,1.1) {dictionary: 120 $\to$ 0,\ 45 $\to$ 1};
-    \draw[liArrow] (-0.3,1.1) -- (0.0,1.1);
-    \node[liPruned, minimum width=4.6cm] at (1.5,0.0) {encoded stream: 0, 0, 0, 1};
-    \node[liPruned!70!black, minimum width=4.6cm, fill=liPruned!28] at (1.5,-1.0)
-      {compressed bytes (smaller)};
-    \draw[liArrow] (1.5,-0.3) -- (1.5,-0.7);
+  \begin{tikzpicture}[liDiagram]
+    \node[liNote, text width=1.4cm] (vlabel) {values:};
+    \node[liNeutral, text width=0.7cm, minimum width=0.9cm, minimum height=0.5cm,
+          right=4mm of vlabel] (v1) {120};
+    \node[liNeutral, text width=0.7cm, minimum width=0.9cm, minimum height=0.5cm,
+          right=4mm of v1] (v2) {120};
+    \node[liNeutral, text width=0.7cm, minimum width=0.9cm, minimum height=0.5cm,
+          right=4mm of v2] (v3) {120};
+    \node[liNeutral, text width=0.7cm, minimum width=0.9cm, minimum height=0.5cm,
+          right=4mm of v3] (v4) {45};
+    \node[liParquet, text width=4.8cm, minimum height=0.47cm, right=10mm of v4] (dict)
+      {dictionary: 120 $\to$ 0,\ 45 $\to$ 1};
+    \draw[liArrow] (v4.east) -- (dict.west);
+    \node[liPruned, text width=4.8cm, minimum height=0.47cm, below=4mm of dict] (enc)
+      {encoded stream: 0, 0, 0, 1};
+    \node[liPruned, fill=liPruned!28, draw=liPruned!70!black, text width=4.8cm,
+          minimum height=0.47cm, below=4mm of enc] (comp) {compressed bytes (smaller)};
+    \draw[liArrow] (enc.south) -- (comp.north);
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -192,21 +241,21 @@
   predicate keeps.
 
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize]
-    % rows as toy pages with ranges
-    \node[liParquet, minimum width=2.4cm, minimum height=0.6cm] (p1) at (-4.3,1.0)
-      {page 1: 01-01 .. 01-02};
-    \node[liParquet, minimum width=2.4cm, minimum height=0.6cm] (p2) at (-4.3,0.15)
+  \begin{tikzpicture}[liDiagram]
+    \node[liParquet, text width=4.0cm] (p1) {page 1: 01-01 .. 01-02};
+    \node[liParquet, text width=4.0cm, below=4mm of p1] (p2)
       {page 2: 01-03 .. 01-04};
-    \node[liParquet, minimum width=2.4cm, minimum height=0.6cm] (p3) at (-4.3,-0.7)
+    \node[liParquet, text width=4.0cm, below=4mm of p2] (p3)
       {page 3: 01-05 .. 01-06};
-    % predicate band
-    \fill[liPruned!22] (-0.6,1.55) rectangle (1.4,0.75);
-    \draw[liPruned!85!black, thick] (-0.6,1.55) rectangle (1.4,0.75);
-    \node[font=\tiny] at (0.4,1.72) {predicate window: 01-04 .. 01-05};
-    \draw[liArrow] (p1.east) -- ++(0.4,0) node[right, font=\tiny] {outside $\to$ skip};
-    \draw[liArrow] (p2.east) -- ++(0.4,0) node[right, font=\tiny] {overlaps $\to$ keep};
-    \draw[liArrow] (p3.east) -- ++(0.4,0) node[right, font=\tiny] {overlaps $\to$ keep};
+    \node[liNote, text width=2.3cm, right=8mm of p1] (s1) {outside $\to$ skip};
+    \node[liNote, text width=2.3cm, right=8mm of p2] (s2) {overlaps $\to$ keep};
+    \node[liNote, text width=2.3cm, right=8mm of p3] (s3) {overlaps $\to$ keep};
+    \draw[liArrow] (p1.east) -- (s1.west);
+    \draw[liArrow] (p2.east) -- (s2.west);
+    \draw[liArrow] (p3.east) -- (s3.west);
+    \node[liBox, draw=liPruned!85!black, fill=liPruned!22, text width=3.8cm,
+          minimum width=4.0cm, minimum height=2.4cm, right=12mm of s2] (win)
+      {predicate window:\\01-04 .. 01-05};
   \end{tikzpicture}
   \toylabel
   \end{center}
@@ -235,12 +284,16 @@
 
   \medskip
   \begin{center}
-  \begin{tikzpicture}[font=\scriptsize, node distance=3mm]
-    \node[liNeutral] (file) {file};
-    \node[liParquet, right=of file] (rg) {row groups};
-    \node[liPruned, right=of rg] (cc) {column chunks};
-    \node[liPruned, right=of cc] (pg) {pages};
-    \node[liIceberg, right=of pg] (ft) {footer};
+  \begin{tikzpicture}[liDiagram, node distance=6mm and 6mm]
+    \node[liNeutral, text width=1.0cm, minimum width=1.2cm] (file) {file};
+    \node[liParquet, text width=2.0cm, minimum width=2.2cm, right=of file] (rg)
+      {row groups};
+    \node[liPruned, text width=2.3cm, minimum width=2.5cm, right=of rg] (cc)
+      {column chunks};
+    \node[liPruned, text width=1.1cm, minimum width=1.3cm, right=of cc] (pg)
+      {pages};
+    \node[liIceberg, text width=1.5cm, minimum width=1.7cm, right=of pg] (ft)
+      {footer};
     \draw[liArrow] (file) -- (rg);
     \draw[liArrow] (rg) -- (cc);
     \draw[liArrow] (cc) -- (pg);

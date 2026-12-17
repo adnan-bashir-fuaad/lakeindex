@@ -3,7 +3,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides slides-short slides-handout slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check
 
 doctor:
 	@bash scripts/doctor.sh
@@ -48,11 +48,21 @@ slides-short:
 slides-handout:
 	@bash scripts/build-tex.sh presentation/slides-handout.tex
 
+# Phase F (F1.2): speaker-notes-only PDF from the same deck (requested in the diagram task;
+# not in the Phase 0a contract, added instead of substituting slides-handout).
+slides-notes:
+	@bash scripts/build-tex.sh presentation/slides-notes.tex
+
 slides-lint:
 	@bash scripts/slides-lint.sh
 
 slides-script:
 	@bash scripts/slides-script.sh
+
+# Phase F: audit every TikZ figure of the deck (standalone 16:9, PNG renders, log/overlap/
+# edge/source-lint checks) and the full deck's text overlaps. See PLAN.md Phase F.
+figures-check:
+	@perl scripts/figures-check.pl
 
 paper-smoke:
 	@bash scripts/build-tex.sh paper/smoke/tikz.tex

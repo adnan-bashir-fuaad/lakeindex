@@ -1,14 +1,15 @@
 % F3 — Pruning funnel for the SF1 sorted point lookup (measured; macros from numbers.tex).
 \begin{tikzpicture}[
-    font=\scriptsize,
-    box/.style={draw, rounded corners=1pt, align=center, inner sep=2.5pt},
+    font=\footnotesize,
+    box/.style={draw, rounded corners=1pt, align=center, inner sep=2.5pt,
+      text width=7.8cm},
     arr/.style={-{Stealth[length=1.6mm]}}]
-  \node[box] (l1) {L1 files: \PilotSortedPointFilesPages{} pages,
+  \node[box, text width=7.8cm] (l1) {L1 files: \PilotSortedPointFilesPages{} pages,
     \PilotSortedPointFilesRows{} rows decoded,\\
     \PilotSortedPointFilesBytes{} bytes fetched};
-  \node[box, below=5mm of l1] (l2) {L2 row groups: one row group per file survives\\
+  \node[box, text width=7.8cm, below=5mm of l1] (l2) {L2 row groups: one row group per file survives\\
     (same pages, rows and bytes at this geometry)};
-  \node[box, below=5mm of l2] (l3) {L3 pages: \PilotSortedPointPagesPages{} page,
+  \node[box, text width=7.8cm, below=5mm of l2] (l3) {L3 pages: \PilotSortedPointPagesPages{} page,
     \PilotSortedPointPagesRows{} rows decoded,\\
     \PilotSortedPointPagesBytes{} bytes fetched\\
     (of which \PilotSortedPointPagesIndexBytes{} are index bytes)};
