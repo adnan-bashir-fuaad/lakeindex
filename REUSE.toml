@@ -29,6 +29,12 @@ path = "presentation/**"
 SPDX-FileCopyrightText = "2026 Adnan Bashir"
 SPDX-License-Identifier = "CC-BY-4.0"
 
+# Practitioner white paper (Phase W) is documentation, CC-BY-4.0 (D46).
+[[annotations]]
+path = "whitepaper/**"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # The paper tree is an unlicensed draft manuscript (D47, paper/LICENSE-NOTE.md).
 [[annotations]]
 path = "paper/**"
