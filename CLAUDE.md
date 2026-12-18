@@ -78,6 +78,7 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 
 - First-party code is Scala 2.13 on JDK 21 (LakeIndex service and Spark job). No Rust, C++,
   Python or other native runtime in first-party MVP modules. No Velox native integration.
+- Python is allowed only inside `video/`, a documentation artifact outside the sbt build.
 - Trino runs in its own container with its own JDK. Never load Trino classes into the LakeIndex
   JVM; talk to it over JDBC/HTTP only.
 - Apache Polaris via Iceberg REST / Iceberg Java abstractions only. PostgreSQL holds LakeIndex
@@ -163,7 +164,7 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
   user approves it before any paper body is written.
 - Toolchain: TeX Live (D37); BibTeX, not biber; no shell-escape packages, `listings` not `minted`;
   figures are TikZ/pgfplots reading CSV; the experiment harness is Scala (`lakeindex-research`);
-  no Python in the repo.
+  no Python in the repo outside `video/`.
 - Long explanatory talk (Phase R-slides): contract `presentation/BRIEF.md`; gates S1–S4 and
   checklist in `PLAN.md` Phase R-slides (D42: TeX Live, not the brief's Tectonic assumption).
   Theme in `presentation/preamble/theme.tex`, shared TikZ styles in

@@ -43,3 +43,13 @@ presentation/**/*.pdf
 
 # Phase F diagram-check renders and audit report (generated; AUDIT.md itself is tracked).
 presentation/figures/audit/
+
+# Explainer video (Phase V): local environment, generated audio, renders and caches.
+video/.venv/
+video/out/
+video/media/
+video/**/__pycache__/
+video/**/*.pyc
+
+# Manim text cache if a scene is run directly from the repository root.
+/media/
