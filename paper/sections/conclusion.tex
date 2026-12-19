@@ -2,7 +2,7 @@
 \label{sec:conclusion}
 
 We asked when Parquet page indexes help Apache Iceberg and answered it with a gated
-I/O-accounting harness, a factor sweep on TPC-H SF1 and SF10, and the NYC TLC taxi dataset.
+I/O-accounting measurement driver, a factor sweep on TPC-H SF1 and SF10, and the NYC TLC taxi dataset.
 Page-level pruning cuts rows decoded by up to \SweepSortedPointRowsReducedPct\% and bytes by
 \SweepSortedPointSavedPct--\SweepReceiptSavedPct\% for selective or correlated predicates on
 sorted or time-ordered files whose writers emit page indexes; but the byte-level net benefit
@@ -15,6 +15,6 @@ practical levers.
 
 \paragraph{Reproducibility.} All numbers in this paper are generated from committed CSV
 summaries in \path{paper/data/} through \path{paper/data/numbers.tex}; the experiment
-harness is the Scala module \texttt{lakeindex-research}, driven by \texttt{make paper-experiments},
+measurement driver is the Scala module \texttt{lakeindex-research}, driven by \texttt{make paper-experiments},
 \texttt{make paper-sf10} and \texttt{make paper-taxi}, with exact commands, runtimes and disk use
 in \path{REPRODUCE.md}. The artifact link is a placeholder to be filled at submission.

@@ -124,7 +124,7 @@
 
   \note{Step 3: the page index knows page 1 has 01-04 only, page 2 has 01-05 only, page 3 has
   01-06 only, so pages 1 and 2 intersect the window and page 3 can be skipped. The reader
-  implementing L3 in our harness is parquet-mr's ColumnIndexFilter; the paper's L3 uses the
+  implementing L3 in our measurement driver is parquet-mr's ColumnIndexFilter; the paper's L3 uses the
   real library implementation. Note the cost side already visible: reading the page index
   itself costs bytes, and files without it cannot prune pages. Toy data. Likely question:
   "What if a page has mixed dates?" Then its range spans the mixed values and it may be kept;
@@ -367,7 +367,7 @@
       irrelevant page is only a false positive (wasted work).}
   \end{itemize}
   \note{Quiz answers. Q1 map levels to metadata. Q2 sorting narrows ranges. Q3 false negative =
-  wrong result. Ask the room before revealing; likely someone asks how the harness enforces
+  wrong result. Ask the room before revealing; likely someone asks how the measurement driver enforces
   this, which is exactly the gate we show next. Timing: 0.75 min.}
 \end{frame}
 \fi

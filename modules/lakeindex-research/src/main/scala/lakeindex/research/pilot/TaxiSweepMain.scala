@@ -113,7 +113,7 @@ object TaxiSweepMain {
       val (_, firstReference, firstTable) = layouts.head
       val firstAllFiles = Tables.planFiles(firstTable, None)
       val baselines = predicatesFor(firstTable).map { predicate =>
-        val baseline = ScanHarness.scan(firstTable, firstAllFiles, predicate, ScanLevel.Full)
+        val baseline = MeasurementDriver.scan(firstTable, firstAllFiles, predicate, ScanLevel.Full)
         predicate.label -> ((baseline.rowsMatched, baseline.rowsDecoded))
       }.toMap
       println(s"taxi-sweep: baselines from $firstReference: $baselines")
@@ -126,7 +126,7 @@ object TaxiSweepMain {
           val filteredFiles =
             Tables.planFiles(table, Some(Tables.icebergExpression(table, predicate)))
           ScanLevel.pruned.foreach { level =>
-            val result = ScanHarness.scan(table, filteredFiles, predicate, level)
+            val result = MeasurementDriver.scan(table, filteredFiles, predicate, level)
             val ok = result.rowsMatched == expectedMatches
             if (!ok) correctnessOk = false
             val expectedL1DataBytes =

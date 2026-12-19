@@ -6,7 +6,7 @@
 # writer study, and the generated paper/data/numbers.tex.
 #
 # Preconditions: infra up (`make infra-up`), Polaris bootstrapped (`make bootstrap`),
-# SF1 seeded (`make bench-seed`). Spark (layout prep) and the scan harness never run at the
+# SF1 seeded (`make bench-seed`). Spark (layout prep) and the measurement driver never run at the
 # same time as Trino queries; nothing here starts Trino work.
 #
 # Outputs:

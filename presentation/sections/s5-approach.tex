@@ -226,7 +226,7 @@
 
 \begin{frame}{How we measured: a profiler for I/O}
   \small
-  A Scala scan harness toggles the pruning levels on the same files: L1 (Iceberg files)
+  A Scala measurement driver toggles the pruning levels on the same files: L1 (Iceberg files)
   $\to$ L2 (+ footer row-group stats) $\to$ L3 (+ page index via the Java Parquet library's
   \texttt{ColumnIndexFilter}). A counting stream records bytes, read calls, pages and rows.
 
@@ -252,14 +252,14 @@
        $=$ footer-declared chunk sizes};
   \end{tikzpicture}
   \par\smallskip
-  {\centering\scriptsize\color{liNeutral}Schematic of the harness --- design, not a measurement\par}
+  {\centering\scriptsize\color{liNeutral}Schematic of the measurement driver --- design, not a measurement\par}
   \end{center}
 
   \analogy{A profiler that counts allocations instead of a stopwatch: deterministic counts on
   a laptop beat noisy wall-clock time.}{we count read calls on the stream, not HTTP requests,
   and local object storage has no network latency; latency is measured separately with Trino.}
 
-  \note{The harness is a profiler for I/O. It uses the real Iceberg Java TableScan to plan
+  \note{The measurement driver is a profiler for I/O. It uses the real Iceberg Java TableScan to plan
   files at L1, then a parquet-mr reader with options toggled for L2 and L3; L3 delegates to
   parquet-mr's own ColumnIndexFilter. An instrumented stream counts bytes fetched and read
   calls; counters record pages and rows decoded. Two gates on every run: correctness (every
@@ -267,7 +267,7 @@
   data, and L1 data bytes equal footer-declared chunk sizes from an independent uncounted
   pass). Why counts, not wall clock: a fanless laptop has thermal noise and local object
   storage has no latency; hardware-independent counters are the primary evidence. Likely
-  question: "Can the harness cheat on correctness?" It evaluates predicates itself and runs
+  question: "Can the measurement driver cheat on correctness?" It evaluates predicates itself and runs
   the full scan as L0 baseline, plus cross-checks Trino counts. Timing: 1.0 min.}
 \end{frame}
 
@@ -291,7 +291,7 @@
   \end{tikzpicture}
   \end{center}
   \note{Recap: ColumnIndex and OffsetIndex; cross-column row ranges; net benefit; the verified
-  status quo; the harness and gates. Next section briefly explains what LakeIndex is as an
+  status quo; the measurement driver and gates. Next section briefly explains what LakeIndex is as an
   engineering system, then we show the measured results. Timing: 0.5 min.}
 \end{frame}
 \fi

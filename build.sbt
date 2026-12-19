@@ -268,7 +268,7 @@ lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
     ).value
   )
 
-// Paper harness (Phase R, PLAN R3): depends inward on model, catalog-iceberg, metadata (config)
+// Paper measurement driver (Phase R, PLAN R3): depends inward on model, catalog-iceberg, metadata (config)
 // and parquet (Phase 3 inspector); nothing depends on it. Spark stays out of this module.
 lazy val research = (project in file("modules/lakeindex-research"))
   .dependsOn(model, catalogIceberg, metadata, parquet)

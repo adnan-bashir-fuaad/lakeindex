@@ -15,7 +15,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 
-final class ScanHarnessSpec extends AnyFunSuite {
+final class MeasurementDriverSpec extends AnyFunSuite {
 
   private val io = new LocalFileIo
   private val dayField = FieldId(1)
@@ -23,7 +23,7 @@ final class ScanHarnessSpec extends AnyFunSuite {
   private val names: FieldId => String = fieldId => if (fieldId == dayField) "d" else "v"
 
   private def tempPath(name: String): Path =
-    Files.createTempDirectory("lakeindex-research-harness").resolve(name)
+    Files.createTempDirectory("lakeindex-research-measurement-driver").resolve(name)
 
   private def planned(path: Path): PlannedFile = PlannedFile(path.toString, Files.size(path))
 
@@ -71,10 +71,10 @@ final class ScanHarnessSpec extends AnyFunSuite {
     // d in [50, 55): rows 50..54 → 5 matches.
     val p = predicate(ge(dayField, Literal.DateLit(50)), lt(dayField, Literal.DateLit(55)))
 
-    val full = ScanHarness.scanWith(io, names, files, p, ScanLevel.Full)
-    val l1 = ScanHarness.scanWith(io, names, files, p, ScanLevel.Files)
-    val l2 = ScanHarness.scanWith(io, names, files, p, ScanLevel.RowGroups)
-    val l3 = ScanHarness.scanWith(io, names, files, p, ScanLevel.Pages)
+    val full = MeasurementDriver.scanWith(io, names, files, p, ScanLevel.Full)
+    val l1 = MeasurementDriver.scanWith(io, names, files, p, ScanLevel.Files)
+    val l2 = MeasurementDriver.scanWith(io, names, files, p, ScanLevel.RowGroups)
+    val l3 = MeasurementDriver.scanWith(io, names, files, p, ScanLevel.Pages)
 
     // Correctness gate: every level returns the full-scan result.
     for (result <- Vector(full, l1, l2, l3))
@@ -119,7 +119,7 @@ final class ScanHarnessSpec extends AnyFunSuite {
       lt(dayField, Literal.DateLit(30)),
       eq(valueField, Literal.DoubleLit(0.0d))
     )
-    val results = ScanLevel.all.map(level => ScanHarness.scanWith(io, names, files, p, level))
+    val results = ScanLevel.all.map(level => MeasurementDriver.scanWith(io, names, files, p, level))
     // Rows 10 and 20 are the only rows in [10, 30) with v = 0.0.
     results.foreach(result =>
       assert(result.rowsMatched == 2L, s"${result.level}: ${result.rowsMatched}")
@@ -145,7 +145,7 @@ final class ScanHarnessSpec extends AnyFunSuite {
     ResearchFixtures.writeDatesAndValues(path.toString, rows, 10, 5)
     val files = Vector(planned(path))
     val p = predicate(gt(valueField, Literal.DoubleLit(10.0d)))
-    val results = ScanLevel.all.map(level => ScanHarness.scanWith(io, names, files, p, level))
+    val results = ScanLevel.all.map(level => MeasurementDriver.scanWith(io, names, files, p, level))
     // Values > 10 are 11..19 except 15 (NaN) → 8 rows.
     results.foreach(result =>
       assert(result.rowsMatched == 8L, s"${result.level}: ${result.rowsMatched}")
@@ -180,7 +180,8 @@ final class ScanHarnessSpec extends AnyFunSuite {
         case None => false
       }.toLong
       val files = Vector(planned(path))
-      val results = ScanLevel.all.map(level => ScanHarness.scanWith(io, names, files, p, level))
+      val results =
+        ScanLevel.all.map(level => MeasurementDriver.scanWith(io, names, files, p, level))
       results.foreach(result =>
         assert(result.rowsMatched == naive, s"iteration $iteration ${result.level}")
       )

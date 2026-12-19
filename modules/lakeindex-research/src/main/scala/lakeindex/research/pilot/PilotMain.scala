@@ -107,7 +107,7 @@ object PilotMain {
         // Full-scan baseline: all live data files, no pruning of any kind.
         val allFiles = Tables.planFiles(table, None)
         predicates.foreach { predicate =>
-          val baseline = ScanHarness.scan(table, allFiles, predicate, ScanLevel.Full)
+          val baseline = MeasurementDriver.scan(table, allFiles, predicate, ScanLevel.Full)
           rows += Row(
             layoutName,
             reference,
@@ -120,7 +120,7 @@ object PilotMain {
           val filteredFiles =
             Tables.planFiles(table, Some(Tables.icebergExpression(table, predicate)))
           ScanLevel.pruned.foreach { level =>
-            val result = ScanHarness.scan(table, filteredFiles, predicate, level)
+            val result = MeasurementDriver.scan(table, filteredFiles, predicate, level)
             val ok = result.rowsMatched == baseline.rowsMatched
             if (!ok) correctnessOk = false
             // Independent accounting cross-check (file-size arithmetic): at L1 every row group

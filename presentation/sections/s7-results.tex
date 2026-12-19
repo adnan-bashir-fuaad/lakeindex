@@ -4,7 +4,7 @@
 \begin{frame}{Where we are: what we measured}
   \progress{7}
   \small
-  We measured three datasets with an I/O-accounting scan harness, on sorted and unsorted
+  We measured three datasets with an I/O-accounting measurement driver, on sorted and unsorted
   layouts, with predicates of different selectivities.
 
   \begin{center}
@@ -276,14 +276,14 @@
         \item Single laptop; latency is a secondary signal.
         \item SF10 is metadata-only; TPC-H is synthetic.
         \item Taxi data has no explicit open-data license text.
-        \item Harness evaluates predicates itself; full SQL/joins out of scope.
+        \item Measurement driver evaluates predicates itself; full SQL/joins out of scope.
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
       \textbf{Not run / next}\\[1mm]
       \begin{itemize}
         \item Six-query TPC-H end-to-end suite.
-        \item Harness latency/CPU repetitions.
+        \item Measurement driver latency/CPU repetitions.
         \item Hilbert clustering (z-order ran).
         \item Object-store latency/bandwidth model.
         \item More real datasets and writer versions.
@@ -298,9 +298,9 @@
   network latency, so bytes and rows are the primary evidence; latency was measured only as a
   secondary signal with stock Trino. Read calls are stream calls, not HTTP requests; Thrift
   parsing cost is not modelled. SF1/SF10 are synthetic; taxi is real but its license wording is
-  not explicit. We did not run the six-query TPC-H end-to-end suite, harness latency
+  not explicit. We did not run the six-query TPC-H end-to-end suite, measurement driver latency
   repetitions, Hilbert clustering, or an object-store latency model. Full SQL joins and
-  aggregations are out of scope; the harness evaluates single-table predicates. Likely
+  aggregations are out of scope; the measurement driver evaluates single-table predicates. Likely
   question: "Will these numbers hold on S3?" Byte and row ratios depend on file layout and stats
   we control; latency will add network costs we did not measure; we say so. Timing: 0.75 min.}
 \end{frame}

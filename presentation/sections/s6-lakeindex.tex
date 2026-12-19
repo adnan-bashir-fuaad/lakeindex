@@ -42,7 +42,7 @@
   engine, catalog replacement or new file format. The diagram shows metadata sync, workload
   ingest, advisor, maintenance worker, benchmark. PostgreSQL stores only LakeIndex operational
   state; Iceberg metadata stays the authority. Analogy: a linter/optimizer; limit: it does not
-  run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's harness
+  run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's measurement driver
   and findings are about Iceberg/Parquet engines in general; LakeIndex is the system context
   and the safe-rewrite story. Timing: 1.0 min.}
 \end{frame}
@@ -180,7 +180,7 @@
   with Spark, run paired queries on both variants, check result equivalence, write a report
   under a hard deadline. Correctness is a gate; a speedup without equal results is not a
   result. The schematic is not a measurement. Likely question: "Is this the same as the paper's
-  harness?" No: the paper harness counts I/O deterministically to answer a research question;
+  measurement driver?" No: the measurement driver counts I/O deterministically to answer a research question;
   the project benchmark is an end-to-end maintenance evaluation. Timing: 0.75 min.}
 \end{frame}
 \fi

@@ -35,7 +35,7 @@ listed here. Resolved items are struck through, not deleted.
   paper-taxi`, `paper/data/taxi-sweep.csv`, `paper/DATASETS.md` with verified source/terms;
   no explicit per-dataset license text found — recorded as a limitation).
 - ~~G4 gaps to declare as limitations at G5 unless run~~ — declared in the Discussion
-  Limitations paragraph (six-query end-to-end, object-store latency model, harness latency
+  Limitations paragraph (six-query end-to-end, object-store latency model, measurement driver latency
   repetitions, Hilbert clustering).
 - ~~G4 metric presentation: requests and pages_total~~ — Threats states that read calls on the
   instrumented stream are not HTTP requests; the RQ1 unsorted baseline states that files
@@ -44,11 +44,14 @@ listed here. Resolved items are struck through, not deleted.
   the `sorted_rg4m` layout (6 RGs/file) shows L2 row-group pruning capturing part of the gain.
 - ~~Paper body, figures, slides~~ — written at G5; figures F1–F4 from CSV.
 - ~~Unverified leads kept out of the citations~~ — related work was written without them; they
-  remain uncited (Sun et al. SIGMOD 2014, the "Trino reader overview" page, FloeScan/FloeDB, a
-  Firebolt file-format specification).
+  remain uncited (Sun et al. SIGMOD 2014, the "Trino reader overview" page, a Firebolt
+  file-format specification).
+- ~~FloeScan / FloeDB public sources~~ — found and recorded 2026-12-19 (Floe blog update, CMU
+  Database Group event pages, secondary talk writeup) in `paper/related-work-notes.md` and
+  `paper/refs.bib`; vendor/talk material, not cited in the paper body.
 - ~~Motivation context (user note, 2026-12-16)~~ — FloeScan/Firebolt notes are in
-  `paper/related-work-notes.md`; only the verified Firebolt vendor blog posts are cited, with
-  an explicit "vendor systems" qualifier.
+  `paper/related-work-notes.md`; only the verified Firebolt vendor blog posts are cited in the
+  paper body, with an explicit "vendor systems" qualifier.
 - ~~Experiments, numbers (`paper/data/numbers.tex`), and figures~~ — Gates G3–G4 complete.
 - ~~Paper body: only after G4 approval~~ — done.
 - ~~Hand-typed numbers in abstract/intro/results~~ — post-G5 writing pass macro-ized all

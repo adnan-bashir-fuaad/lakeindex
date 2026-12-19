@@ -27,7 +27,7 @@ within surviving row groups. (Schematic.)}
 Figure~\ref{fig:hierarchy} places the three pruning levels we study. L1 is the Iceberg file
 plan. L2 adds conservative row-group pruning from footer statistics. L3 adds page pruning:
 for a surviving row group, parquet-mr's ColumnIndexFilter computes the row ranges that may
-match from the ColumnIndex and reads only pages intersecting those ranges (our harness uses
+match from the ColumnIndex and reads only pages intersecting those ranges (our measurement driver uses
 this real implementation, including its SynchronizingColumnReader for row alignment).
 
 \begin{figure}[t]

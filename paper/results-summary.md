@@ -77,7 +77,7 @@ on all 24 pilot rows and all 147 sweep rows.
 - discount: unsorted 6,653,862 B → sorted 3,099,278 B (no page pruning; fewer files), median
   53.3 → 68.3 ms (sorted slightly slower).
 - Confirms stock Trino 484's Iceberg connector uses the Parquet column index on Spark-written
-  files (matching harness L3 behaviour) and cannot on Trino-written files (no page index).
+  files (matching measurement driver L3 behaviour) and cannot on Trino-written files (no page index).
 
 ## SF10 metadata-only pruning potential (`paper/data/sf10-metadata-potential.csv`)
 
@@ -125,7 +125,7 @@ roughly time-ordered — and the sorted copy is ordered by `tpep_pickup_datetime
 ## Not run / gaps (before submission or declared as limitations)
 
 Six-query TPC-H end-to-end suite; object-store latency/bandwidth model with sensitivity
-ranges; latency/CPU repetitions of the harness; Hilbert clustering (z-order ran).
+ranges; latency/CPU repetitions of the measurement driver; Hilbert clustering (z-order ran).
 (The stock-Trino end-to-end reference, the SF10 metadata-only analysis and the NYC TLC taxi
 real-dataset sweep have been measured — see above.)
 

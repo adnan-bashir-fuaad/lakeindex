@@ -20,7 +20,7 @@ import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 
-/** Pruning levels of the I/O-accounting scan harness (paper/BRIEF.md §4.1).
+/** Pruning levels of the I/O-accounting measurement driver (paper/BRIEF.md §4.1).
   *
   * Every level starts from the same Iceberg file plan; each level adds one pruning source:
   *   - `Files` (L1): Iceberg manifest/metrics file-level pruning only.
@@ -77,17 +77,18 @@ final case class ScanResult(
     perFile: Vector[FileScanResult]
 )
 
-/** I/O-accounting scan harness: Iceberg planning supplies the file plan; this harness plans, reads
-  * and decodes Parquet through the toggles of [[ScanLevel]] while counting every read.
+/** I/O-accounting measurement driver: Iceberg planning supplies the file plan; this measurement
+  * driver plans, reads and decodes Parquet through the toggles of [[ScanLevel]] while counting
+  * every read.
   *
-  * The harness evaluates the predicate itself on decoded column values, so the row count it returns
-  * is independent of any pruning decision; equality across levels and against the full scan is the
-  * correctness gate.
+  * The measurement driver evaluates the predicate itself on decoded column values, so the row count
+  * it returns is independent of any pruning decision; equality across levels and against the full
+  * scan is the correctness gate.
   */
-object ScanHarness {
+object MeasurementDriver {
 
-  /** Harness entry over an Iceberg table: the table supplies the file IO and the column names used
-    * to build the parquet-mr filter predicate.
+  /** Measurement driver entry over an Iceberg table: the table supplies the file IO and the column
+    * names used to build the parquet-mr filter predicate.
     */
   def scan(
       table: Table,
@@ -97,7 +98,9 @@ object ScanHarness {
   ): ScanResult =
     scanWith(table.io(), Tables.fieldNameResolver(table), files, predicate, level)
 
-  /** Harness entry over an explicit FileIO and column-name resolver (used by fixture tests). */
+  /** Measurement driver entry over an explicit FileIO and column-name resolver (used by fixture
+    * tests).
+    */
   def scanWith(
       io: FileIO,
       nameOf: FieldId => String,

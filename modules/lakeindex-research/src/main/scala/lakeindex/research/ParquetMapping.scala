@@ -148,8 +148,8 @@ object BoundDecode {
   private def normalizeZero(value: Double): Double = if (value == 0.0d) 0.0d else value
 }
 
-/** Translates the harness predicate into parquet-mr's filter2 predicate (for ColumnIndexFilter and
-  * RowRanges computation in the filtered reader path).
+/** Translates the measurement driver predicate into parquet-mr's filter2 predicate (for
+  * ColumnIndexFilter and RowRanges computation in the filtered reader path).
   */
 object ParquetFilter {
 

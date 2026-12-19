@@ -1,7 +1,7 @@
-\section{Approach: Harness, Gates and Costs}
+\section{Approach: Measurement Driver, Gates and Costs}
 \label{sec:approach}
 
-\paragraph{Scan harness.} The harness is a standalone Scala module. It plans files with
+\paragraph{Measurement driver.} The measurement driver is a standalone Scala module. It plans files with
 Iceberg's Java \texttt{TableScan} filtered by the predicate, then opens each file with a
 parquet-mr reader whose options toggle the pruning sources:
 \begin{itemize}

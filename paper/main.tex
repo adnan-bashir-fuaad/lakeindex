@@ -44,7 +44,7 @@ A Measurement Study of Parquet Page-Level Pruning}
 Parquet files can carry optional per-page bounds (ColumnIndex/\-OffsetIndex), and several
 engines now use them to skip pages. Apache Iceberg's scan planning, in contrast, prunes only at file
 granularity. We measure when page-level pruning pays on Iceberg tables with an I/O-accounting
-harness that toggles three pruning levels---Iceberg file planning, Parquet row-group
+measurement driver that toggles three pruning levels---Iceberg file planning, Parquet row-group
 statistics, and the page index. Each run is gated on result equality and on byte accounting
 against footer-declared chunk sizes. Across TPC-H SF1/SF10 and NYC TLC taxi data, page pruning
 cuts rows decoded by up to \SweepSortedPointRowsReducedPct\% and bytes by

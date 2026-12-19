@@ -88,7 +88,7 @@ page instead of per row group (ColumnIndex holds per-page min/max/null counts; O
 why skipping pages in one column requires turning the surviving pages into row ranges and reading only the overlapping pages of the other columns
 (check this carefully against the Parquet specification before presenting it); what it could save and what it costs to read. The verified status quo: which engines/writers use or emit
 page indexes on Iceberg tables (only claims that trace to the paper's verified sources). Our hypotheses and research questions in plain words.
-How we measured: the scan harness as "a profiler for I/O" — bytes, requests, pages, rows — and why we count these instead of
+How we measured: the measurement driver as "a profiler for I/O" — bytes, requests, pages, rows — and why we count these instead of
 only wall-clock time on a laptop.
 
 **Section 6 — What we built: LakeIndex in plain words (~5 slides).** Advisor ("which sort order is worth it?"), safe rewrite

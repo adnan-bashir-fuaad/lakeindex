@@ -22,8 +22,8 @@ import lakeindex.metadata.config.SyncConfig
   * (`write.parquet.page-row-limit`), `--page-size-bytes N` (`write.parquet.page-size-bytes`),
   * `--row-group-size-bytes N` (`write.parquet.row-group-size-bytes`).
   *
-  * Spark stays in this module; the scan harness lives in `lakeindex-research` and never depends on
-  * Spark.
+  * Spark stays in this module; the measurement driver lives in `lakeindex-research` and never
+  * depends on Spark.
   */
 object SortedLayoutPrep {
 

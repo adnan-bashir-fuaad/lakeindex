@@ -51,8 +51,9 @@ Every measured number in the paper is a macro in `paper/data/numbers.tex` produc
 `lakeindex.research.paper.NumbersGenMain` from the CSVs above. Literal digits that remain in
 the prose are configuration parameters (target file sizes, page-row limits, selectivity design
 points), dataset names (SF1/SF10), software versions, dates, and section/figure references.
-Unverified leads (Sun et al. SIGMOD 2014, FloeScan/FloeDB, a Firebolt spec,
-"Trino reader overview") are not cited.
+Unverified leads (Sun et al. SIGMOD 2014, a Firebolt spec, "Trino reader overview") are not
+cited. FloeScan/FloeDB is documented from public vendor/talk material (added 2026-12-19) in
+`paper/related-work-notes.md` and `refs.bib`; it is not cited in the paper body.
 
 ## Presentation slides — Phase R-slides (S2 sections 1–6)
 
@@ -63,7 +64,7 @@ the slide statements and analogies to the paper ledger, verified references or p
 
 | # | Claim (slide) | Statement | Source |
 |---|---|---|---|
-| P1 | 2, 6, 10–13, 32–33: Parquet layers and page index | Parquet files have row groups, column chunks, pages and a footer; ColumnIndex stores per-page null flags, min/max bounds and optional null counts; OffsetIndex stores page offsets, compressed sizes and first-row indexes; ColumnIndex requires OffsetIndex (OffsetIndex may exist alone); rows skipped in one column are skipped in the other columns by row range | `parquet-pageindex`, `parquet-format-thrift`, existing claims #8, #10; harness `PageIndex.scala` |
+| P1 | 2, 6, 10–13, 32–33: Parquet layers and page index | Parquet files have row groups, column chunks, pages and a footer; ColumnIndex stores per-page null flags, min/max bounds and optional null counts; OffsetIndex stores page offsets, compressed sizes and first-row indexes; ColumnIndex requires OffsetIndex (OffsetIndex may exist alone); rows skipped in one column are skipped in the other columns by row range | `parquet-pageindex`, `parquet-format-thrift`, existing claims #8, #10; measurement driver `PageIndex.scala` |
 | P2 | 4: object storage model | Object storage stores immutable objects (files) addressed by key in buckets; reads can fetch byte ranges; bytes and requests are billed; listing is not a directory walk | Official docs `aws-s3-user-guide` (verified 2026-12-17); Architecture §2 (RustFS/S3 API is the local object store) |
 | P3 | 5, 16: files vs a table | Raw files lack atomic transactional switch, schema enforcement/evolution and shared planner statistics; these are what a table format adds | `iceberg-spec`, `armbrust2021lakehouse`; paper Background §2 |
 | P4 | 8–9, 12: workloads, columnar storage, encoding/compression | Transactional vs analytical workload shapes; columnar storage keeps a column's values together so queries read few columns; encoding maps values to compact codes and compression squeezes bytes | `zeng2023columnar`, `parquet-format-thrift` (encodings); teaching simplification (no measured claim) |
@@ -78,7 +79,7 @@ the slide statements and analogies to the paper ledger, verified references or p
 | P13 | 32–34: page-index structures, row-range cross-column skipping, net benefit | ColumnIndex/OffsetIndex fields and cross-column skip rule as in P1; net benefit = data bytes saved minus index/extra-read bytes, reported as net | `parquet-pageindex`, `parquet-format-thrift`; paper Approach "Costs"; existing claims #16, #27 |
 | P14 | 35: writer/reader status quo | Trino 484 writer emits no page index (0/80 sampled chunks); Spark/Iceberg 1.12.0 emits both on 80/80 chunks at 0.107–0.112 % of data-chunk bytes; Trino 484 Iceberg connector wires column index; Iceberg 1.12.0 reader is row-group-only; DuckDB 2.0 reads/writes; Athena supports column indexing on Iceberg tables | Existing claims #1–#7; `writer-study.csv` macros; refs `trino484src`, `iceberg-parquet-1120-src`, `duckdb-parquet-overview`, `athena-docs-colindex`, `athena-release-notes-2025` |
 | P15 | 36: RQ5 design note | Puffin spec documents two blob types and no custom-type rule; RQ5 is design discussion only, not an engine-consumed claim | `iceberg-puffin`; paper Background/Discussion; existing claim #9 |
-| P16 | 37: harness and gates | Harness toggles L1/L2/L3 (Iceberg Java TableScan planning + parquet-mr reader with ColumnIndexFilter); counting stream records bytes/read calls/pages/rows; correctness gate (same row count as full scan) and accounting gate (bytes = footer + index + data; L1 data bytes = footer-declared chunk sizes); read calls ≠ HTTP requests; local RustFS has no object-store latency | Paper Approach "Accounting"; REPRODUCE.md metric caveats; existing claim #29 |
+| P16 | 37: measurement driver and gates | Measurement driver toggles L1/L2/L3 (Iceberg Java TableScan planning + parquet-mr reader with ColumnIndexFilter); counting stream records bytes/read calls/pages/rows; correctness gate (same row count as full scan) and accounting gate (bytes = footer + index + data; L1 data bytes = footer-declared chunk sizes); read calls ≠ HTTP requests; local RustFS has no object-store latency | Paper Approach "Accounting"; REPRODUCE.md metric caveats; existing claim #29 |
 | P17 | 39–42: LakeIndex in plain words | LakeIndex is a storage optimization layer, not a database/SQL engine/catalog/file format; advisor uses explainable cost model + policy thresholds, no ML; safe rewrite invariants (plan then apply, verify source snapshot, never change results or delete live files, preserve partition/schema/sort-order/delete semantics, no blind retry); staged benchmark pipeline with equivalence gate; PostgreSQL holds operational state only | ARCHITECTURE.md; CLAUDE.md §2–3; PLAN.md Phase 5–7; no measured number on slides |
 
 ### Analogies used in the talk (marked as analogies on the slide, with limits)

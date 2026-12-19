@@ -88,7 +88,7 @@ August 2027 is an assumption, to be replaced when the 2028 call is published.
 |---|---|
 | 2026-12-16 | G1 done (this gate) |
 | 2027-01-31 | G2 literature + gap statement done; refs.bib verified |
-| 2027-03-31 | G3: `lakeindex-research` harness, correctness gate, SF1 pilot, writer study |
+| 2027-03-31 | G3: `lakeindex-research` measurement driver, correctness gate, SF1 pilot, writer study |
 | 2027-05-31 | G4: full sweeps, numbers.tex, one-page summary + thesis; user approves |
 | 2027-07-31 | G5: paper + slides + repro package complete; freeze |
 | ~2027-08-01 | assumed submission deadline (unverified) |

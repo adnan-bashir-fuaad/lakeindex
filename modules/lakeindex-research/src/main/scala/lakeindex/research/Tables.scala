@@ -17,11 +17,11 @@ import org.apache.iceberg.rest.auth.OAuth2Properties
 import lakeindex.catalog.{PolarisSettings, S3CredentialMode}
 import lakeindex.model.FieldId
 
-/** Catalog access for the paper harness.
+/** Catalog access for the measurement driver.
   *
-  * The properties mirror `PolarisIcebergCatalogAdapter.catalogProperties` (PLAN D14) so the harness
-  * loads tables exactly like the product control plane: REST catalog, OAuth2 credential, vended
-  * storage credentials, explicit client timeouts, single transport retry.
+  * The properties mirror `PolarisIcebergCatalogAdapter.catalogProperties` (PLAN D14) so the
+  * measurement driver loads tables exactly like the product control plane: REST catalog, OAuth2
+  * credential, vended storage credentials, explicit client timeouts, single transport retry.
   */
 object Tables {
 
@@ -75,9 +75,9 @@ object Tables {
     override def close(): Unit = catalog.close()
   }
 
-  /** Iceberg expression for the harness predicate. Literals follow Iceberg's binding rules: ISO
-    * date strings for DATE columns (the day count is converted at bind time), boxed numbers
-    * otherwise.
+  /** Iceberg expression for the measurement driver predicate. Literals follow Iceberg's binding
+    * rules: ISO date strings for DATE columns (the day count is converted at bind time), boxed
+    * numbers otherwise.
     */
   def icebergExpression(table: Table, predicate: Predicate): Expression = {
     val schema = table.schema()

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Adnan Bashir
 # SPDX-License-Identifier: Apache-2.0
 
-# figures-check.pl — audit harness for the slide deck's TikZ diagrams (PLAN Phase F).
+# figures-check.pl — audit script for the slide deck's TikZ diagrams (PLAN Phase F).
 #
 # Extracts every TikZ figure from presentation/sections/*.tex (including figures pulled in
 # with \input, currently paper/figures/f3_funnel) and the two TikZ macros defined in

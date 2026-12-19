@@ -267,7 +267,7 @@
   producing rows 1,2,4. Analogy: tombstone log; limit: not physical removal, and equality
   deletes are value-based. Likely question: "Does page pruning have to consider deletes?" Yes:
   pruning must never skip rows that deletes don't remove, or data that deletes remove
-  incorrectly; the harness preserves Iceberg semantics. Timing: 0.75 min.}
+  incorrectly; the measurement driver preserves Iceberg semantics. Timing: 0.75 min.}
 \end{frame}
 \fi
 

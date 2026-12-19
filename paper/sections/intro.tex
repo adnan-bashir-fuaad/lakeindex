@@ -15,9 +15,9 @@ granularity~\cite{iceberg-parquet-1120-src}, and writers disagree on whether pag
 exist in files at all.
 
 This paper asks a measurement question: \emph{when do page indexes actually help Iceberg?} We
-build an I/O-accounting scan harness in Scala that combines Iceberg's Java scan planning with
+build an I/O-accounting measurement driver in Scala that combines Iceberg's Java scan planning with
 a parquet-mr reader and toggles three pruning levels: file-level (L1), row-group statistics
-(L2), and page-level via ColumnIndex/OffsetIndex (L3). The harness counts every byte read on an
+(L2), and page-level via ColumnIndex/OffsetIndex (L3). The measurement driver counts every byte read on an
 instrumented input stream and enforces two gates on every run: every level must return the
 full-scan row count, and L1 data bytes must equal footer-declared chunk sizes summed
 independently. We run it on TPC-H SF1 (\SweepLayouts{} layouts, \SweepPredicates{} predicates),
@@ -44,7 +44,7 @@ The practical levers are to emit page indexes by default, sort frequently filter
 and keep the default page geometry.
 
 Section~\ref{sec:background} defines the pruning levels; Section~\ref{sec:approach} describes
-the harness and its accounting; Section~\ref{sec:methodology} the experimental design;
+the measurement driver and its accounting; Section~\ref{sec:methodology} the experimental design;
 Section~\ref{sec:results} answers RQ1--RQ4; Section~\ref{sec:discussion} discusses when page
 indexes pay and gives recommendations; and Sections~\ref{sec:related}
 and~\ref{sec:conclusion} cover related work and conclude.

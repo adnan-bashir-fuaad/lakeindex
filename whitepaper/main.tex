@@ -229,7 +229,7 @@ unsorted baseline and against a layout rewritten with a chosen sort order or pac
 performance comparison, result equivalence is checked: equal row count, exact equality on
 non-floating columns and a tolerance check on floating-point values. The reported quantities are
 bytes fetched, pages read, rows decoded and, for a smaller end-to-end reference set, Trino
-elapsed time. Bytes and rows come from the read accounting of the local harness; requests are
+elapsed time. Bytes and rows come from the read accounting of the local measurement driver; requests are
 read calls, and planning I/O is excluded from the reported bytes \cite{trino484src}. These are
 single-machine measurements, not a model of a production cluster's network, cache, concurrency
 or cost.
@@ -237,7 +237,7 @@ or cost.
 Three limits shape what can be concluded. First, a single laptop removes network variability and
 makes paired comparison practical, but it also removes the conditions that dominate real
 deployments. Second, TPC-H is synthetic and relatively small at SF1; SF10 is metadata-only, and
-taxi is one real dataset. Third, the numbers measure what a reader fetches under this harness,
+taxi is one real dataset. Third, the numbers measure what a reader fetches under this measurement driver,
 not what every Iceberg engine will fetch. The findings are useful as a mechanism check and a
 decision guide, not as a universal performance claim.
 

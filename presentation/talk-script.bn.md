@@ -55,7 +55,7 @@ Data engineering 101 শুরু হয় workload-এর ধরন দিয�
 
 ## Slide 13 — Min/max statistics: the index at the back of the book *(short path)*
 
-গত তিনটি slide-এর ফল এখানে। প্রতিটি chunk (row group বা page) এর একটা range আছে: তার সবচেয়ে ছোট আর সবচেয়ে বড় value। Predicate হলো query filter, এখানে তারিখের window। Range আর window যদি না মেলে, ওই chunk-এর কোনো row মিলতে পারে না, তাই reader chunk-টা skip করে। Toy page-গুলোতে page 1 window-এর বাইরে, page 2 আর 3 ওভারল্যাপ করে। Selectivity-র মানে predicate যত অংশ row রেখে দেয়; পরের slide-এ ২টি page ৩টির মধ্যে রাখা দেখানো হবে। Analogy: বইয়ের পেছনের index আর box-এর bounding box; সীমাবদ্ধতা: missing/truncated/NULL/NaN stats কখনো prune করে না। সম্ভাব্য প্রশ্ন: "Stats মিথ্যা হলে?" Format আর আমাদের harness exactness নিয়ে রক্ষণশীল; Section 4-এ আরও বলব। সময়: ১.২৫ মিনিট।
+গত তিনটি slide-এর ফল এখানে। প্রতিটি chunk (row group বা page) এর একটা range আছে: তার সবচেয়ে ছোট আর সবচেয়ে বড় value। Predicate হলো query filter, এখানে তারিখের window। Range আর window যদি না মেলে, ওই chunk-এর কোনো row মিলতে পারে না, তাই reader chunk-টা skip করে। Toy page-গুলোতে page 1 window-এর বাইরে, page 2 আর 3 ওভারল্যাপ করে। Selectivity-র মানে predicate যত অংশ row রেখে দেয়; পরের slide-এ ২টি page ৩টির মধ্যে রাখা দেখানো হবে। Analogy: বইয়ের পেছনের index আর box-এর bounding box; সীমাবদ্ধতা: missing/truncated/NULL/NaN stats কখনো prune করে না। সম্ভাব্য প্রশ্ন: "Stats মিথ্যা হলে?" Format আর আমাদের measurement driver exactness নিয়ে রক্ষণশীল; Section 4-এ আরও বলব। সময়: ১.২৫ মিনিট।
 
 ## Slide 14 — Recap: Section 2
 
@@ -87,7 +87,7 @@ Scan planning SQL আর snapshot থেকে ঠিক করে কোন fil
 
 ## Slide 21 — Delete files in one slide
 
-Iceberg-এ বড় file rewrite না করে row-level পরিবর্তন দরকার, তাই delete file থাকে: metadata যা existing data file-এর row-কে deleted চিহ্নিত করে, scan-এর সময় প্রয়োগ হয়। Position delete (file Y-এর row X) আর equality delete (কোনো value মিললে) দুই ধরনেরই আছে। Toy diagram-এ এক data file আর এক delete চিহ্ন মিলে row 1,2,4 দেয়। Analogy: পড়ার সময় প্রয়োগ করা tombstone log; সীমাবদ্ধতা: physical removal হয় না, আর equality delete value-ভিত্তিক। সম্ভাব্য প্রশ্ন: "Page pruning-এ delete খেয়াল রাখতে হয়?" হ্যাঁ; ভুল করে delete-অপসারিত row skip করা বা delete-করা row রেখে দেওয়া correctness bug; harness Iceberg semantics রক্ষা করে। সময়: ০.৭৫ মিনিট।
+Iceberg-এ বড় file rewrite না করে row-level পরিবর্তন দরকার, তাই delete file থাকে: metadata যা existing data file-এর row-কে deleted চিহ্নিত করে, scan-এর সময় প্রয়োগ হয়। Position delete (file Y-এর row X) আর equality delete (কোনো value মিললে) দুই ধরনেরই আছে। Toy diagram-এ এক data file আর এক delete চিহ্ন মিলে row 1,2,4 দেয়। Analogy: পড়ার সময় প্রয়োগ করা tombstone log; সীমাবদ্ধতা: physical removal হয় না, আর equality delete value-ভিত্তিক। সম্ভাব্য প্রশ্ন: "Page pruning-এ delete খেয়াল রাখতে হয়?" হ্যাঁ; ভুল করে delete-অপসারিত row skip করা বা delete-করা row রেখে দেওয়া correctness bug; measurement driver Iceberg semantics রক্ষা করে। সময়: ০.৭৫ মিনিট।
 
 ## Slide 22 — Recap: Section 3
 
@@ -119,7 +119,7 @@ Page তখনই বাদ পড়ে যখন তার value range predica
 
 ## Slide 29 — False positives are fine; false negatives are bugs *(short path)*
 
-Pruning দুই দিকে ভুল হতে পারে: false positive — reader এমন chunk রাখে যেখানে মিল নেই; কাজ নষ্ট হয় কিন্তু ফল ঠিক থাকে। False negative — reader এমন chunk বাদ দেয় যেখানে মিলের row ছিল; ভুল ফল আসে, যা গ্রহণযোগ্য নয়। আমাদের harness conservative: NULL (missing) আর NaN (not-a-number) কোনো comparison মেলে না; missing, truncated বা inexact statistics কখনো chunk-কে অপ্রয়োজনীয় প্রমাণ করে না। Analogy: Bloom filter বা cache invalidation — false hit কাজ বাড়ায়, false miss ভুল উত্তর দেয়; সীমাবদ্ধতা: এখানে কোনো false negative সহ্য নয়, তাই অনিশ্চিত metadata chunk রাখে। সময়: ১.০ মিনিট।
+Pruning দুই দিকে ভুল হতে পারে: false positive — reader এমন chunk রাখে যেখানে মিল নেই; কাজ নষ্ট হয় কিন্তু ফল ঠিক থাকে। False negative — reader এমন chunk বাদ দেয় যেখানে মিলের row ছিল; ভুল ফল আসে, যা গ্রহণযোগ্য নয়। আমাদের measurement driver conservative: NULL (missing) আর NaN (not-a-number) কোনো comparison মেলে না; missing, truncated বা inexact statistics কখনো chunk-কে অপ্রয়োজনীয় প্রমাণ করে না। Analogy: Bloom filter বা cache invalidation — false hit কাজ বাড়ায়, false miss ভুল উত্তর দেয়; সীমাবদ্ধতা: এখানে কোনো false negative সহ্য নয়, তাই অনিশ্চিত metadata chunk রাখে। সময়: ১.০ মিনিট।
 
 ## Slide 30 — Recap: Section 4
 
@@ -151,7 +151,7 @@ RQ1 benefit: file ও row-group pruning-এর ওপরে page pruning কত 
 
 ## Slide 37 — How we measured: a profiler for I/O *(short path)*
 
-Harness একটা I/O profiler: একই file-এ L1 → L2 → L3 toggle করে। L1 Iceberg Java API (`TableScan`) দিয়ে file plan করে; parquet-mr reader option বদলে L2 (footer row-group stats) আর L3 (Java Parquet library-র `ColumnIndexFilter` দিয়ে page index) চালায়। Instrumented input stream byte ও read call গোনে; counter page আর decoded row গোনে। প্রতি scan-এ দুইটি gate: correctness — প্রতিটি level full-scan-এর সমান row count দেয়; accounting — byte = footer + index + data, আর L1 data byte footer-declared chunk size-এর সমান (আলাদা uncounted pass)। কেন wall-clock নয়? Fanless laptop thermally noisy আর local object storage-এ network latency নেই; hardware-independent counter-ই primary evidence। সম্ভাব্য প্রশ্ন: "Harness correctness-এ ফাঁকি দিতে পারে?" সে predicate নিজেই evaluate করে, L0 full-scan baseline চালায়, Trino count-এর সঙ্গে cross-check করে। সময়: ১.০ মিনিট।
+Measurement driver একটা I/O profiler: একই file-এ L1 → L2 → L3 toggle করে। L1 Iceberg Java API (`TableScan`) দিয়ে file plan করে; parquet-mr reader option বদলে L2 (footer row-group stats) আর L3 (Java Parquet library-র `ColumnIndexFilter` দিয়ে page index) চালায়। Instrumented input stream byte ও read call গোনে; counter page আর decoded row গোনে। প্রতি scan-এ দুইটি gate: correctness — প্রতিটি level full-scan-এর সমান row count দেয়; accounting — byte = footer + index + data, আর L1 data byte footer-declared chunk size-এর সমান (আলাদা uncounted pass)। কেন wall-clock নয়? Fanless laptop thermally noisy আর local object storage-এ network latency নেই; hardware-independent counter-ই primary evidence। সম্ভাব্য প্রশ্ন: "Measurement driver correctness-এ ফাঁকি দিতে পারে?" সে predicate নিজেই evaluate করে, L0 full-scan baseline চালায়, Trino count-এর সঙ্গে cross-check করে। সময়: ১.০ মিনিট।
 
 ## Slide 38 — Recap: Section 5
 
@@ -159,7 +159,7 @@ Harness একটা I/O profiler: একই file-এ L1 → L2 → L3 toggle �
 
 ## Slide 39 — Where we are: what LakeIndex is
 
-Section 6 engineering context, সংক্ষেপে। LakeIndex একটি storage optimization layer: Iceberg metadata, Parquet physical layout আর observed query workload মিলিয়ে sort বা bin-pack rewrite recommend করে ও নিরাপদে apply করে। এটা database, SQL engine, catalog replacement বা নতুন file format নয়। Diagram-এ metadata sync, workload ingest, advisor, maintenance worker, benchmark pipeline। PostgreSQL শুধু LakeIndex-এর operational state রাখে; table-এর authority Iceberg metadata। Analogy: table layout-এর linter/optimizer; সীমাবদ্ধতা: LakeIndex SQL চালায় না, catalog বদলায় না, শুধু storage layout (sort/pack) বদলায়, data model নয়। সম্ভাব্য প্রশ্ন: "Page index ব্যবহার করতে LakeIndex লাগে?" না; paper-এর harness ও ফলাফল সাধারণ Iceberg/Parquet engine নিয়ে; LakeIndex হলো system context আর safe-rewrite গল্প। সময়: ১.০ মিনিট।
+Section 6 engineering context, সংক্ষেপে। LakeIndex একটি storage optimization layer: Iceberg metadata, Parquet physical layout আর observed query workload মিলিয়ে sort বা bin-pack rewrite recommend করে ও নিরাপদে apply করে। এটা database, SQL engine, catalog replacement বা নতুন file format নয়। Diagram-এ metadata sync, workload ingest, advisor, maintenance worker, benchmark pipeline। PostgreSQL শুধু LakeIndex-এর operational state রাখে; table-এর authority Iceberg metadata। Analogy: table layout-এর linter/optimizer; সীমাবদ্ধতা: LakeIndex SQL চালায় না, catalog বদলায় না, শুধু storage layout (sort/pack) বদলায়, data model নয়। সম্ভাব্য প্রশ্ন: "Page index ব্যবহার করতে LakeIndex লাগে?" না; paper-এর measurement driver ও ফলাফল সাধারণ Iceberg/Parquet engine নিয়ে; LakeIndex হলো system context আর safe-rewrite গল্প। সময়: ১.০ মিনিট।
 
 ## Slide 40 — The advisor: which sort order is worth it?
 
@@ -171,7 +171,7 @@ Software engineer-দের চেনা invariant-গুলো এখানে 
 
 ## Slide 42 — Benchmark pipeline: proving it end to end
 
-Project-এ staged benchmark pipeline আছে: baseline table profile করা, advisor-কে action প্রস্তাব করতে দেওয়া, optimized table-এ copy ও rewrite, দুই variant-এ paired query চালানো, result equivalence যাচাই, আর hard deadline-এর মধ্যে report লেখা। Correctness gate: result আলাদা হলে run fail, speedup রিপোর্ট হয় না। Schematic, measurement নয়। Analogy: staging pipeline-তে regression test; ফল আলাদা হলে fast হলেও change বাতিল। সীমাবদ্ধতা: এটা maintenance-job benchmark, পূর্ণ database benchmark নয়; এক machine-এ সীমিত workload মাপে। সম্ভাব্য প্রশ্ন: "এটা কি paper-এর harness-এর মতো?" না: paper harness deterministic I/O গোনে research প্রশ্নের উত্তর দিতে; product benchmark end-to-end maintenance মূল্যায়ন। সময়: ০.৭৫ মিনিট।
+Project-এ staged benchmark pipeline আছে: baseline table profile করা, advisor-কে action প্রস্তাব করতে দেওয়া, optimized table-এ copy ও rewrite, দুই variant-এ paired query চালানো, result equivalence যাচাই, আর hard deadline-এর মধ্যে report লেখা। Correctness gate: result আলাদা হলে run fail, speedup রিপোর্ট হয় না। Schematic, measurement নয়। Analogy: staging pipeline-তে regression test; ফল আলাদা হলে fast হলেও change বাতিল। সীমাবদ্ধতা: এটা maintenance-job benchmark, পূর্ণ database benchmark নয়; এক machine-এ সীমিত workload মাপে। সম্ভাব্য প্রশ্ন: "এটা কি paper-এর measurement driver-এর মতো?" না: measurement driver deterministic I/O গোনে research প্রশ্নের উত্তর দিতে; product benchmark end-to-end maintenance মূল্যায়ন। সময়: ০.৭৫ মিনিট।
 
 ## Slide 43 — Recap: Section 6
 
@@ -207,7 +207,7 @@ Status quo-র দুই অংশ। Writers: Trino 484-এর ৮০টি sam
 
 ## Slide 51 — Threats to validity and what we did not test *(short path)*
 
-Limitation সৎভাবে পড়ি; paper-এও আছে। Local RustFS-এ object-store latency নেই, তাই byte ও row-ই primary evidence; latency শুধু stock Trino-তে secondary। Stream read call HTTP request নয়; Thrift parsing-এর খরচ model করা হয়নি। SF1/SF10 synthetic; taxi বাস্তব কিন্তু তার license-এর explicit open-data ভাষা নেই। আমরা ছয়-query TPC-H end-to-end suite, harness latency repetition, Hilbert clustering আর object-store latency model চালাইনি। Full SQL join/aggregation scope-এর বাইরে; harness শুধু single-table predicate evaluate করে। Byte ও row ratio আমাদের নিয়ন্ত্রিত layout আর stats-এর ওপর নির্ভর; latency-তে network খরচ যোগ হবে যা আমরা মাপিনি — সেটাও বলি। সময়: ০.৭৫ মিনিট।
+Limitation সৎভাবে পড়ি; paper-এও আছে। Local RustFS-এ object-store latency নেই, তাই byte ও row-ই primary evidence; latency শুধু stock Trino-তে secondary। Stream read call HTTP request নয়; Thrift parsing-এর খরচ model করা হয়নি। SF1/SF10 synthetic; taxi বাস্তব কিন্তু তার license-এর explicit open-data ভাষা নেই। আমরা ছয়-query TPC-H end-to-end suite, measurement driver latency repetition, Hilbert clustering আর object-store latency model চালাইনি। Full SQL join/aggregation scope-এর বাইরে; measurement driver শুধু single-table predicate evaluate করে। Byte ও row ratio আমাদের নিয়ন্ত্রিত layout আর stats-এর ওপর নির্ভর; latency-তে network খরচ যোগ হবে যা আমরা মাপিনি — সেটাও বলি। সময়: ০.৭৫ মিনিট।
 
 ## Slide 52 — Recap: Section 7 — the honest answer *(short path)*
 
@@ -220,7 +220,7 @@ Results-কে সোমবারের কাজে বদলাই। Writer-�
 
 ## Slide 54 — What is still open, and what we would do next
 
-কী বাকি তা স্পষ্ট বলি। Writer support প্রথম বাস্তব ফাঁক; reader support দ্বিতীয়। RQ5 জিজ্ঞাসা করে page bound Iceberg-side metadata-তে এনে planning-এ byte range পর্যন্ত prune করা যায় কি না; Puffin দুইটি blob type document করে, custom-type rule নেই, তাই এটা শুধু design, কোনো engine এটা ব্যবহার করে বলে দাবি নয়। পরের experiment-গুলো ঘোষিত ফাঁক: ছয়-query TPC-H end-to-end, harness latency repetition, Hilbert clustering, object-store latency model। সম্ভাব্য প্রশ্ন: "Iceberg-এ আরও page-level metadata সাহায্য করবে?" সম্ভাবনা আছে, কিন্তু আগে format rule আর engine adapter দরকার। সময়: ০.৫ মিনিট।
+কী বাকি তা স্পষ্ট বলি। Writer support প্রথম বাস্তব ফাঁক; reader support দ্বিতীয়। RQ5 জিজ্ঞাসা করে page bound Iceberg-side metadata-তে এনে planning-এ byte range পর্যন্ত prune করা যায় কি না; Puffin দুইটি blob type document করে, custom-type rule নেই, তাই এটা শুধু design, কোনো engine এটা ব্যবহার করে বলে দাবি নয়। পরের experiment-গুলো ঘোষিত ফাঁক: ছয়-query TPC-H end-to-end, measurement driver latency repetition, Hilbert clustering, object-store latency model। সম্ভাব্য প্রশ্ন: "Iceberg-এ আরও page-level metadata সাহায্য করবে?" সম্ভাবনা আছে, কিন্তু আগে format rule আর engine adapter দরকার। সময়: ০.৫ মিনিট।
 
 ## Slide 55 — Recap: Section 8 *(short path)*
 

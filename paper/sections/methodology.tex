@@ -31,7 +31,7 @@ windows and a pickup-range + fare-range conjunction.
 \paragraph{Metrics and protocol.} Primary metrics are hardware-independent: files planned and
 opened, row groups and pages read, rows decoded and matched, bytes fetched partitioned into
 footer/index/data, and read calls. All counters are medians of deterministic runs over local
-RustFS; we do not run latency experiments inside the harness (see threats). Stock Trino 484
+RustFS; we do not run latency experiments inside the measurement driver (see threats). Stock Trino 484
 end-to-end runs use 1 warm-up + 5 measured repetitions with alternating table order, recording
 engine wall time and \texttt{physicalInputBytes} from trino-jdbc.
 
@@ -40,6 +40,6 @@ counters are the primary evidence; latency is a secondary signal from a single l
 calls on the instrumented stream are not HTTP requests: S3FileIO buffers, and Thrift index
 decoding is byte-wise. SF1 and SF10 share TPC-H's synthetic distribution. Taxi data adds one
 real, skewed, time-correlated workload, but its files carry no explicit open-data license
-text. The harness evaluates predicates itself, so result counts are consistent with a full
+text. The measurement driver evaluates predicates itself, so result counts are consistent with a full
 scan by construction and cross-checked against Trino. Full SQL (joins, aggregations) is out of
 scope.

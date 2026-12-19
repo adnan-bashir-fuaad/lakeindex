@@ -147,7 +147,7 @@ Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default;
 
 | Path | Content |
 |---|---|
-| `modules/` | SBT modules: `lakeindex-model` (typed IDs, pure domain), `lakeindex-catalog-iceberg`, `lakeindex-parquet`, `lakeindex-workload`, `lakeindex-metadata`, `lakeindex-advisor`, `lakeindex-maintenance-spark`, `lakeindex-control-plane`, `lakeindex-benchmark`, `lakeindex-research` (paper harness) |
+| `modules/` | SBT modules: `lakeindex-model` (typed IDs, pure domain), `lakeindex-catalog-iceberg`, `lakeindex-parquet`, `lakeindex-workload`, `lakeindex-metadata`, `lakeindex-advisor`, `lakeindex-maintenance-spark`, `lakeindex-control-plane`, `lakeindex-benchmark`, `lakeindex-research` (measurement driver) |
 | `bench/` | TPC-H SF1 quick suite: SQL queries, `workload.yaml`, `policy.yaml` |
 | `infra/` | Container definitions and bootstrap configuration |
 | `scripts/` | Bench, paper-experiment and LaTeX build scripts |
@@ -203,7 +203,7 @@ Exact reproduction steps, runtimes, disk use and enforced gates: `REPRODUCE.md`.
 - **Draft, all rights reserved** for the `paper/` manuscript (`paper/LICENSE-NOTE.md`), except
   `paper/data/**` (CC-BY-4.0) and `paper/cidr-2027.cls`, which keeps its own notice.
 - **TPC-H query text is not distributed.** Users supply those files locally under TPC's terms;
-  see `bench/tpch-sf1-quick/queries/README.md`. The benchmark harness and configuration are
+  see `bench/tpch-sf1-quick/queries/README.md`. The benchmark runner and configuration are
   first-party Apache-2.0 code.
 
 `REUSE.toml` is the machine-readable file map and `LICENSING-AUDIT.md` records the reasons and

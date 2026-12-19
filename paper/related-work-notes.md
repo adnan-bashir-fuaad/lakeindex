@@ -1,12 +1,14 @@
 # Related work notes, status quo, and gap statement (Gate G2, 2026-12-16)
 
-Everything below was verified on 2026-12-16. Citations refer to `paper/refs.bib`; every entry
-carries `note = {verified <url> <date>}`. Search engines were unreliable in this session (echoed
-results or bot challenges), so verification used publisher PDFs (first pages read directly),
-official documentation pages, the arXiv API, Maven Central jars, and GitHub raw sources at the
-pinned release tags. Fetch summaries were not trusted when they conflicted with a primary
-document; two contradictions were caught and resolved by reading the PDF directly (see
-"Unverified / dropped leads").
+Everything below was verified on 2026-12-16, except the Floe / FloeScan entry added
+2026-12-19 from Floe blog posts, CMU Database Group event pages and a secondary writeup of the
+FloeScan talk. Citations refer to `paper/refs.bib`; every entry carries
+`note = {verified <url> <date>}`. Search engines were unreliable in the 2026-12-16 session
+(echoed results or bot challenges), so verification used publisher PDFs (first pages read
+directly), official documentation pages, the arXiv API, Maven Central jars, and GitHub raw
+sources at the pinned release tags. Fetch summaries were not trusted when they conflicted with
+a primary document; two contradictions were caught and resolved by reading the PDF directly
+(see "Unverified / dropped leads").
 
 ## Related work (one paragraph per work)
 
@@ -59,6 +61,34 @@ Iceberg partition pruning, zone-map and bitmap filtering for ANN search; require
 locality on the filter column. Auxiliary per-file index for vector search, not column page-level
 pruning with the standard Parquet page index.
 
+**Floe / FloeScan — Floe (vendor talks and blog updates, 2026)
+[floe-sql-db-cmu-event, floescan-cmu-talk, floescan-talk-notes, floe-dev-update-q2-2026].**
+Floe is a commercial SQL query service for lakehouses with three named components: FloeSQL
+(compute engine), Floecat (open-source catalog-of-catalogs over Iceberg and Delta Lake) and
+Floescan, described in Floe's April 2026 CMU Database Group event abstract as "an indexing
+service that enables fine-grained data skipping within Parquet files." The October 2026 CMU
+talk by Thomas Kejser and its secondary writeup describe FloeScan as leaving Iceberg data
+untouched and writing derived sidecar files to S3; an ingester polls Iceberg snapshots and
+parses new Parquet files, and three sidecar kinds are described: index data mapping predicates
+to row sets — "never pages" — via min/max trees for sorted columns, hash-bloom trees for
+equality and inverted string indexes; "X-rays" mapping column and row ranges to byte offsets;
+and statistics sidecars holding mergeable Apache DataSketches. Pages are grouped into roughly
+256 KB chunks labelled with row ranges so predicates can be intersected at row level while
+keeping object-store-sized reads. The writeup says index trees live in a lookup service's
+memory, X-rays and transcoded data live on client NVMe, and lookups target sub-10 ms, with a
+5-second eventual commit visibility target via FloeCat, immutable double-buffered trees and an
+authority bitmap that makes not-yet-indexed files fall back to fetch-all-and-filter. Floe's Q2
+2026 blog says FloeScan was running for point ("needle-in-haystack") queries and that a
+DuckDB/DataFusion plugin will probably be open-sourced; the writeup reports a `LOAD floescan`
+DuckDB extension, an experimental Trino connector and a planned open-source client API. For
+this paper, FloeScan is vendor/talk material: no peer-reviewed paper, public specification or
+source release was found on 2026-12-19, and details beyond the talk abstract come from a
+secondary writeup rather than a primary document. It does not study or use the standard Parquet
+page index, leaves data layout unchanged instead of rewriting, and its row-granular sidecar
+indexes plus lookup service are engine-coupled; it neither measures net page-level pruning on
+Iceberg nor gives evidence about stock readers. It therefore motivates the sidecar/index-registry
+design discussion (RQ5) but does not answer the paper's question.
+
 **Format specifications and clustering procedures.** The Iceberg table spec [iceberg-spec]
 defines scan planning: manifests are pruned by partition summaries and column stats, and data
 files by evaluating scan predicates against "the column bounds and counts of each tracked
@@ -73,7 +103,7 @@ for ordered columns and sequentially for unordered ones; "Readers that support C
 not also use page statistics". Iceberg's Spark `rewrite_data_files` supports `sort`, `zorder(...)`
 and `hilbert(...)` sort orders [iceberg-spark-procedures].
 
-## Status quo: engines and writers (verified 2026-12-16)
+## Status quo: engines, writers and indexing services (verified 2026-12-16; FloeScan row 2026-12-19)
 
 | Component | What is verified | Source |
 |---|---|---|
@@ -84,6 +114,7 @@ and `hilbert(...)` sort orders [iceberg-spark-procedures].
 | Apache Iceberg Java 1.12.0, parquet reader (used by Spark/Iceberg) | No `ColumnIndex`/`OffsetIndex`/`PageIndex` references in the `iceberg-parquet` 1.12.0 jar or sources jar (local Maven Central artifact). Row-group filters only: `ParquetMetricsRowGroupFilter`, `ParquetDictionaryRowGroupFilter`, `ParquetBloomRowGroupFilter` constructed in `ReadConf.java`. | [iceberg-parquet-1120-src] |
 | Delta Lake | Data skipping stats (per-column min/max) collected automatically on write and used at query time; `delta.dataSkippingNumIndexedCols`; Z-ordering colocates values to improve skipping. No page-level index documented. | [delta-docs-optimizations], [armbrust2020delta] |
 | Apache Hudi | Metadata table column-stats index stores min/max, total values, null counts and size per tracked column across data files; partition stats; data skipping enabled by `hoodie.enable.data.skipping`; metadata table + column stats index required. File-level. | [hudi-docs-metadata] |
+| FloeScan (Floe, vendor 2026) | Floe event abstract: Floescan is "an indexing service that enables fine-grained data skipping within Parquet files"; the FloeScan talk abstracts describe indexing cloud storage for Iceberg/Delta lakehouses (no page-index or Puffin/sidecar-format claim in the abstracts). Secondary writeup of the Oct 2026 talk: S3 sidecar index files at row (never page) granularity — min/max trees, hash-bloom trees, inverted string indexes, X-rays, DataSketches statistics — polled from new Iceberg snapshots, with lookup-service memory and client NVMe caches. No public spec, source, or peer-reviewed measurement found; vendor/talk claims only. | [floe-sql-db-cmu-event], [floescan-cmu-talk], [floescan-talk-notes], [floe-dev-update-q2-2026] |
 | Writers (Trino 484 Parquet writer; Spark/Iceberg 1.12.0 on parquet-mr 1.18.2) | Emission of ColumnIndex/OffsetIndex is not documented by either project. parquet-mr 1.18.2 contains column-index builder (parquet-column: `ColumnIndexBuilder` etc.) and filter/validator classes (parquet-hadoop: `ColumnIndexFilterUtils`, `ColumnIndexValidator`); `ParquetProperties` exposes `DEFAULT_COLUMN_INDEX_TRUNCATE_LENGTH`. Whether real files produced by our stack carry page indexes is **pending the R3.5 writer study**. | local jar inspection 2026-12-16; R3.5 pending |
 
 ## Gap statement (one paragraph)
@@ -94,6 +125,9 @@ column metrics [iceberg-spec]; the skipping literature studies metadata at or ab
 granularity or custom sidecar indexes [moerkotte1998sma, armbrust2020delta, tashma2020extensible,
 stoian2026mlskip, saeedan2022spatialparquet, jain2026filteredvector], and the columnar-format
 evaluation studies format internals rather than Iceberg page pruning [zeng2023columnar].
+Vendor/talk material on FloeScan (Floe, 2026) describes row-granular sidecar indexes consulted
+by its own lookup service and clients, not the standard Parquet page index or a stock engine
+[floescan-cmu-talk, floescan-talk-notes].
 Page-level pruning itself is no longer absent from engines: DuckDB 2.0 reads and writes the
 page index [duckdb-parquet-overview], Amazon Athena supports Parquet column indexing on Iceberg
 tables since November 2025 [athena-docs-colindex, athena-release-notes-2025], and pinned Trino
@@ -135,7 +169,10 @@ indexes pay off on Iceberg, and what is the net benefit and the writer-side stat
 - Sun et al., "Fine-grained partitioning for aggressive data skipping" (SIGMOD 2014): DBLP
   blocked and the Semantic Scholar API rate-limited in this session — not cited.
 - The "Trino reader overview" page described in the brief: not located.
-- "FloeScan" / "FloeDB": no public source found this session — not cited.
+- FloeScan / FloeDB: no public source was found on 2026-12-16; public vendor blog, CMU talk
+  and secondary-writeup material found 2026-12-19 is now recorded under Related work. No
+  peer-reviewed paper, public specification or source code was found, and details beyond the
+  talk abstract remain vendor/talk claims from a secondary writeup.
 - Firebolt proprietary file format: no public specification found; only vendor blog posts
   [firebolt-blog-pruning, firebolt-blog-late-materialization].
 - An earlier fetch summary claimed Moerkotte's paper at p357.pdf and Delta Lake with 7 authors;
@@ -150,5 +187,7 @@ Publicly verifiable material: Firebolt blog posts describe tablet-level lower/up
 sketches, clustering indexes and late materialization [firebolt-blog-pruning,
 firebolt-blog-late-materialization] (no author/date shown on the pages; vendor claims, not
 peer-reviewed). Related Work may cite these as vendor material without claiming to reproduce
-Firebolt internals (ARCHITECTURE §6.6). FloeScan/FloeDB and the Firebolt format itself remain
-uncited until verified.
+Firebolt internals (ARCHITECTURE §6.6). FloeScan/FloeDB has since been documented from public
+Floe vendor and CMU Database Group talk material (added 2026-12-19; see Related work) — Floe's
+team is ex-Yellowbrick, not Firebolt. The Firebolt file format itself remains uncited until
+verified.

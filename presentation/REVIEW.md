@@ -75,7 +75,7 @@ rehearsal.
    80/80 (0.107–0.112% of data-chunk bytes). Trino 484's Iceberg connector wires the column
    index into its Parquet reader, so it can prune files that contain the index; on Trino's own
    files there is no index to use, so sorting only changes file-level pruning.
-3. **"Can I trust byte counts from a laptop harness, and does this hold on S3?"**
+3. **"Can I trust byte counts from a laptop measurement driver, and does this hold on S3?"**
    Trust comes from two gates on every scan: correctness (every level returns the full-scan row
    count) and accounting (bytes = footer + index + data, with L1 data bytes equal to
    footer-declared chunk sizes from an independent pass). Counters are deterministic and
@@ -90,7 +90,7 @@ rehearsal.
   `make slides-lint`, `make slides-script`; paper experiments were not rerun (all slide numbers
   come from committed `paper/data/*.csv` via `sections` macros / `numbers.tex`; G4 is approved).
 - Not run: live timed rehearsal; paper experiment re-execution; six-query TPC-H end-to-end,
-  harness latency repetitions, Hilbert clustering and object-store latency model (these remain
+  measurement driver latency repetitions, Hilbert clustering and object-store latency model (these remain
   declared limitations in the paper and threats slide 51).
 - Slides depending on missing data: **none** (G4 approved 2026-12-16; all results exist).
 

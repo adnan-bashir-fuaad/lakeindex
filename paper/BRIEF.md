@@ -30,7 +30,7 @@ First actions, before anything else:
 - **Be honest about the result.** The research question may have a negative or modest answer. Do not tune the
   experiments until the answer looks good, and do not claim novelty you have not checked against related work.
 - Follow CLAUDE.md: first-party code is Scala/JVM; no Python in the repo. Figures come from TikZ/pgfplots reading CSV.
-  The experiment harness is Scala. Do not fork Trino or Polaris in the main repo.
+  The measurement driver is Scala. Do not fork Trino or Polaris in the main repo.
 - Claims ledger: maintain `paper/CLAIMS.md` mapping each factual/numeric claim → its data file+row or citation.
 - Paper numbers are injected through a generated `paper/data/numbers.tex` (`\newcommand` macros written by a Scala tool),
   never typed by hand.
@@ -100,13 +100,13 @@ we then reframe. STOP and report.
 - **B1 "typical Iceberg + sort maintenance":** Iceberg sort rewrite on the predicate column (the LakeIndex layout; also
   common practice).
 - **T "page-level":** same plans plus page-level pruning via ColumnIndex/OffsetIndex.
-- Because stock Trino's Iceberg connector may not use page indexes (verify), build an **I/O-accounting scan harness**
+- Because stock Trino's Iceberg connector may not use page indexes (verify), build an **I/O-accounting measurement driver**
   (Scala, Iceberg Java planning + parquet-mr reader with toggles) with pruning levels:
   L1 file-level (Iceberg) → L2 + row-group stats (+ dictionary, optional bloom) → L3 + page-level. It counts files opened,
   footer/index bytes, row groups, pages, bytes fetched (instrument the input stream and count ranged reads and requests),
   rows decoded, and verifies results. Verify the exact parquet-mr option names from its docs/source.
 - Add real engines where they honestly apply (Spark+Iceberg; DuckDB if it uses page filters — check its docs). Report them
-  as measured reference points, not as ablations of the harness.
+  as measured reference points, not as ablations of the measurement driver.
 
 ### 4.2 Factors
 - Layout: unsorted · sorted by predicate column · (optional) multi-column Hilbert/z-order if the pinned Iceberg Spark action supports it.
@@ -136,7 +136,7 @@ Provide `make paper-experiments` and an exact `REPRODUCE.md` (commands, expected
 
 ## 5. Gate G3 — pilot, then Gate G4 — decision (STOP and report at each)
 
-- **G3:** small pilot on SF1 (a few predicates, three pruning levels, two layouts). Show me raw numbers, confirm the harness's
+- **G3:** small pilot on SF1 (a few predicates, three pruning levels, two layouts). Show me raw numbers, confirm the measurement driver's
   I/O accounting against an independent check (e.g. object-store access counts or file-size arithmetic), and the correctness gate.
 - **G4 (decision gate):** after the full runs, write a one-page results summary and a proposed thesis statement. Choose honestly:
   (a) page-level pruning gives material net gains under stated conditions → Regular/CIDR-style paper;
@@ -151,7 +151,7 @@ Layout: `main.tex`, `sections/*.tex`, `figures/*.tex` (TikZ, included with `\inp
 
 Proposed structure (adapt to the G4 outcome): Abstract · 1 Introduction (problem, gap, contributions stated as verified results) ·
 2 Background (Iceberg metadata and scan planning; Parquet row group / column chunk / page / ColumnIndex / OffsetIndex; what
-engines and writers do today — a verified table) · 3 Approach (pruning levels, I/O-accounting harness, correctness argument,
+engines and writers do today — a verified table) · 3 Approach (pruning levels, I/O-accounting measurement driver, correctness argument,
 optional Iceberg-side summary design) · 4 Methodology (datasets, layouts, factors, metrics, hardware, threats to validity) ·
 5 Results (one subsection per RQ) · 6 Discussion (when it pays off, cost model, recommendations to writers, engines and the
 Iceberg spec) · 7 Related work · 8 Conclusion · Artifact/reproducibility statement as required by the template.

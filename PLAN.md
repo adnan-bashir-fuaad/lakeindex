@@ -48,7 +48,7 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   figures from CSV, 149 generated macros, all citations resolved, 0 overfull boxes);
   `presentation/slides.pdf` (17 frames, speaker notes, unchanged); `CLAIMS.md` 39 rows;
   `REPRODUCE.md` artifact package + link placeholder + license TODO. All gates G1–G5 done;
-  remaining gaps declared as limitations in the paper (six-query end-to-end, harness latency
+  remaining gaps declared as limitations in the paper (six-query end-to-end, measurement driver latency
   reps, object-store latency model, Hilbert). The post-G5 pass (R6) restructured Results into
   labeled paragraphs, added Table 1 (SF1 sorted, L1 vs L3), macro-ized the remaining measured
   numbers and corrected the Fig. 4 caption.
@@ -431,7 +431,7 @@ items.
   pdflatex/bibtex commands and the toolchain inventory (D37). Verify: `pdflatex --version` matches
   the pin; README lists the commands.
 - [x] R0.3 Make targets `paper`, `slides`, `paper-clean`, `paper-smoke`; CLAUDE.md has the
-  "Research paper" pointer. (`paper-experiments` is added at R3.6, only when the harness exists.)
+  "Research paper" pointer. (`paper-experiments` is added at R3.6, only when the measurement driver exists.)
   Verify: targets run.
 - [x] R0.4 `paper/` and `presentation/` skeletons; `paper/data/raw/` gitignored; `refs.bib`,
   `CLAIMS.md`, `TODO.md` scaffolds. Verify: `make paper-smoke` exit 0.
@@ -478,10 +478,10 @@ items.
   readOffsetIndex, ColumnIndexFilter + SynchronizingColumnReader). Verify: fixture tests with
   known page statistics (`PageIndexSpec`: page geometry, bounds values, all-null pages, NaN and
   binary bound rejection).
-- [x] R3.3 (G3) I/O-accounting scan harness L1 (Iceberg Java `TableScan` planning) → L2 (+
+- [x] R3.3 (G3) I/O-accounting measurement driver L1 (Iceberg Java `TableScan` planning) → L2 (+
   row-group stats) → L3 (+ page-level), instrumented input stream (bytes, read calls), counters
   for files/row groups/pages/rows decoded; correctness gate identical to full scan incl. null,
-  NaN, truncated-stats rules (CLAUDE.md §3). Verify: `sbt "research/test"` — `ScanHarnessSpec`:
+  NaN, truncated-stats rules (CLAUDE.md §3). Verify: `sbt "research/test"` — `MeasurementDriverSpec`:
   L1/L2/L3 prune files/row groups/pages; two-column conjunction alignment; NaN rows; 25 random
   fixtures/predicates all equal the full scan; accounting equals chunk-size arithmetic.
 - [x] R3.4 (G3) SF1 pilot: 3 predicates × L0–L3 × 2 layouts; independent accounting cross-check
@@ -499,7 +499,7 @@ items.
   and metric caveats.
 - [x] G3 — STOP: raw pilot numbers, accounting check, correctness gate.
 
-- [!] R4.1 (G4) full factor sweep — SF1 harness sweep DONE: 7 layouts (unsorted, sorted,
+- [!] R4.1 (G4) full factor sweep — SF1 measurement driver sweep DONE: 7 layouts (unsorted, sorted,
   sorted_prl5000, sorted_prl2000, sorted_rg4m, sorted_128m, zorder) × 7 predicates (point,
   0.1/1/10/50 % ranges, correlated l_receiptdate, two-column conjunction) × L1–L3 = 147 rows in
   `paper/data/sweep-summary.csv`, gates green; numbers in `paper/results-summary.md` and the
@@ -662,7 +662,7 @@ reported).
 Toolchain note: the task text says Tectonic only; Tectonic is not installed (D37/D42) so
 diagrams are built with TeX Live 2026 via `scripts/build-tex.sh` (pdflatex). The requested
 `make slides-notes` target does not exist yet; Phase F adds a notes-only target rather than
-substituting a different command (D43). Work order is low risk first: audit harness and report
+substituting a different command (D43). Work order is low risk first: audit script and report
 before any diagram edit; shared style library and macros before individual figures; worst
 figures first; final checks last.
 

@@ -59,7 +59,7 @@
       \textbf{Next experiments}\\[1mm]
       \begin{itemize}
         \item Six-query TPC-H end-to-end suite.
-        \item Harness latency/CPU repetitions.
+        \item Measurement driver latency/CPU repetitions.
         \item Hilbert clustering vs z-order.
         \item Object-store latency/bandwidth model.
         \item Page bounds in planning metadata with a tested adapter.
@@ -71,7 +71,7 @@
   support is the second. RQ5 asks whether page bounds could be surfaced through Iceberg-side
   metadata so planning can prune into byte ranges; Puffin documents two blob types and no
   custom-type rule, so we present it only as design and do not claim an engine consumes it.
-  The next experiments are the declared gaps: full six-query TPC-H end-to-end, harness latency
+  The next experiments are the declared gaps: full six-query TPC-H end-to-end, measurement driver latency
   repetitions, Hilbert clustering, and an object-store latency model. Likely question: "Would
   more page-level metadata in Iceberg help?" Potentially, but it needs a format rule and an
   engine adapter before we can claim benefit. Timing: 0.5 min.}

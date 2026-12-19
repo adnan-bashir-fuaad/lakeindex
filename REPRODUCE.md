@@ -53,7 +53,7 @@ settings; `versions.env` supplies version pins. `scripts/paper-experiments.sh` r
 make paper-experiments
 ```
 
-Steps (sequential; Spark prep and the scan harness never run concurrently with Trino queries):
+Steps (sequential; Spark prep and the measurement driver never run concurrently with Trino queries):
 
 1. `research/runMain lakeindex.research.pilot.EnsureNamespaceMain paper` — create the `paper`
    namespace idempotently.
@@ -148,7 +148,7 @@ order (recorded in the results summary).
 ## Gates enforced by the run
 
 - **Correctness**: every pruning level must return the same row count as the full-scan baseline
-  for the same predicate (`correctness_ok`), else the runner exits 1. The harness evaluates the
+  for the same predicate (`correctness_ok`), else the runner exits 1. The measurement driver evaluates the
   predicate itself on decoded values (IEEE NaN semantics; NULL never matches a comparison).
 - **Accounting cross-check**: `bytes_fetched = footer_bytes + index_bytes + data_bytes` on every
   row, and at L1 `data_bytes` equals the footer-declared compressed chunk sizes of the predicate

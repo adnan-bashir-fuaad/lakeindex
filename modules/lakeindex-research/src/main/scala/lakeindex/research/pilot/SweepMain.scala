@@ -16,8 +16,8 @@ import lakeindex.research._
   * Layouts are prepared externally (unsorted Trino-written table; Spark/Iceberg rewrite variants:
   * sorted, different page-row limits, row-group size, file size, z-order), predicates span point
   * lookups, ranges at 0.1–50 % selectivity, a correlated column, and a two-column conjunction. For
-  * every (layout, predicate) the harness runs L1–L3; the full-scan baseline is computed once per
-  * predicate on the first layout (all layouts hold the same rows).
+  * every (layout, predicate) the measurement driver runs L1–L3; the full-scan baseline is computed
+  * once per predicate on the first layout (all layouts hold the same rows).
   *
   * Outputs under `--out`: `sweep.csv`, `metadata.json`.
   */
@@ -124,7 +124,7 @@ object SweepMain {
       val (_, firstReference, firstTable) = layouts.head
       val firstAllFiles = Tables.planFiles(firstTable, None)
       val baselines = predicatesFor(firstTable).map { predicate =>
-        val baseline = ScanHarness.scan(firstTable, firstAllFiles, predicate, ScanLevel.Full)
+        val baseline = MeasurementDriver.scan(firstTable, firstAllFiles, predicate, ScanLevel.Full)
         predicate.label -> ((baseline.rowsMatched, baseline.rowsDecoded))
       }.toMap
       println(s"sweep: baselines from $firstReference: $baselines")
@@ -139,7 +139,7 @@ object SweepMain {
           val filteredFiles =
             Tables.planFiles(table, Some(Tables.icebergExpression(table, predicate)))
           ScanLevel.pruned.foreach { level =>
-            val result = ScanHarness.scan(table, filteredFiles, predicate, level)
+            val result = MeasurementDriver.scan(table, filteredFiles, predicate, level)
             val ok = result.rowsMatched == expectedMatches
             if (!ok) correctnessOk = false
             val expectedL1DataBytes =

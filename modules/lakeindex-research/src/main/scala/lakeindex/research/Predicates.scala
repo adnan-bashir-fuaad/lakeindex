@@ -8,7 +8,9 @@ import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 
-/** Comparison operators supported by the harness (conjunctive, single-column comparisons). */
+/** Comparison operators supported by the measurement driver (conjunctive, single-column
+  * comparisons).
+  */
 sealed trait ComparisonOp extends Product with Serializable
 object ComparisonOp {
   case object Lt extends ComparisonOp

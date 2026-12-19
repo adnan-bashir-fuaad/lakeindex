@@ -56,7 +56,7 @@ Keep this conceptual; no codec details needed. Encoding is value-level: dictiona
 
 ## Slide 13 - Min/max statistics: the index at the back of the book *(short path)*
 
-This is the payoff of the last three slides. Each chunk (row group or page) has a range: its smallest and largest value. A predicate is the query filter, here a date window. If the range and the window do not overlap, no row in that chunk can match, so the reader skips it. The toy pages show page 1 outside the window and pages 2 and 3 overlapping. Define selectivity as the fraction of rows a predicate keeps; the next slide shows 2 of 3 toy pages kept. Analogy: back-of-book index and bounding box; limit: missing/truncated/NULL/NaN stats never prune. Likely question: "What if the stats lie?" The format and our harness treat exactness conservatively; more on that in Section 4. Timing: 1.25 min.
+This is the payoff of the last three slides. Each chunk (row group or page) has a range: its smallest and largest value. A predicate is the query filter, here a date window. If the range and the window do not overlap, no row in that chunk can match, so the reader skips it. The toy pages show page 1 outside the window and pages 2 and 3 overlapping. Define selectivity as the fraction of rows a predicate keeps; the next slide shows 2 of 3 toy pages kept. Analogy: back-of-book index and bounding box; limit: missing/truncated/NULL/NaN stats never prune. Likely question: "What if the stats lie?" The format and our measurement driver treat exactness conservatively; more on that in Section 4. Timing: 1.25 min.
 
 ## Slide 14 - Recap: Section 2
 
@@ -88,7 +88,7 @@ Walk the five steps on the orders example. SQL is parsed; engine asks the catalo
 
 ## Slide 21 - Delete files in one slide
 
-Why mention deletes in a talk about pruning? Because correctness of pruning depends on never dropping a data file whose rows might still be needed or still have deletes applied. Iceberg supports position deletes (row X in file Y) and equality deletes (rows matching a value). Scans apply them on read. The toy diagram shows one data file plus a delete marker producing rows 1,2,4. Analogy: tombstone log; limit: not physical removal, and equality deletes are value-based. Likely question: "Does page pruning have to consider deletes?" Yes: pruning must never skip rows that deletes don't remove, or data that deletes remove incorrectly; the harness preserves Iceberg semantics. Timing: 0.75 min.
+Why mention deletes in a talk about pruning? Because correctness of pruning depends on never dropping a data file whose rows might still be needed or still have deletes applied. Iceberg supports position deletes (row X in file Y) and equality deletes (rows matching a value). Scans apply them on read. The toy diagram shows one data file plus a delete marker producing rows 1,2,4. Analogy: tombstone log; limit: not physical removal, and equality deletes are value-based. Likely question: "Does page pruning have to consider deletes?" Yes: pruning must never skip rows that deletes don't remove, or data that deletes remove incorrectly; the measurement driver preserves Iceberg semantics. Timing: 0.75 min.
 
 ## Slide 22 - Recap: Section 3
 
@@ -108,7 +108,7 @@ Animate in two steps. Step 1: the manifest bounds skip file f1 because its dates
 
 ## Slide 26 - Pruning step by step: pages *(short path)*
 
-Step 3: the page index knows page 1 has 01-04 only, page 2 has 01-05 only, page 3 has 01-06 only, so pages 1 and 2 intersect the window and page 3 can be skipped. The reader implementing L3 in our harness is parquet-mr's ColumnIndexFilter; the paper's L3 uses the real library implementation. Note the cost side already visible: reading the page index itself costs bytes, and files without it cannot prune pages. Toy data. Likely question: "What if a page has mixed dates?" Then its range spans the mixed values and it may be kept; sorting is what makes ranges narrow. Timing: 1.25 min.
+Step 3: the page index knows page 1 has 01-04 only, page 2 has 01-05 only, page 3 has 01-06 only, so pages 1 and 2 intersect the window and page 3 can be skipped. The reader implementing L3 in our measurement driver is parquet-mr's ColumnIndexFilter; the paper's L3 uses the real library implementation. Note the cost side already visible: reading the page index itself costs bytes, and files without it cannot prune pages. Toy data. Likely question: "What if a page has mixed dates?" Then its range spans the mixed values and it may be kept; sorting is what makes ranges narrow. Timing: 1.25 min.
 
 ## Slide 27 - Why sorting changes everything *(short path)*
 
@@ -128,7 +128,7 @@ Recap the ladder and the two key ideas: each level uses metadata to skip; sortin
 
 ## Slide 31 - Check your understanding (Section 4)
 
-Quiz answers. Q1 map levels to metadata. Q2 sorting narrows ranges. Q3 false negative = wrong result. Ask the room before revealing; likely someone asks how the harness enforces this, which is exactly the gate we show next. Timing: 0.75 min.
+Quiz answers. Q1 map levels to metadata. Q2 sorting narrows ranges. Q3 false negative = wrong result. Ask the room before revealing; likely someone asks how the measurement driver enforces this, which is exactly the gate we show next. Timing: 0.75 min.
 
 ## Slide 32 - Where we are: the page-level index *(short path)*
 
@@ -152,15 +152,15 @@ State the research questions in the audience's terms. RQ1: beyond the typical Ic
 
 ## Slide 37 - How we measured: a profiler for I/O *(short path)*
 
-The harness is a profiler for I/O. It uses the real Iceberg Java TableScan to plan files at L1, then a parquet-mr reader with options toggled for L2 and L3; L3 delegates to parquet-mr's own ColumnIndexFilter. An instrumented stream counts bytes fetched and read calls; counters record pages and rows decoded. Two gates on every run: correctness (every level equals the full-scan row count) and accounting (bytes partition into footer + index + data, and L1 data bytes equal footer-declared chunk sizes from an independent uncounted pass). Why counts, not wall clock: a fanless laptop has thermal noise and local object storage has no latency; hardware-independent counters are the primary evidence. Likely question: "Can the harness cheat on correctness?" It evaluates predicates itself and runs the full scan as L0 baseline, plus cross-checks Trino counts. Timing: 1.0 min.
+The measurement driver is a profiler for I/O. It uses the real Iceberg Java TableScan to plan files at L1, then a parquet-mr reader with options toggled for L2 and L3; L3 delegates to parquet-mr's own ColumnIndexFilter. An instrumented stream counts bytes fetched and read calls; counters record pages and rows decoded. Two gates on every run: correctness (every level equals the full-scan row count) and accounting (bytes partition into footer + index + data, and L1 data bytes equal footer-declared chunk sizes from an independent uncounted pass). Why counts, not wall clock: a fanless laptop has thermal noise and local object storage has no latency; hardware-independent counters are the primary evidence. Likely question: "Can the measurement driver cheat on correctness?" It evaluates predicates itself and runs the full scan as L0 baseline, plus cross-checks Trino counts. Timing: 1.0 min.
 
 ## Slide 38 - Recap: Section 5
 
-Recap: ColumnIndex and OffsetIndex; cross-column row ranges; net benefit; the verified status quo; the harness and gates. Next section briefly explains what LakeIndex is as an engineering system, then we show the measured results. Timing: 0.5 min.
+Recap: ColumnIndex and OffsetIndex; cross-column row ranges; net benefit; the verified status quo; the measurement driver and gates. Next section briefly explains what LakeIndex is as an engineering system, then we show the measured results. Timing: 0.5 min.
 
 ## Slide 39 - Where we are: what LakeIndex is
 
-Section 6 is the engineering context, kept short. LakeIndex is the project the paper came from: it joins Iceberg metadata, Parquet physical layout and observed query workload to recommend and safely apply sort or bin-pack rewrites. It is explicitly not a database, SQL engine, catalog replacement or new file format. The diagram shows metadata sync, workload ingest, advisor, maintenance worker, benchmark. PostgreSQL stores only LakeIndex operational state; Iceberg metadata stays the authority. Analogy: a linter/optimizer; limit: it does not run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's harness and findings are about Iceberg/Parquet engines in general; LakeIndex is the system context and the safe-rewrite story. Timing: 1.0 min.
+Section 6 is the engineering context, kept short. LakeIndex is the project the paper came from: it joins Iceberg metadata, Parquet physical layout and observed query workload to recommend and safely apply sort or bin-pack rewrites. It is explicitly not a database, SQL engine, catalog replacement or new file format. The diagram shows metadata sync, workload ingest, advisor, maintenance worker, benchmark. PostgreSQL stores only LakeIndex operational state; Iceberg metadata stays the authority. Analogy: a linter/optimizer; limit: it does not run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's measurement driver and findings are about Iceberg/Parquet engines in general; LakeIndex is the system context and the safe-rewrite story. Timing: 1.0 min.
 
 ## Slide 40 - The advisor: which sort order is worth it?
 
@@ -172,7 +172,7 @@ This is where software engineers should nod: plan then apply, record the source 
 
 ## Slide 42 - Benchmark pipeline: proving it end to end
 
-Close the engineering section with the benchmark pipeline. It proves the whole idea end to end: profile baseline, sync and advisor plan, make a physical copy, rewrite sorted with Spark, run paired queries on both variants, check result equivalence, write a report under a hard deadline. Correctness is a gate; a speedup without equal results is not a result. The schematic is not a measurement. Likely question: "Is this the same as the paper's harness?" No: the paper harness counts I/O deterministically to answer a research question; the project benchmark is an end-to-end maintenance evaluation. Timing: 0.75 min.
+Close the engineering section with the benchmark pipeline. It proves the whole idea end to end: profile baseline, sync and advisor plan, make a physical copy, rewrite sorted with Spark, run paired queries on both variants, check result equivalence, write a report under a hard deadline. Correctness is a gate; a speedup without equal results is not a result. The schematic is not a measurement. Likely question: "Is this the same as the paper's measurement driver?" No: the measurement driver counts I/O deterministically to answer a research question; the project benchmark is an end-to-end maintenance evaluation. Timing: 0.75 min.
 
 ## Slide 43 - Recap: Section 6
 
@@ -208,7 +208,7 @@ The status quo has two halves. Writers: Trino 484 emitted no page index on any s
 
 ## Slide 51 - Threats to validity and what we did not test *(short path)*
 
-Read the limitations plainly; they are in the paper too. Local object storage has no network latency, so bytes and rows are the primary evidence; latency was measured only as a secondary signal with stock Trino. Read calls are stream calls, not HTTP requests; Thrift parsing cost is not modelled. SF1/SF10 are synthetic; taxi is real but its license wording is not explicit. We did not run the six-query TPC-H end-to-end suite, harness latency repetitions, Hilbert clustering, or an object-store latency model. Full SQL joins and aggregations are out of scope; the harness evaluates single-table predicates. Likely question: "Will these numbers hold on S3?" Byte and row ratios depend on file layout and stats we control; latency will add network costs we did not measure; we say so. Timing: 0.75 min.
+Read the limitations plainly; they are in the paper too. Local object storage has no network latency, so bytes and rows are the primary evidence; latency was measured only as a secondary signal with stock Trino. Read calls are stream calls, not HTTP requests; Thrift parsing cost is not modelled. SF1/SF10 are synthetic; taxi is real but its license wording is not explicit. We did not run the six-query TPC-H end-to-end suite, measurement driver latency repetitions, Hilbert clustering, or an object-store latency model. Full SQL joins and aggregations are out of scope; the measurement driver evaluates single-table predicates. Likely question: "Will these numbers hold on S3?" Byte and row ratios depend on file layout and stats we control; latency will add network costs we did not measure; we say so. Timing: 0.75 min.
 
 ## Slide 52 - Recap: Section 7 — the honest answer *(short path)*
 
@@ -220,7 +220,7 @@ Turn the results into Monday actions. On the writer side, emit ColumnIndex/Offse
 
 ## Slide 54 - What is still open, and what we would do next
 
-Be explicit about what remains. Writer support is the first practical gap; reader support is the second. RQ5 asks whether page bounds could be surfaced through Iceberg-side metadata so planning can prune into byte ranges; Puffin documents two blob types and no custom-type rule, so we present it only as design and do not claim an engine consumes it. The next experiments are the declared gaps: full six-query TPC-H end-to-end, harness latency repetitions, Hilbert clustering, and an object-store latency model. Likely question: "Would more page-level metadata in Iceberg help?" Potentially, but it needs a format rule and an engine adapter before we can claim benefit. Timing: 0.5 min.
+Be explicit about what remains. Writer support is the first practical gap; reader support is the second. RQ5 asks whether page bounds could be surfaced through Iceberg-side metadata so planning can prune into byte ranges; Puffin documents two blob types and no custom-type rule, so we present it only as design and do not claim an engine consumes it. The next experiments are the declared gaps: full six-query TPC-H end-to-end, measurement driver latency repetitions, Hilbert clustering, and an object-store latency model. Likely question: "Would more page-level metadata in Iceberg help?" Potentially, but it needs a format rule and an engine adapter before we can claim benefit. Timing: 0.5 min.
 
 ## Slide 55 - Recap: Section 8 *(short path)*
 

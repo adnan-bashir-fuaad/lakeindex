@@ -163,7 +163,7 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 - Honest result: a modest or negative answer is acceptable; the thesis is chosen at G4 and the
   user approves it before any paper body is written.
 - Toolchain: TeX Live (D37); BibTeX, not biber; no shell-escape packages, `listings` not `minted`;
-  figures are TikZ/pgfplots reading CSV; the experiment harness is Scala (`lakeindex-research`);
+  figures are TikZ/pgfplots reading CSV; the measurement driver is Scala (`lakeindex-research`);
   no Python in the repo outside `video/`.
 - Long explanatory talk (Phase R-slides): contract `presentation/BRIEF.md`; gates S1–S4 and
   checklist in `PLAN.md` Phase R-slides (D42: TeX Live, not the brief's Tectonic assumption).
