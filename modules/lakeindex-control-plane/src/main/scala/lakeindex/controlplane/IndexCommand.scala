@@ -13,7 +13,12 @@ import lakeindex.catalog.{PolarisIcebergCatalogAdapter, TableRef}
 import lakeindex.index.IndexType
 import lakeindex.metadata.config.SyncConfig
 import lakeindex.metadata.index.{IndexIngestConfig, IndexIngester}
-import lakeindex.metadata.persistence.{BoundedConnectionPool, IndexRegistryDao, Migrations}
+import lakeindex.metadata.persistence.{
+  BoundedConnectionPool,
+  IndexRegistryDao,
+  LookupTelemetryDao,
+  Migrations
+}
 import lakeindex.model.FieldId
 
 /** `lakeindex index ...` — index-first data-skipping commands (Phase 8).
@@ -35,6 +40,12 @@ object IndexCommand {
       indexPrefix: Option[String]
   )
 
+  final case class WatchOptions(
+      build: BuildOptions,
+      intervalSeconds: Int,
+      iterations: Option[Int]
+  )
+
   final case class StatusOptions(catalog: String, namespace: Option[String])
 
   final case class LookupOptions(catalog: String, request: Path)
@@ -43,7 +54,8 @@ object IndexCommand {
       catalog: String,
       host: String,
       port: Int,
-      maxBodyBytes: Int
+      maxBodyBytes: Int,
+      maxConcurrentRequests: Int
   )
 
   def execute(args: List[String], env: String => Option[String]): Int =
@@ -52,6 +64,11 @@ object IndexCommand {
         parseBuild(rest) match {
           case Left(message)  => usageError(message)
           case Right(options) => runBuild(options, env)
+        }
+      case "watch" :: rest =>
+        parseWatch(rest) match {
+          case Left(message)  => usageError(message)
+          case Right(options) => runWatch(options, env)
         }
       case "status" :: rest =>
         parseStatus(rest) match {
@@ -140,6 +157,44 @@ object IndexCommand {
     }
   }
 
+  private def parseWatch(args: List[String]): Either[String, WatchOptions] = {
+    val remaining = Vector.newBuilder[String]
+    var interval = 30
+    var iterations: Option[Int] = None
+    var error: Option[String] = None
+    var index = 0
+    while (index < args.length && error.isEmpty) {
+      args(index) match {
+        case "--interval-seconds" =>
+          args.lift(index + 1) match {
+            case Some(value) if value.toIntOption.exists(_ > 0) =>
+              interval = value.toInt
+              index += 2
+            case _ =>
+              error = Some("--interval-seconds must be a positive integer")
+          }
+        case "--iterations" =>
+          args.lift(index + 1) match {
+            case Some(value) if value.toIntOption.exists(_ > 0) =>
+              iterations = Some(value.toInt)
+              index += 2
+            case _ =>
+              error = Some("--iterations must be a positive integer")
+          }
+        case value =>
+          remaining += value
+          index += 1
+      }
+    }
+    error match {
+      case Some(message) => Left(message)
+      case None =>
+        parseBuild(remaining.result().toList).map(build =>
+          WatchOptions(build, interval, iterations)
+        )
+    }
+  }
+
   private def parseStatus(args: List[String]): Either[String, StatusOptions] =
     args match {
       case Nil                           => Right(StatusOptions("polaris", None))
@@ -166,25 +221,33 @@ object IndexCommand {
         catalog: String,
         host: String,
         port: Int,
-        maxBody: Int
+        maxBody: Int,
+        maxConcurrent: Int
     ): Either[String, ServeOptions] =
       remaining match {
-        case Nil                          => Right(ServeOptions(catalog, host, port, maxBody))
-        case "--catalog" :: value :: tail => loop(tail, value, host, port, maxBody)
-        case "--host" :: value :: tail    => loop(tail, catalog, value, port, maxBody)
+        case Nil =>
+          Right(ServeOptions(catalog, host, port, maxBody, maxConcurrent))
+        case "--catalog" :: value :: tail => loop(tail, value, host, port, maxBody, maxConcurrent)
+        case "--host" :: value :: tail =>
+          loop(tail, catalog, value, port, maxBody, maxConcurrent)
         case "--port" :: value :: tail =>
           value.toIntOption.filter(p => p >= 0 && p <= 65535) match {
-            case Some(parsed) => loop(tail, catalog, host, parsed, maxBody)
+            case Some(parsed) => loop(tail, catalog, host, parsed, maxBody, maxConcurrent)
             case None         => Left("--port must be an integer in [0, 65535]")
           }
         case "--max-body-bytes" :: value :: tail =>
           value.toIntOption.filter(_ > 0) match {
-            case Some(parsed) => loop(tail, catalog, host, port, parsed)
+            case Some(parsed) => loop(tail, catalog, host, port, parsed, maxConcurrent)
             case None         => Left("--max-body-bytes must be a positive integer")
+          }
+        case "--max-concurrent-requests" :: value :: tail =>
+          value.toIntOption.filter(_ > 0) match {
+            case Some(parsed) => loop(tail, catalog, host, port, maxBody, parsed)
+            case None         => Left("--max-concurrent-requests must be a positive integer")
           }
         case option :: _ => Left(s"unexpected argument '$option'")
       }
-    loop(args, "polaris", "127.0.0.1", 8092, 1024 * 1024).flatMap { options =>
+    loop(args, "polaris", "127.0.0.1", 8092, 1024 * 1024, 8).flatMap { options =>
       if (!supportedCatalogs.contains(options.catalog))
         Left(s"unknown catalog profile '${options.catalog}'")
       else Right(options)
@@ -332,14 +395,95 @@ object IndexCommand {
       case Right((code, _)) => code
     }
 
+  /** Simple polling scheduler: rebuilds uncovered files at a fixed interval until interrupted (or
+    * `--iterations` is reached for bounded runs). External schedulers may call `index build`
+    * instead; ingest state is exposed through `index status` for freshness monitoring.
+    */
+  private def runWatch(options: WatchOptions, env: String => Option[String]): Int =
+    withDatabase(env, options.build.catalog) { (config, _, adapter, dao) =>
+      sidecarIO(config) match {
+        case Left((code, message)) =>
+          Console.err.println(s"index watch: $message")
+          (code, ())
+        case Right(sidecar) =>
+          try {
+            val ingestConfig = IndexIngestConfig(
+              indexTypes = options.build.types,
+              fieldsOverride = options.build.fields,
+              parallelism = 2,
+              indexPrefix = options.build.indexPrefix.orElse(config.index.prefix)
+            )
+            val ingester = new IndexIngester(adapter, dao, ingestConfig, sidecarIO = Some(sidecar))
+            var exitCode = 0
+            var iteration = 0
+            var interrupted = false
+            while (!interrupted && options.iterations.forall(iteration < _) && exitCode == 0) {
+              val refs: Either[String, Vector[TableRef]] = options.build.table match {
+                case Some(ref) => Right(Vector(ref))
+                case None =>
+                  options.build.namespace match {
+                    case None => Left("index watch requires --namespace or --table")
+                    case Some(namespace) =>
+                      adapter
+                        .listTables(namespace)
+                        .left
+                        .map(error => s"listTables failed: ${error.operation}: ${error.detail}")
+                  }
+              }
+              refs match {
+                case Left(message) =>
+                  Console.err.println(s"index watch: $message")
+                  exitCode = 1
+                case Right(tableRefs) =>
+                  tableRefs.sortBy(_.qualified).foreach { ref =>
+                    ingester.ingestTable(ref) match {
+                      case Left(error) =>
+                        Console.err.println(s"index watch: ${ref.qualified}: ${error.detail}")
+                        exitCode = 1
+                      case Right(report) =>
+                        println(
+                          s"index watch: ${report.tableRef.qualified} uuid=${report.tableUuid.value} " +
+                            s"snapshot=${report.snapshotId.map(_.value).map(_.toString).getOrElse("none")} " +
+                            s"considered=${report.filesConsidered} indexed=${report.filesIndexed} " +
+                            s"skipped=${report.filesSkipped} failed=${report.filesFailed} " +
+                            s"artifacts=${report.artifactsWritten} bytes_read=${report.bytesRead}"
+                        )
+                        if (report.filesFailed > 0) exitCode = 1
+                    }
+                  }
+              }
+              iteration += 1
+              val more = !interrupted && options.iterations.forall(iteration < _) && exitCode == 0
+              if (more) {
+                try Thread.sleep(options.intervalSeconds.toLong * 1000L)
+                catch {
+                  case _: InterruptedException =>
+                    Thread.currentThread().interrupt()
+                    interrupted = true
+                }
+              }
+            }
+            (exitCode, ())
+          } finally sidecar.close()
+      }
+    } match {
+      case Left((code, message)) =>
+        Console.err.println(s"index watch: $message")
+        code
+      case Right((code, _)) => code
+    }
+
   private def runStatus(options: StatusOptions, env: String => Option[String]): Int =
     withDatabase(env, options.catalog) { (_, _, _, dao) =>
-      dao.status(options.namespace) match {
-        case Left(error) =>
+      (dao.status(options.namespace), dao.ingestStatus(options.namespace)) match {
+        case (Left(error), _) =>
           Console.err.println(s"index status: ${error.detail}")
           1
-        case Right(rows) =>
-          println(LookupJson.renderStatus(rows))
+        case (_, Left(error)) =>
+          Console.err.println(s"index status: ${error.detail}")
+          1
+        case (Right(rows), Right(ingest)) =>
+          println(LookupJson.renderStatus(rows, ingest))
           0
       }
     } match {
@@ -366,14 +510,19 @@ object IndexCommand {
         Console.err.println(LookupJson.renderError(error.code, error.message))
         2
       case Right(parsed) =>
-        withDatabase(env, options.catalog) { (config, _, adapter, dao) =>
+        withDatabase(env, options.catalog) { (config, pool, adapter, dao) =>
           sidecarIO(config) match {
             case Left((code, message)) =>
               Console.err.println(LookupJson.renderError("configuration_error", message))
               code
             case Right(sidecar) =>
               try {
-                val engine = new IndexLookupEngine(adapter, dao, sidecarIO = Some(sidecar))
+                val engine = new IndexLookupEngine(
+                  adapter,
+                  dao,
+                  sidecarIO = Some(sidecar),
+                  telemetry = Some(new LookupTelemetryDao(pool))
+                )
                 engine.lookup(parsed.request) match {
                   case Left(error) =>
                     Console.err.println(LookupJson.renderError(error.code, error.message))
@@ -394,18 +543,30 @@ object IndexCommand {
   }
 
   private def runServe(options: ServeOptions, env: String => Option[String]): Int =
-    withDatabase(env, options.catalog) { (config, _, adapter, dao) =>
+    withDatabase(env, options.catalog) { (config, pool, adapter, dao) =>
       sidecarIO(config) match {
         case Left((_, message)) =>
           Console.err.println(s"index serve: $message")
           2
         case Right(sidecar) =>
           try {
-            val engine = new IndexLookupEngine(adapter, dao, sidecarIO = Some(sidecar))
+            val engine = new IndexLookupEngine(
+              adapter,
+              dao,
+              sidecarIO = Some(sidecar),
+              telemetry = Some(new LookupTelemetryDao(pool))
+            )
+            val authToken = env("LAKEINDEX_LOOKUP_TOKEN").map(_.trim).filter(_.nonEmpty)
             val server = new LookupHttpServer(
               engine,
               dao,
-              LookupServerSettings(options.host, options.port, options.maxBodyBytes),
+              LookupServerSettings(
+                options.host,
+                options.port,
+                options.maxBodyBytes,
+                maxConcurrentRequests = options.maxConcurrentRequests,
+                authToken = authToken
+              ),
               log = message => Console.err.println(message)
             )
             server.start() match {
@@ -452,13 +613,19 @@ object IndexCommand {
     """Usage: lakeindex index build [--catalog polaris] --namespace <name> | --table <namespace.name>
       |                             [--fields <id,id,...>] [--types <range-blocks,xray,synopsis,bloom-blocks>]
       |                             [--index-prefix <uri>]
+      |       lakeindex index watch [--catalog polaris] --namespace <name> | --table <namespace.name>
+      |                              [--interval-seconds 30] [--iterations <n>]
+      |                              [--fields <id,id,...>] [--types <...>] [--index-prefix <uri>]
       |       lakeindex index status [--namespace <name>]
       |       lakeindex index lookup --request <json-file|->
       |       lakeindex index serve [--host 127.0.0.1] [--port 8092]
+      |                              [--max-concurrent-requests 8] [--max-body-bytes N]
       |
       |  build   Build/refresh derived sidecar indexes for new/changed data files (never rewrites data)
-      |  status  Print registry coverage counts as JSON
+      |  watch   Poll and incrementally build sidecars at an interval (freshness trigger)
+      |  status  Print registry coverage and ingest freshness as JSON
       |  lookup  Run a conservative lookup request read from a JSON file (or stdin)
       |  serve   Serve the engine-neutral lookup/synopsis protocol v1 over HTTP
+      |          (optional bearer auth via LAKEINDEX_LOOKUP_TOKEN; bounded concurrency/body)
       |""".stripMargin
 }

@@ -15,9 +15,10 @@ import com.fasterxml.jackson.databind.node.{ArrayNode, ObjectNode}
 
 import lakeindex.catalog.TableRef
 import lakeindex.index._
-import lakeindex.metadata.persistence.IndexStatusRow
+import lakeindex.metadata.persistence.{IndexIngestSummary, IndexStatusRow}
 import lakeindex.model.{FieldId, SnapshotId, TableUuid}
 import lakeindex.parquet.RangeValue
+import lakeindex.workload.ProbeAnnotation
 
 final case class ParsedLookupRequest(
     request: LookupServiceRequest,
@@ -134,8 +135,42 @@ object LookupJson {
             )
           )
       }
+      probeId <- field("probeId") match {
+        case None => Right(None)
+        case Some(node) if node.isTextual && ProbeAnnotation.validIdentifier(node.asText()) =>
+          Right(Some(node.asText()))
+        case Some(_) =>
+          Left(
+            LookupServiceError.InvalidRequest(
+              "probeId must be a bounded identifier ([A-Za-z0-9._:-], at most 128 chars)"
+            )
+          )
+      }
+      sessionId <- field("sessionId") match {
+        case None => Right(None)
+        case Some(node) if node.isTextual && ProbeAnnotation.validIdentifier(node.asText()) =>
+          Right(Some(node.asText()))
+        case Some(_) =>
+          Left(
+            LookupServiceError.InvalidRequest(
+              "sessionId must be a bounded identifier ([A-Za-z0-9._:-], at most 128 chars)"
+            )
+          )
+      }
     } yield ParsedLookupRequest(
-      LookupServiceRequest(ref, tableUuid, snapshotId, expression, fields, maxBlocks, maxBytes),
+      LookupServiceRequest(
+        ref,
+        tableUuid,
+        snapshotId,
+        expression,
+        fields,
+        maxBlocks,
+        maxBytes,
+        phase = phase,
+        intent = intent,
+        probeId = probeId,
+        sessionId = sessionId
+      ),
       phase,
       intent
     )
@@ -436,7 +471,13 @@ object LookupJson {
     mapper.writeValueAsString(root)
   }
 
-  def renderStatus(rows: Vector[IndexStatusRow]): String = {
+  def renderStatus(rows: Vector[IndexStatusRow]): String =
+    renderStatus(rows, Vector.empty)
+
+  def renderStatus(
+      rows: Vector[IndexStatusRow],
+      ingest: Vector[IndexIngestSummary]
+  ): String = {
     val root = mapper.createObjectNode()
     root.put("protocolVersion", ProtocolVersion)
     val array = mapper.createArrayNode()
@@ -450,6 +491,25 @@ object LookupJson {
       array.add(node)
     }
     root.set[ArrayNode]("tables", array)
+    val ingestArray = mapper.createArrayNode()
+    ingest.foreach { state =>
+      val node = mapper.createObjectNode()
+      node.put("tableUuid", state.tableUuid.value.toString)
+      node.put("namespace", state.namespace)
+      node.put("tableName", state.tableName)
+      state.lastSnapshotId match {
+        case Some(snapshotId) => node.put("lastSnapshotId", snapshotId.value)
+        case None             => node.putNull("lastSnapshotId")
+      }
+      node.put("lastIngestedAt", state.lastIngestedAt.toString)
+      node.put("filesConsidered", state.filesConsidered)
+      node.put("filesIndexed", state.filesIndexed)
+      node.put("filesFailed", state.filesFailed)
+      node.put("artifactsWritten", state.artifactsWritten)
+      node.put("bytesRead", state.bytesRead)
+      ingestArray.add(node)
+    }
+    root.set[ArrayNode]("ingest", ingestArray)
     mapper.writeValueAsString(root)
   }
 

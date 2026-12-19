@@ -26,7 +26,8 @@ object Migrations {
       4,
       "workload_probe_annotations",
       "/db/migration/V4__workload_probe_annotations.sql"
-    )
+    ),
+    Migration(5, "agentic_probe_telemetry", "/db/migration/V5__agentic_probe_telemetry.sql")
   )
 
   private val lockKey = "lakeindex.inventory.migrations"

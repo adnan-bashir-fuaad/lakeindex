@@ -96,6 +96,32 @@ final class TrinoEventDecoderSpec extends AnyFunSuite {
     assert(TrinoEventDecoder.decode(bytes, observedAt) == Right(DecodedEvent.Created("q1")))
   }
 
+  test("optional probe/session annotations decode and invalid labels are rejected") {
+    val base = new String(
+      event("q-probe", "select l_shipdate from lineitem where l_shipdate <= date '1998-09-02'"),
+      java.nio.charset.StandardCharsets.UTF_8
+    )
+    val annotated = base.replace(
+      "\"statistics\"",
+      "\"probePhase\":\"metadata_exploration\",\"probeIntent\":\"intent_a\"," +
+        "\"probeId\":\"probe-1\",\"sessionId\":\"session:1\",\"statistics\""
+    )
+    val observation = completed(annotated.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+    assert(observation.probePhase.contains(ProbePhase.MetadataExploration))
+    assert(observation.probeIntent.contains("intent_a"))
+    assert(observation.probeId.contains("probe-1"))
+    assert(observation.sessionId.contains("session:1"))
+
+    val invalid = annotated.replace("probe-1", "bad probe id")
+    TrinoEventDecoder.decode(
+      invalid.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+      observedAt
+    ) match {
+      case Left(TelemetryError.MalformedEvent(detail)) => assert(detail == "invalid probeId")
+      case other => fail(s"expected malformed event, got $other")
+    }
+  }
+
   test("malformed JSON is rejected with a position and never echoes the body") {
     val bytes =
       """{"metadata":{"queryId":"q1","query":"select 'secret-literal' from"}"""

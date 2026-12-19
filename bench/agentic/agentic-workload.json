@@ -1,0 +1,157 @@
+{
+  "name": "agentic-fixture-v1",
+  "description": "Deterministic agentic probe trace for the separate bench-agentic evaluation profile; not part of the 30-minute bench-quick contract. The local fixture names are skewed (b-0..b-499, ten rows each) so equality probes exercise block bloom pruning while still covering metadata exploration, redundancy, fallback, truncation and snapshot isolation.",
+  "rows": 5000,
+  "rowsPerGroup": 500,
+  "rowsPerPage": 500,
+  "indexedFields": [1, 2, 3],
+  "bloomFields": [1, 3],
+  "probes": [
+    {
+      "label": "meta-column-synopsis",
+      "kind": "synopsis",
+      "phase": "metadata_exploration",
+      "intent": "schema_synopsis",
+      "fields": [1, 2, 3],
+      "repeats": 5
+    },
+    {
+      "label": "meta-value-synopsis",
+      "kind": "synopsis",
+      "phase": "metadata_exploration",
+      "intent": "value_range_synopsis",
+      "fields": [1, 3],
+      "repeats": 5
+    },
+    {
+      "label": "point-day",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "point_lookup",
+      "repeats": 10,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {"fieldId": 1, "op": "eq", "literal": {"type": "int", "value": 1234}},
+        "fields": [1, 2, 3]
+      }
+    },
+    {
+      "label": "redundant-point-day",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "point_lookup_repeat",
+      "repeats": 8,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {"fieldId": 1, "op": "eq", "literal": {"type": "int", "value": 1234}},
+        "fields": [1, 2, 3]
+      }
+    },
+    {
+      "label": "equality-name",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "equality_lookup",
+      "repeats": 6,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {"fieldId": 3, "op": "eq", "literal": {"type": "string", "value": "b-42"}},
+        "fields": [1, 2, 3]
+      }
+    },
+    {
+      "label": "range-day-1pct",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "range_lookup",
+      "repeats": 6,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {
+          "and": [
+            {"fieldId": 1, "op": "ge", "literal": {"type": "int", "value": 1000}},
+            {"fieldId": 1, "op": "le", "literal": {"type": "int", "value": 1050}}
+          ]
+        },
+        "fields": [1, 2]
+      }
+    },
+    {
+      "label": "wide-point-projection",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "wide_point_lookup",
+      "repeats": 4,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {"fieldId": 1, "op": "eq", "literal": {"type": "int", "value": 2500}},
+        "fields": [1, 2, 3, 4]
+      }
+    },
+    {
+      "label": "in-two-days",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "in_list_lookup",
+      "repeats": 4,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {"fieldId": 1, "op": "in", "literals": [{"type": "int", "value": 10}, {"type": "int", "value": 1234}]},
+        "fields": [1, 2]
+      }
+    },
+    {
+      "label": "unindexed-field-fallback",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "fallback_probe",
+      "repeats": 3,
+      "expectedFallback": true,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {"fieldId": 4, "op": "eq", "literal": {"type": "int", "value": 1}},
+        "fields": [1, 4]
+      }
+    },
+    {
+      "label": "satisficing-truncation",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "early_stop_probe",
+      "repeats": 3,
+      "expectedTruncated": true,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 1,
+        "predicate": {
+          "or": [
+            {"fieldId": 1, "op": "eq", "literal": {"type": "int", "value": 10}},
+            {"fieldId": 1, "op": "eq", "literal": {"type": "int", "value": 1234}}
+          ]
+        },
+        "fields": [1],
+        "maxBlocks": 1
+      }
+    },
+    {
+      "label": "other-snapshot-isolation",
+      "kind": "lookup",
+      "phase": "solution_formulation",
+      "intent": "branch_snapshot_probe",
+      "repeats": 2,
+      "request": {
+        "table": "fixture.agentic",
+        "snapshotId": 2,
+        "predicate": {"fieldId": 1, "op": "eq", "literal": {"type": "int", "value": 1234}},
+        "fields": [1, 2, 3]
+      }
+    }
+  ]
+}

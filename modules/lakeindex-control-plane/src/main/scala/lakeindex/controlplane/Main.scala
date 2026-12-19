@@ -12,7 +12,7 @@ object Main {
       |       lakeindex workload ingest --source trino-events
       |       lakeindex workload summary [--format text|json]
       |       lakeindex advisor plan [--policy <yaml>] [--dry-run]
-      |       lakeindex index build|status|lookup|serve ...
+      |       lakeindex index build|watch|status|lookup|serve ...
       |
       |  --version      Print the LakeIndex version
       |  --show-config  Print version and effective configuration

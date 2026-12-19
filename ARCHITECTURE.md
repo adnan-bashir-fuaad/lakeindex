@@ -240,6 +240,15 @@ inferred from query text.
 - Orphan sidecars are only eligible for cleanup once no live snapshot/branch/tag references
   their data file; sidecars are never authoritative and deleting them is always safe for
   correctness (only performance is lost).
+- Freshness and branch visibility: ingestion is triggered by `lakeindex index build`, the
+  optional polling `lakeindex index watch` scheduler, or an external scheduler; ingest state
+  (`last_snapshot_id`, `last_ingested_at`, counts, bytes read) is exposed through
+  `index status` / `GET /v1/status`. Lookup first asks the inventory for snapshot membership;
+  when the inventory has no walked membership for a snapshot (branch, tag or historical
+  snapshot), it resolves membership read-only through the catalog
+  (`CatalogAdapter.loadSnapshotMembership`) and joins the registry by immutable file identity.
+  A snapshot that is no longer present in the catalog is reported as unknown; a not-yet-indexed
+  file in a resolvable snapshot falls back normally.
 
 Phase 4 implementation: the receiver is a JDK HTTP server that accepts one completed event per
 POST. It validates and decodes on the request thread, offers the observation to a bounded queue and
@@ -255,6 +264,13 @@ literal, collapses comma-separated placeholder lists, lowercases unquoted words 
 whitespace; quoted identifiers keep their case. The fingerprint is SHA-256 of that canonical
 literal-free form, so executions that differ only in constants share one fingerprint. The raw query
 is used only in memory for analysis.
+
+Agentic telemetry (Phase 8 extension): optional bounded `probe_id`/`session_id` identifiers join
+`probe_phase`/`probe_intent` on `workload_query_events` (V5 migration); malformed labels reject
+the event. In addition, the lookup service records one `lookup_probe_events` row per lookup
+request with table/snapshot, probe/session/phase/intent, literal-free predicate shape + SHA-256
+hash, requested fields, outcome/error code, coverage/fallback/pruned/truncated counts, cache
+hit flag and latency; no raw predicate or literal is stored in lookup telemetry.
 
 Calcite supplies tables, predicates with operator and literal class, projection columns, join keys,
 aggregation inputs and group-by columns from syntax alone; it has no schema and never guesses
@@ -395,10 +411,16 @@ adapter is tested end to end.
   UUID + snapshot ID + canonical predicate + fields + limits + artifact signature; redundant
   agent probes with the same shape reuse entries, and a different snapshot can never hit another
   snapshot's answer. Optional probe annotations (`probe_phase`: metadata_exploration /
-  solution_formulation; `probe_intent`: bounded label ≤ 64 chars `[A-Za-z0-9_-]`) can be supplied
-  in the workload descriptor (`probe_phase`, `probe_intent` keys) or as optional root-level
-  fields in an event body; they are validated, stored as nullable columns and never contain
-  query literals. The advisor carries them as evidence; no ML.
+  solution_formulation; `probe_intent`: bounded label ≤ 64 chars `[A-Za-z0-9_-]`; `probe_id` /
+  `session_id`: bounded identifiers ≤ 128 chars) can be supplied in the workload descriptor
+  (`probe_phase`, `probe_intent` keys), as optional root-level fields in an event body, or in the
+  lookup request JSON; they are validated, stored as nullable columns and never contain query
+  literals. Lookup requests persist a `lookup_probe_events` row (predicate shape/hash only).
+  The advisor carries probe phases as evidence; no ML. Serving is bounded: optional bearer auth
+  (`LAKEINDEX_LOOKUP_TOKEN`, compared in constant time), a fixed request thread pool and
+  `--max-concurrent-requests` admission limit (503 when saturated), request body cap and explicit
+  request timeouts; the token is never logged. `GET /v1/status` includes registry coverage and
+  ingest freshness (last snapshot/time, indexed/failed counts, bytes read).
 - **Explicit non-goals of the index layer.** No own SQL engine, NVMe driver, transcoding,
   native runtime, sub-10 ms/QPS claim, or engine adapter in this release. Rewrites are not
   triggered automatically.
@@ -678,6 +700,21 @@ never presented as measured network latency. Real SF1/SF10/taxi/wide-table/equal
 sensitivity measurements remain open and are recorded in `PLAN.md` Measurements only when run
 (measured fixture numbers and limitations are logged there).
 
+### 10.11 Agentic evaluation profile (`make bench-agentic`, Phase 8 extension)
+A separate profile from the 30-minute `bench-quick` contract (which stays unchanged). It runs
+the deterministic probe trace `bench/agentic/agentic-workload.json` against the real lookup HTTP
+service (in-process, ephemeral port) and conservative planner on a local Parquet fixture, with
+metadata-exploration synopsis probes, solution-formulation point/equality/range/IN/wide/fallback
+probes, redundant probes, satisficing truncation, branch/other-snapshot isolation and a
+concurrency burst. Hard gates: optional bearer auth required, all probe requests HTTP 200,
+zero lookup false negatives against exact fixture-row evaluation (non-truncated responses),
+unindexed-field fallback, expected truncation, snapshot-scoped cache isolation and concurrency
+HTTP success. Reported metrics: fixture build reads/bytes/time, sidecar bytes by type,
+per-probe cache hits/misses, latency p50/p95/p99, candidate rows/bytes and coverage, and
+concurrency QPS. It is explicitly planner/HTTP-level evidence: no engine adapter exists, the
+fixture filesystem has no object-store RTT, and the run is not part of the 30-minute budget or
+by itself a paper-grade performance benchmark.
+
 ## 11. Local profile: MacBook Air M5, 24 GB
 
 All figures are **initial allocations** to be validated by measurement in Phase 0b and recorded in
@@ -750,6 +787,11 @@ seeded dataset present.
 - Sidecar storage is a separate LakeIndex-owned identity (`LAKEINDEX_INDEX_S3_*`) from
   table-vended Polaris credentials; the latter are table-scoped and never used for the `_lakeindex`
   prefix. Secrets are never printed (the settings `toString` says only "configured"/"missing").
+- Lookup HTTP endpoints accept an optional bearer token (`LAKEINDEX_LOOKUP_TOKEN`) checked
+  before request parsing; missing/invalid tokens return 401 without echoing the token. Request
+  bodies, concurrency and per-request timeouts are bounded; lookup telemetry stores predicate
+  shape/hash only, never literals or raw predicates. The local dev service remains a single
+  process without tenant isolation until multi-tenancy is designed; do not expose it untrusted.
 
 ## 13. Non-goals for the first release
 

@@ -35,11 +35,17 @@ final class LookupJsonSpec extends AnyFunSuite {
         |  "maxBlocks": 100,
         |  "maxBytes": 4096,
         |  "phase": "metadata_exploration",
-        |  "intent": "filter_lookup"
+        |  "intent": "filter_lookup",
+        |  "probeId": "probe-0001",
+        |  "sessionId": "session:agent-1"
         |}""".stripMargin
     ).fold(error => fail(error.message), identity)
 
     assert(parsed.request.table == TableRef("ns", "tbl"))
+    assert(parsed.request.probeId.contains("probe-0001"))
+    assert(parsed.request.sessionId.contains("session:agent-1"))
+    assert(parsed.request.phase.contains("metadata_exploration"))
+    assert(parsed.request.intent.contains("filter_lookup"))
     assert(
       parsed.request.tableUuid.contains(
         TableUuid.parse("00000000-0000-0000-0000-0000000000a1").toOption.get
@@ -96,6 +102,8 @@ final class LookupJsonSpec extends AnyFunSuite {
       """{"table":"ns.t","snapshotId":1,"predicate":{"fieldId":1,"op":"in","literals":[]}}""",
       """{"table":"ns.t","snapshotId":1,"phase":"guess"}""",
       """{"table":"ns.t","snapshotId":1,"intent":"bad intent with spaces"}""",
+      """{"table":"ns.t","snapshotId":1,"probeId":"bad probe id"}""",
+      """{"table":"ns.t","snapshotId":1,"sessionId":"bad session id"}""",
       """{"table":"ns.t","snapshotId":1,"maxBlocks":0}""",
       """{"table":"ns.t","snapshotId":1,"fields":[1,-2]}""",
       """not json at all"""
@@ -178,10 +186,26 @@ final class LookupJsonSpec extends AnyFunSuite {
 
   test("status and error JSON render the stable protocol envelope") {
     val status = LookupJson.renderStatus(
-      Vector(IndexStatusRow("ns", "tbl", "range-blocks", 4L, 1024L))
+      Vector(IndexStatusRow("ns", "tbl", "range-blocks", 4L, 1024L)),
+      Vector(
+        lakeindex.metadata.persistence.IndexIngestSummary(
+          tableUuid = TableUuid.random(),
+          namespace = "ns",
+          tableName = "tbl",
+          lastSnapshotId = Some(SnapshotId(7L)),
+          lastIngestedAt = java.time.Instant.parse("2026-12-19T00:00:00Z"),
+          filesConsidered = 2L,
+          filesIndexed = 2L,
+          filesFailed = 0L,
+          artifactsWritten = 8L,
+          bytesRead = 2048L
+        )
+      )
     )
     assert(status.contains("\"indexType\":\"range-blocks\""))
     assert(status.contains("\"artifactBytes\":1024"))
+    assert(status.contains("\"ingest\""))
+    assert(status.contains("\"lastSnapshotId\":7"))
     val error = LookupJson.renderError("unknown_snapshot", "no such snapshot")
     assert(error.contains("\"code\":\"unknown_snapshot\""))
     assert(error.contains("\"message\":\"no such snapshot\""))

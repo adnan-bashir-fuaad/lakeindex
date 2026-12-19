@@ -49,8 +49,9 @@ make bench-quick                      # full evaluation; hard deadline 27 min, c
 make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never customer data
 # bench-quick needs user-supplied TPC-H queries; see bench/tpch-sf1-quick/queries/README.md
 
-# --- local sidecar-index experiment (no infra; Phase 8, not the 30-min bench contract) ---
+# --- local sidecar/agentic evaluation profiles (no infra; not the 30-min bench contract) ---
 make index-experiment
+make bench-agentic                    # agentic probe trace over HTTP lookup service + gates
 
 # --- CLI (after `sbt controlPlane/stage` there is a ./lakeindex launcher; prefer it over sbt run) ---
 ./lakeindex sync --catalog polaris --namespace bench_base
@@ -58,9 +59,10 @@ make index-experiment
 ./lakeindex advisor plan --workload bench/tpch-sf1-quick/workload.yaml \
                          --policy bench/tpch-sf1-quick/policy.yaml --dry-run
 ./lakeindex index build --catalog polaris --namespace bench_base
+./lakeindex index watch --catalog polaris --namespace bench_base --interval-seconds 30
 ./lakeindex index status --namespace bench_base
 ./lakeindex index lookup --request request.json
-./lakeindex index serve --host 127.0.0.1 --port 8092
+./lakeindex index serve --host 127.0.0.1 --port 8092 [--max-concurrent-requests 8]
 ```
 
 CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
@@ -68,9 +70,10 @@ sidecar index actions + guidance (no data rewrites unless a policy sets
 `recommend_rewrites: true`; the TPC-H benchmark profile opts in); `index build` writes only
 derived sidecar artifacts under the LakeIndex prefix plus registry rows and never commits,
 rewrites or deletes Iceberg data files; `index serve` exposes the engine-neutral lookup/synopsis
-protocol v1 over HTTP; `bench clean` is explicit. Sidecar storage needs LakeIndex-owned S3
-credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`; static-mode or local RustFS fallback);
-table-vended Polaris credentials are table-scoped and cannot access the `_lakeindex` prefix.
+protocol v1 over HTTP (`LAKEINDEX_LOOKUP_TOKEN` enables optional bearer auth); `bench clean` is
+explicit. Sidecar storage needs LakeIndex-owned S3 credentials
+(`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`; static-mode or local RustFS fallback); table-vended
+Polaris credentials are table-scoped and cannot access the `_lakeindex` prefix.
 
 Note on the pre-existing CLI contract: `maintenance apply --plan <PLAN_ID> --confirm` was listed
 from Phase 0a but was never wired into `lakeindex-control-plane` (no `MaintenanceCommand`
@@ -111,6 +114,10 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
 - Spark dependencies only in `lakeindex-maintenance-spark`. Dependencies point inward to
   `lakeindex-model`; no cycles. Shared types move into the model module.
 - No ML in the advisor. No automatic partition-spec changes. No immediate file cleanup after rewrite.
+- Agentic telemetry stays literal-free: probe/session IDs and intent are bounded labels;
+  lookup telemetry stores predicate shape + SHA-256 hash only; never persist raw briefs,
+  literals or predicates. Lookup auth tokens (`LAKEINDEX_LOOKUP_TOKEN`) are never logged or
+  echoed.
 - Licensing (Phase L, §9): never add a dependency on the deny list (GPL, AGPL, SSPL, BSL/BUSL,
   Commons Clause, any NonCommercial license; LGPL only if dynamically linked and approved by the
   user) — re-run `make license-check` in the same change; never paste third-party code, queries,

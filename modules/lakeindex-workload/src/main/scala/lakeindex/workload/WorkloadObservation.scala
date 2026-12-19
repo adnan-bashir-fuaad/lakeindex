@@ -55,5 +55,7 @@ final case class QueryObservation(
     queryEndTime: Instant,
     observedAt: Instant,
     probePhase: Option[ProbePhase] = None,
-    probeIntent: Option[String] = None
+    probeIntent: Option[String] = None,
+    probeId: Option[String] = None,
+    sessionId: Option[String] = None
 )

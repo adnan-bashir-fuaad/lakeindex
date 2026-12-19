@@ -102,7 +102,9 @@ object TrinoEventDecoder {
               queryEndTime = endTime,
               observedAt = observedAt,
               probePhase = annotation._1,
-              probeIntent = annotation._2
+              probeIntent = annotation._2,
+              probeId = annotation._3,
+              sessionId = annotation._4
             )
           } yield DecodedEvent.Completed(observation)
       }
@@ -114,7 +116,10 @@ object TrinoEventDecoder {
     */
   private def decodeProbeAnnotation(
       root: JsonNode
-  ): Either[TelemetryError, (Option[ProbePhase], Option[String])] = {
+  ): Either[
+    TelemetryError,
+    (Option[ProbePhase], Option[String], Option[String], Option[String])
+  ] = {
     val phase = text(root, "probePhase") match {
       case None => Right(None)
       case Some(raw) =>
@@ -130,10 +135,18 @@ object TrinoEventDecoder {
       case Some(_) =>
         Left(TelemetryError.MalformedEvent("invalid probeIntent"))
     }
+    def identifier(field: String): Either[TelemetryError, Option[String]] =
+      text(root, field) match {
+        case None                                              => Right(None)
+        case Some(raw) if ProbeAnnotation.validIdentifier(raw) => Right(Some(raw))
+        case Some(_) => Left(TelemetryError.MalformedEvent(s"invalid $field"))
+      }
     for {
       parsedPhase <- phase
       parsedIntent <- intent
-    } yield (parsedPhase, parsedIntent)
+      parsedProbeId <- identifier("probeId")
+      parsedSessionId <- identifier("sessionId")
+    } yield (parsedPhase, parsedIntent, parsedProbeId, parsedSessionId)
   }
 
   private def eventEndTime(root: JsonNode, observedAt: Instant): Either[TelemetryError, Instant] =

@@ -126,4 +126,40 @@ final class LookupHttpServerSpec extends AnyFunSuite {
       assert(status.body().contains("\"range-blocks\""))
     } finally server.close()
   }
+
+  test("optional bearer auth rejects missing or wrong tokens before handling requests") {
+    val server = new LookupHttpServer(
+      new StubService,
+      new StubStatus,
+      LookupServerSettings(
+        "127.0.0.1",
+        0,
+        httpThreads = 2,
+        authToken = Some("test-agent-token")
+      ),
+      log = _ => ()
+    )
+    val address = server.start().fold(error => fail(error.message), identity)
+    val client = HttpClient.newHttpClient()
+    val url = s"http://127.0.0.1:${address.getPort}/v1/lookup"
+    val body =
+      """{"table":"ns.tbl","snapshotId":7,"predicate":{"fieldId":1,"op":"eq","literal":{"type":"int","value":3}}}"""
+    def post(auth: Option[String]): HttpResponse[String] = {
+      val builder = HttpRequest
+        .newBuilder(URI.create(url))
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+      auth.foreach(token => builder.header("Authorization", s"Bearer $token"))
+      client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+    }
+    try {
+      val missing = post(None)
+      assert(missing.statusCode() == 401)
+      assert(missing.body().contains("unauthorized"))
+      assert(!missing.body().contains("test-agent-token"))
+      assert(post(Some("wrong-token")).statusCode() == 401)
+      assert(post(Some("test-agent-token")).statusCode() == 200)
+      assert(!server.toString.contains("test-agent-token"))
+    } finally server.close()
+  }
 }

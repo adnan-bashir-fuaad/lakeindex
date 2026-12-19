@@ -69,7 +69,17 @@ The pipeline (steps driven by the `./lakeindex` CLI):
    claimed yet; stock Trino stays the baseline.
 6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation with
    result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report; the
-   separate `make index-experiment` runs a local, no-infrastructure sidecar experiment.
+   separate `make index-experiment` runs a local, no-infrastructure sidecar experiment and
+   `make bench-agentic` runs the separate agentic probe-trace evaluation profile (HTTP lookup
+   service, cache/redundancy, fallback, truncation, snapshot isolation, auth and concurrency
+   gates; not part of the 30-minute contract).
+7. **Freshness/probe telemetry** — `index watch` (optional polling scheduler) or external
+   triggers keep ingest current; `index status`/`GET /v1/status` expose last snapshot/time and
+   ingest counts; `lookup_probe_events` records literal-free predicate shapes, coverage and
+   cache outcomes, while `workload_query_events` carries optional bounded probe/session labels.
+   Lookup endpoints support optional bearer auth (`LAKEINDEX_LOOKUP_TOKEN`) and bounded
+   concurrency; arbitrary branch/tag/time-travel snapshots resolve membership read-only from the
+   catalog when inventory has not walked them.
 
 ### Iceberg correctness (non-negotiable)
 
@@ -106,6 +116,14 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   row-group-chunk granularity in v1; a real-stack seeded Polaris/RustFS lookup IT and full
   SF1/SF10/taxi/wide-table/equality/object-store-latency sensitivity measurements are open
   items; `make bench-quick` was not re-run for this change.
+- **Agentic workload extension (Phase 8, 2026-12-19):** bounded probe/session identifiers and
+  lookup probe telemetry (literal-free predicate shape/hash, coverage, cache hit, latency) in
+  migration V5; branch/tag/time-travel snapshot membership resolved read-only from the catalog
+  when inventory has not walked it; ingest freshness in `index status`/`GET /v1/status`;
+  `index watch` polling scheduler and manual triggers; optional bearer auth
+  (`LAKEINDEX_LOOKUP_TOKEN`) and `--max-concurrent-requests`; separate `make bench-agentic`
+  evaluation profile with deterministic trace, HTTP lookup/synopsis exercise, auth, cache/
+  redundancy, fallback, truncation, snapshot-isolation, false-negative and concurrency gates.
 - **Later:** engine adapters (Trino plugin / DuckDB extension) and a manual maintenance CLI
   (the previously documented `maintenance apply` command does not exist; manual rewrites use
   the maintenance backend classes / `SortedLayoutPrep`).
@@ -157,10 +175,16 @@ After `sbt controlPlane/stage` there is a `./lakeindex` launcher (prefer it over
                          --policy bench/tpch-sf1-quick/policy.yaml --dry-run
 ./lakeindex index build --catalog polaris --namespace bench_base \
                         [--fields 1,2] [--types range-blocks,xray,synopsis,bloom-blocks]
+./lakeindex index watch --catalog polaris --namespace bench_base --interval-seconds 30
 ./lakeindex index status --namespace bench_base
 ./lakeindex index lookup --request request.json
-./lakeindex index serve --host 127.0.0.1 --port 8092
+./lakeindex index serve --host 127.0.0.1 --port 8092 [--max-concurrent-requests 8]
 ```
+
+`index serve` reads an optional bearer token from `LAKEINDEX_LOOKUP_TOKEN`; `index status` and
+`GET /v1/status` include ingest freshness (last snapshot/time, counts, bytes read).
+`make bench-agentic` runs the separate agentic evaluation profile; the 30-minute `bench-quick`
+budget is unchanged.
 
 Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
 sidecar index actions + guidance (data rewrites are off by default; the TPC-H benchmark policy
@@ -181,8 +205,9 @@ A lookup request is a small JSON document, for example:
 The response carries `coverage` (`totalFiles`, `indexedFiles`, `fallbackFiles`, `prunedFiles`,
 `complete`), `candidates` (file + `rowRanges` + `byteRanges` + `fallback`) and `truncated`.
 Exit/interoperability notes: `index lookup` needs PostgreSQL + Polaris/S3 configuration; the
-snapshot must be present in the LakeIndex inventory (`sync`); artifacts are read from the
-object-store prefix recorded in the registry. Sidecar reads/writes use LakeIndex-owned S3
+snapshot must be present in the LakeIndex inventory (`sync`) or resolvable from the catalog
+(branch/tag/time-travel); artifacts are read from the object-store prefix recorded in the
+registry. Sidecar reads/writes use LakeIndex-owned S3
 credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`, static-mode, or the local RustFS fallback
 when unset) because table-vended Polaris credentials are scoped to the table location and cannot
 access the separate `_lakeindex` prefix; `LAKEINDEX_INDEX_PREFIX` optionally overrides the prefix. `make index-experiment` runs the local

@@ -57,9 +57,26 @@ final case class IndexStatusRow(
   * is LakeIndex operational state only: Iceberg stays authoritative and a missing or stale row
   * simply means a lookup falls back to a normal scan.
   */
+final case class IndexIngestSummary(
+    tableUuid: TableUuid,
+    namespace: String,
+    tableName: String,
+    lastSnapshotId: Option[SnapshotId],
+    lastIngestedAt: Instant,
+    filesConsidered: Long,
+    filesIndexed: Long,
+    filesFailed: Long,
+    artifactsWritten: Long,
+    bytesRead: Long
+)
+
 /** Read-only registry status surface used by the HTTP service. */
 trait IndexStatusSource {
   def status(namespace: Option[String]): Either[MetadataError, Vector[IndexStatusRow]]
+
+  /** Freshness summary; default empty for lightweight test surfaces. */
+  def ingestStatus(namespace: Option[String]): Either[MetadataError, Vector[IndexIngestSummary]] =
+    Right(Vector.empty)
 }
 
 final class IndexRegistryDao(pool: BoundedConnectionPool) extends IndexStatusSource {
@@ -127,8 +144,9 @@ final class IndexRegistryDao(pool: BoundedConnectionPool) extends IndexStatusSou
       }
     }
 
-  /** Coverage for one inventory snapshot. `None` means the snapshot is unknown to the inventory;
-    * callers must not treat that as "no files" (the lookup protocol answers unknown_snapshot).
+  /** Coverage for one inventory snapshot. `None` means the inventory has no walked membership for
+    * this snapshot (unknown, or a branch/tag/time-travel snapshot); the caller resolves membership
+    * through the catalog and builds file rows from immutable registry artifacts.
     */
   def coverageForSnapshot(
       tableUuid: TableUuid,
@@ -199,15 +217,17 @@ final class IndexRegistryDao(pool: BoundedConnectionPool) extends IndexStatusSou
                   )
                 }
               }
-              files.toVector.map { case (path, (sizeBytes, recordCount, artifacts)) =>
-                SnapshotFileArtifact(
-                  DataFileId(path),
-                  sizeBytes,
-                  recordCount,
-                  artifacts.toVector
-                )
+              val fileRows = files.toVector.map {
+                case (path, (sizeBytes, recordCount, artifacts)) =>
+                  SnapshotFileArtifact(
+                    DataFileId(path),
+                    sizeBytes,
+                    recordCount,
+                    artifacts.toVector
+                  )
               }
-            }.map(Some(_))
+              if (fileRows.isEmpty) None else Some(fileRows)
+            }
       } yield coverage
     }
 
@@ -292,6 +312,43 @@ final class IndexRegistryDao(pool: BoundedConnectionPool) extends IndexStatusSou
             indexType = result.getString(3),
             artifacts = result.getLong(4),
             artifactBytes = result.getLong(5)
+          )
+        }
+        builder.result()
+      }
+    }
+
+  override def ingestStatus(
+      namespace: Option[String]
+  ): Either[MetadataError, Vector[IndexIngestSummary]] =
+    pool.withConnection("ingestStatus") { connection =>
+      val where = namespace.map(_ => "WHERE t.namespace = ?").getOrElse("")
+      query(
+        connection,
+        s"""SELECT i.table_uuid, COALESCE(t.namespace, '(unknown)') AS ns,
+           |       COALESCE(t.table_name, i.table_uuid::text) AS tbl,
+           |       i.last_snapshot_id, i.last_ingested_at, i.files_considered, i.files_indexed,
+           |       i.files_failed, i.artifacts_written, i.bytes_read
+           |FROM index_ingest_state i
+           |LEFT JOIN iceberg_tables t ON t.table_uuid = i.table_uuid
+           |$where
+           |ORDER BY 2, 3, i.table_uuid""".stripMargin,
+        "ingestStatus",
+        statement => namespace.foreach(value => statement.setString(1, value))
+      ) { result =>
+        val builder = Vector.newBuilder[IndexIngestSummary]
+        while (result.next()) {
+          builder += IndexIngestSummary(
+            tableUuid = TableUuid(result.getObject(1, classOf[java.util.UUID])),
+            namespace = result.getString(2),
+            tableName = result.getString(3),
+            lastSnapshotId = optionalLong(result, 4).map(SnapshotId.apply),
+            lastIngestedAt = result.getTimestamp(5).toInstant,
+            filesConsidered = result.getLong(6),
+            filesIndexed = result.getLong(7),
+            filesFailed = result.getLong(8),
+            artifactsWritten = result.getLong(9),
+            bytesRead = result.getLong(10)
           )
         }
         builder.result()

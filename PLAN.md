@@ -25,8 +25,8 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   and README/CLAUDE updated; decisions D51–D57. New pure module `lakeindex-index` (shared
   conservative pruning/page-index types moved from `lakeindex-research`, artifact model,
   `LIXI` codec, bloom, builder, conservative lookup planner + snapshot-scoped LRU cache).
-  Registry migrations V3/V4 + `IndexRegistryDao` + incremental `IndexIngester` + CLI
-  `index build|status|lookup|serve`; advisor plan v2 emits `build-sidecar-index` actions and
+  Registry migrations V3–V5 + `IndexRegistryDao` + incremental `IndexIngester` + CLI
+  `index build|watch|status|lookup|serve`; advisor plan v2 emits `build-sidecar-index` actions and
   guidance by default, rewrites off by default (TPC-H bench policy is the sole legacy opt-in);
   optional bounded probe phase/intent annotations; local `make index-experiment` ran (numbers
   in Measurements log). Verified so far: unit suites, targeted metadata index ITs against live
@@ -38,7 +38,15 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   S3 writes use a LakeIndex-owned identity because table-vended Polaris credentials are
   table-scoped. Open items: real-dataset/wide-table/object-store measurements (8.8), manual
   maintenance CLI (8.9), engine adapter (8.10). `make bench-quick` and full `sbt itest` were
-  not re-run for this change (see `## Phase 8`).
+  not re-run for this change (see `## Phase 8`). **Agentic-workload extension (Phase 8
+  extension, items 8.11–8.14; decisions D58–D62):** probe/session identifiers in workload
+  telemetry (V5), literal-free `lookup_probe_events`, snapshot/branch catalog-membership
+  fallback, ingest freshness status + `index watch`, HTTP bearer auth (`LAKEINDEX_LOOKUP_TOKEN`)
+  and bounded concurrency, and the separate `make bench-agentic` first-party fixture trace
+  with correctness/fallback/isolation/concurrency gates. Verified: `sbt ci`, metadata
+  integration suite (11 tests incl. lookup telemetry and migration checks), and
+  `make bench-agentic` (all gates passed; numbers in Measurements log). Real-dataset agentic
+  runs, object-store latency and an engine adapter remain open (8.8/8.10).
 - White paper (Phase W, 2026-12-17): **G2 approved — Phase W complete**. Draft built at 8 pages
   (4,148 body words), visually checked; TeX Live build chosen because Tectonic is absent.
   `whitepaper/**` is annotated CC-BY-4.0 in `REUSE.toml`.
@@ -123,6 +131,9 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 | | Planned total | 24.0 min |
 | | Contingency → hard deadline | 27.0 min |
 | | Process margin → ceiling | 30.0 min |
+
+The separate `make bench-agentic` evaluation profile (Phase 8 extension) is **not** part of
+this 30-minute contract and does not alter these stages or budgets.
 
 ---
 
@@ -491,6 +502,36 @@ unchanged and its policy profile explicitly opts into legacy rewrite recommendat
   `maintenance apply --plan <PLAN_ID> --confirm` claims from docs (README/CLAUDE corrected in
   this change; the CLI itself is still absent).
 - [ ] 8.10 Engine adapter (separate from this MVP; see Phase 9).
+- [x] 8.11 Agentic probe telemetry: migration V5 adds nullable `probe_id`/`session_id` on
+  `workload_query_events` and `lookup_probe_events`; optional root-level event fields and lookup
+  request fields (`probeId`, `sessionId`) are validated bounded labels; lookup telemetry stores
+  literal-free predicate shape + SHA-256 hash, requested fields, outcome, coverage/fallback/
+  pruned/truncated counts, cache hit and latency (never literals); `IndexLookupEngine` records
+  through `LookupTelemetryDao`. Verify: `sbt "workload/test"` (probe decoding/invalid labels),
+  `sbt "controlPlane/test"` (request parsing/validation), and the live `lakeindex_itest`
+  `IndexRegistryItSpec` telemetry test passed 2026-12-19.
+- [x] 8.12 Branch/time-travel membership + freshness: `CatalogAdapter.loadSnapshotMembership`
+  (Polaris implementation walks a specific snapshot; inventory membership preferred when
+  present, otherwise lookup resolves membership read-only from the catalog and joins registry
+  artifacts by immutable file identity; snapshots absent from both are unknown); `index status`
+  / `GET /v1/status` include ingest state (last snapshot/time/counts/bytes); `index watch`
+  polling scheduler added as the freshness trigger (manual `index build`/external scheduler
+  remain valid). Verify: metadata index ITs (snapshot-without-membership returns None → catalog
+  fallback path), unit tests, and live CLI smoke (see measurements).
+- [x] 8.13 Lookup HTTP hardening: optional bearer auth via `LAKEINDEX_LOOKUP_TOKEN` (constant-time
+  comparison, 401 before parsing, token never echoed/logged), `--max-concurrent-requests`
+  admission limit (503 when saturated), bounded body/threads/timeouts. Verify:
+  `sbt "controlPlane/test"` — `LookupHttpServerSpec` auth test (missing/wrong/correct token,
+  no token leakage) and existing protocol tests pass.
+- [x] 8.14 Separate agentic evaluation profile (`make bench-agentic`):
+  `bench/agentic/agentic-workload.json` deterministic trace (metadata-exploration synopsis,
+  solution-formulation point/equality/range/IN/wide/fallback/truncation/other-snapshot probes,
+  redundant repeats) driven over the real HTTP lookup service + conservative planner on a
+  local fixture; gates for auth, HTTP 200, zero lookup false negatives, fallback, truncation,
+  snapshot-scoped cache isolation and concurrency; reports build/cache/latency/candidate/
+  coverage/concurrency metrics. Verify: `make bench-agentic` exit 0 and
+  `summary,all_gates_passed,true`; `AgenticWorkloadSpec` passes; `bench-quick` stages/budget
+  untouched.
 
 ## Phase 9 — Engine integration roadmap (no commitments)
 
@@ -962,6 +1003,11 @@ REUSE annotations, never comment headers.
 | D55 | Agentic workload model (Phase 8; user choice): derive probe signals from existing redacted Trino SQL telemetry (fingerprint execution counts, operator classes, engine bytes) with no ML; accept optional bounded annotations `probe_phase` (`metadata_exploration` \| `solution_formulation`) and `probe_intent` (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`) in the workload descriptor (`<id>.probe_phase`, `<id>.probe_intent`) and as optional root-level event fields (`probePhase`, `probeIntent`). Invalid labels reject the descriptor/event; annotations are persisted as nullable `probe_phase`/`probe_intent` columns (V4 migration), never contain literals, and flow into advisor evidence. Index-type choice is deterministic from operators (equality/IN → range-blocks + bloom-blocks + xray + synopsis; range → range-blocks + xray + synopsis; other → range-blocks + synopsis). No free-text briefs or probe submission API in this MVP | decided 2026-12-19 |
 | D56 | Plan v2 and policy keys (Phase 8): `OptimizationPlan.PlanVersion = 2` with generic `PlanAction` (`build-sidecar-index` / legacy `sort-rewrite`), `PlanGuidance`, deterministic ordering and SHA-256 plan ID over the whole body. `OptimizationPolicy`/strict loader add required keys `recommend_rewrites`, `sidecar_index_enabled`, `index_byte_budget`, `index_wall_clock_budget`, `min_expected_index_prune_fraction`, `max_indexed_fields_per_table`; loader still rejects unknown/missing/duplicate keys. Index cost model: benefit = amortization windows × attributed engine bytes × expected index prune fraction (file-level locality estimate; block geometry read at build time); build cost = conservative read-once `tableBytes`; sidecar storage heuristic 2 % of data bytes (documented; measured page index overhead ~0.11 %); lookup memory not modeled in bytes; unknowns/assumptions recorded, confidence medium only when bounds/bytes complete; no sort-conflict/rewrite-amplification penalty; index budgets gate actions; `max_indexed_fields_per_table` caps fields per table | decided 2026-12-19 |
 | D57 | Benchmark separation (Phase 8): the 30-minute `make bench-quick` contract, stages and budget table (ARCHITECTURE §10.6, `PLAN.md` Evaluation contract) are unchanged; its policy keeps legacy rewrites via D53. A new out-of-band `make index-experiment` (`IndexExperimentMain`, no infrastructure, local fixture) measures sidecar build reads/bytes/latency, candidate sets and exact-row no-false-negatives. Measurements log records only executed fixture numbers and marks object-store latency `unavailable` (local filesystem has no RTT); it is not an SF1/SF10/taxi benchmark. Real-dataset, wide-table, equality-heavy, object-store sensitivity and QPS measurements remain open (8.8); no `bench-quick` run was executed for this change | decided 2026-12-19 |
+| D58 | Agentic telemetry model (Phase 8 extension, 2026-12-19; arXiv:2509.00997v2): probes are identified by bounded `probe_id`/`session_id` labels plus optional `probe_phase`/`probe_intent`; event root fields and lookup request JSON accept them, validated by `ProbeAnnotation` regex and persisted as nullable columns (V5: `workload_query_events` extensions and new `lookup_probe_events`). Lookup telemetry records predicate shape (field IDs/operators/literal kinds) and its SHA-256 hash, requested fields, outcome/error code, coverage/fallback/pruned/truncated counts, cache hit and latency; it never stores literals, raw predicates or free-text briefs. No probe submission API or semantic cache in this change; Trino events remain the SQL source of truth and lookup telemetry is the service-side trace | decided 2026-12-19 |
+| D59 | Snapshot/branch membership and freshness (Phase 8 extension): lookup prefers inventory snapshot membership (`iceberg_snapshot_files`); when inventory has no walked membership for the requested snapshot (branch, tag, historical), it resolves membership read-only through `CatalogAdapter.loadSnapshotMembership` (Polaris walks the specific snapshot's manifests) and joins immutable registry artifacts by file identity. `IndexRegistryDao.coverageForSnapshot` returns None when no membership rows exist so this fallback is reachable; snapshot-scoped cache keys remain unchanged. `index watch` is an optional polling scheduler (default 30 s; interval/iterations bounded) alongside manual `index build`/external triggers; `index status` and `GET /v1/status` expose ingest freshness (`lastSnapshotId`, `lastIngestedAt`, counts, bytes read). Orphan cleanup and cross-branch GC remain open | decided 2026-12-19 |
+| D60 | Lookup HTTP hardening (Phase 8 extension): optional bearer auth via `LAKEINDEX_LOOKUP_TOKEN` in `index serve`; missing/invalid token returns 401 before request parsing using constant-time comparison; token is never logged or included in responses/settings `toString`. Admission bounded by `--max-concurrent-requests` (default 8; 503 saturated) on top of fixed threads, request-body cap and request timeouts. Single-process; no per-tenant isolation yet (documented local/dev constraint) | decided 2026-12-19 |
+| D61 | Agentic evaluation pipeline separation (Phase 8 extension): `make bench-agentic` runs `AgenticEvaluationMain` in `lakeindex-benchmark`, independent of the 30-minute `bench-quick` contract and budget. Deterministic trace `bench/agentic/agentic-workload.json` (resource/config, not source-embedded predicates) drives the real HTTP lookup/synopsis protocol and `LookupPlanner`/`LookupCache` on a local fixture for metadata-exploration and solution-formulation probes, redundancy, fallback, satisficing truncation, other-snapshot isolation and concurrency. Hard gates: auth required, all HTTP 200, zero false negatives (non-truncated exact-row evaluation), fallback, truncation, snapshot isolation, concurrency. Reports build/cache/latency/candidate/coverage/QPS metrics; local filesystem has no object-store RTT and no engine adapter exists, so this is planner/HTTP-level evidence, not a query-time engine benchmark or paper-grade measurement | decided 2026-12-19 |
+| D62 | First-party-only fixture trace (Phase 8 extension): `bench/agentic/*.json` is first-party configuration (no TPC-H query text or third-party data); `REUSE.toml` annotates it Apache-2.0. The trace uses skewed fixture names to exercise block bloom pruning and includes 11 probes; `AgenticWorkloadSpec` validates parsing/malformed rejection and fixture completeness. Real-dataset agentic evidence (SF1/SF10/taxi/wide table, object-store latency sensitivity, QPS under real engine) remains Phase 8.8 open | decided 2026-12-19 |
 ## Measurements log
 Only measured values go here. Include date, git commit, container runtime and power/thermal state.
 | Metric | Value | Date | Commit |
@@ -1044,3 +1090,5 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Phase 8 local sidecar experiment (`make index-experiment`, fixture only, local filesystem; not `bench-quick`) | 10,000 rows / 117,159 B fixture; metadata-tier read estimate 9,083 B; bloom-tier column read 23,174 B; metadata build 78 ms, bloom build 37 ms; sidecar total 26,378 B (range-blocks 2,458; xray 2,136; synopsis 818; bloom-blocks 20,966); exact row evaluation vs lookup candidates: no false negatives on all 6 predicates (eq-point-day 1 matched / 1,000 candidate rows; in-two-days 2 / 400; range-1pct-day 100 / 1,000; eq-uncorrelated-name 20 / 9,400; range-amount 721 / 10,000; or-day-amount 10,000 / 10,000); lookup-plan median 23.8–51.4 µs; object-store RTT unavailable (local filesystem); in-process JVM planner, not the HTTP service; fixture writer emitted pages only for part of the row groups (others fell back to row-group blocks); no `bench-quick` re-run | 2026-12-19 | 2232443 + working tree |
 | Phase 8 live-stack CLI smoke (`bench_base.lineitem`, snapshot 7979119684100524528, 15 Trino-written files with no page indexes; local Polaris/RustFS/PostgreSQL, AC power) | `index build --fields 11,7 --types range-blocks,xray,synopsis`: 15 files indexed, 0 failed, 90 artifacts (30 range-blocks 7,620 B; 30 synopsis 7,320 B; 30 xray 7,350 B; total 22,290 B), metadata-tier read estimate 30,910 B, command wall 1.65 s incl. JVM/catalog (not a benchmark); rerun skipped 15 files / 0 artifacts; snapshot 7979119684100524528 unchanged on follow-up `sync`; `index lookup` indexed field 11 eq 1995-06-15: coverage 15/15 complete, 15 file candidates, 0 pruned, no page-index pruning (each file one row group covering the full date range); unindexed field 5: fallback 15/15, complete=false; `index serve` HTTP lookup/synopsis/status 200, unknown snapshot 404; `advisor plan` default no-op (min_table_bytes), temporary index-first policy: 5 build-sidecar-index actions + 3 guidance kinds, benchmark policy: 2 sort-rewrite actions. Sidecar write with table-vended credentials failed S3 403; LakeIndex-owned sidecar credentials fixed it | 2026-12-19 | 2232443 + working tree |
 | Phase 8 verification gates (`sbt ci`, `sbt evicted`, `make license-check`) | `sbt ci` exit 0: fmtCheck + headerCheckAll + compile + all unit suites (362 tests across modules: advisor 49, benchmark 96, parquet 50, workload 34, metadata 28, index 21, control-plane 18, research 17, remaining 49); `sbt evicted` exit 0 (existing pins; hadoop-client-api 3.4.2 selected by Spark over the 3.3.0 request of the new index module; no pinned artifact displaced); `make license-check` run against a temporary git index that includes the new files and the three deleted research files: 275 dependency rows, 266 accepted (3 empty-metadata allowlist, 9 first-party modules skipped), 0 rejected; 360 tracked files: 261 in-file SPDX, 93 via `REUSE.toml`, 6 legal texts, 2 `LicenseRef-*` resolved; OK. Against the unstaged working tree the file-coverage step fails only because the three deleted research files remain in git's real index until staged | 2026-12-19 | 2232443 + working tree |
+| Phase 8 agentic evaluation profile (`make bench-agentic`, first-party fixture, local filesystem, in-process HTTP lookup service; not `bench-quick`) | 5,000 rows / 51,621 B fixture; 11 artifacts; metadata read estimate 5,157 B + bloom data read 5,081 B; metadata build 69 ms, bloom build 28 ms; sidecar total 14,537 B (bloom 10,814; range 1,488; synopsis 621; xray 1,614). Probes: point-day candidate 500 rows / 4,544 B, no false negatives; redundant-point-day 8 cache hits / 0 misses; equality-name bloom 500 rows / 4,536 B; unindexed field fallback 1 file (5,000 rows); satisficing truncation `truncated=true`, 0 candidate rows; other-snapshot isolation OK; concurrency 100 requests, 0 HTTP failures, 20 ms wall, 4,984.890 req/s, 100 cache hits; all gates passed | 2026-12-19 | 09d4ec6 + working tree |
+| Phase 8 agentic extension verification gates (`sbt ci`, `metadata/itestOnly`, `make bench-agentic`, `make license-check`) | `sbt ci` exit 0 (fmtCheck + headerCheckAll + compile + all unit suites; 367 tests); `metadata/itestOnly` 11 tests passed against live Polaris/RustFS/PostgreSQL (incl. `IndexRegistryItSpec` lookup-telemetry test, `IndexIngesterItSpec`, and `PostgresPersistenceItSpec` after deriving expected migration versions from `Migrations.all`); `make bench-agentic` exit 0 with all gates true; `make license-check` via temporary git index: 275 dependency rows, 266 accepted (3 allowlist, 9 first-party skipped), 0 rejected; 368 tracked files: 267 in-file SPDX, 95 via `REUSE.toml`, 6 legal texts, 2 `LicenseRef-*` resolved; OK. `sbt evicted` not run (no dependency changes); `make bench-quick` and full `sbt itest` not run | 2026-12-19 | 09d4ec6 + working tree |

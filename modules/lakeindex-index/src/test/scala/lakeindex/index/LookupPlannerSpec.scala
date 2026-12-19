@@ -240,6 +240,18 @@ final class LookupPlannerSpec extends AnyFunSuite {
     assert(limited.candidates.size == 1)
   }
 
+  test("predicate shape omits literal values for safe telemetry") {
+    val first = LookupExpr.Cmp(Comparison(f1, ComparisonOp.Eq, Literal.IntLit(1)))
+    val second = LookupExpr.Cmp(Comparison(f1, ComparisonOp.Eq, Literal.IntLit(999)))
+    assert(LookupExpr.shape(first) == "f1=int")
+    assert(LookupExpr.shape(first) == LookupExpr.shape(second))
+    assert(!LookupExpr.shape(first).contains("999"))
+    val in = LookupExpr.In(f1, Vector(Literal.IntLit(1), Literal.LongLit(2L)))
+    assert(LookupExpr.shape(in) == "f1 in (int,long)")
+    val nested = LookupExpr.And(Vector(first, LookupExpr.Or(Vector(second))))
+    assert(LookupExpr.shape(nested) == "(f1=int AND (f1=int))")
+  }
+
   test("the lookup cache is bounded and evicts the oldest entry") {
     val cache = new LookupCache(maxEntries = 2)
     val uuid = TableUuid.random()

@@ -53,6 +53,12 @@ path = "paper/cidr-2027.cls"
 SPDX-FileCopyrightText = "ACM"
 SPDX-License-Identifier = "LicenseRef-CIDR-2027-CLS"
 
+# Agentic benchmark workload descriptor (JSON cannot carry comments).
+[[annotations]]
+path = "bench/agentic/*.json"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "Apache-2.0"
+
 # Benchmark report goldens are benchmark result data (D46).
 [[annotations]]
 path = "modules/lakeindex-benchmark/src/test/resources/reports/**"

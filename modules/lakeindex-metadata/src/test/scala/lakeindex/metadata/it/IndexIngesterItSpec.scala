@@ -174,6 +174,11 @@ final class IndexIngesterItSpec extends AnyFunSuite {
         info: TableInfo
     ): Either[CatalogError, Option[CurrentSnapshot]] = Right(snapshot)
     override def tableIO(info: TableInfo): Either[CatalogError, FileIO] = Right(io)
+    override def loadSnapshotMembership(
+        info: TableInfo,
+        snapshotId: SnapshotId
+    ): Either[CatalogError, Option[FileMembership]] =
+      Right(snapshot.filter(_.snapshot.snapshotId == snapshotId).map(_.membership))
     override def close(): Unit = ()
   }
 

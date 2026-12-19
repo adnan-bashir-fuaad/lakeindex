@@ -37,6 +37,24 @@ object LookupExpr {
     case And(terms) => terms.map(canonical).mkString("(", " AND ", ")")
     case Or(terms)  => terms.map(canonical).mkString("(", " OR ", ")")
   }
+
+  /** Literal-free predicate shape for telemetry and redundant-probe correlation. */
+  def shape(expr: LookupExpr): String = expr match {
+    case Cmp(c) => s"f${c.fieldId.value}${c.opText}${literalKind(c.literal)}"
+    case In(fieldId, literals) =>
+      s"f${fieldId.value} in (${literals.map(literalKind).distinct.sorted.mkString(",")})"
+    case And(terms) => terms.map(shape).mkString("(", " AND ", ")")
+    case Or(terms)  => terms.map(shape).mkString("(", " OR ", ")")
+  }
+
+  private def literalKind(literal: Literal): String = literal match {
+    case _: Literal.IntLit       => "int"
+    case _: Literal.LongLit      => "long"
+    case _: Literal.DoubleLit    => "double"
+    case _: Literal.DateLit      => "date"
+    case _: Literal.TimestampLit => "timestamp"
+    case _: Literal.BytesLit     => "bytes"
+  }
 }
 
 final case class FieldIndexes(

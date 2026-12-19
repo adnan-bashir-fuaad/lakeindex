@@ -6,7 +6,14 @@ package lakeindex.controlplane
 import java.io.ByteArrayOutputStream
 import java.net.{BindException, InetSocketAddress}
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.{ExecutorService, Executors, RejectedExecutionException, ThreadFactory}
+import java.security.MessageDigest
+import java.util.concurrent.{
+  ExecutorService,
+  Executors,
+  RejectedExecutionException,
+  Semaphore,
+  ThreadFactory
+}
 
 import com.sun.net.httpserver.{HttpExchange, HttpHandler, HttpServer}
 
@@ -18,11 +25,18 @@ final case class LookupServerSettings(
     host: String,
     port: Int,
     maxBodyBytes: Int = 1024 * 1024,
-    httpThreads: Int = 4
+    httpThreads: Int = 4,
+    maxConcurrentRequests: Int = 8,
+    authToken: Option[String] = None
 ) {
   require(port >= 0 && port <= 65535, "port must be in [0, 65535]")
   require(maxBodyBytes > 0, "maxBodyBytes must be positive")
   require(httpThreads >= 1, "httpThreads must be at least 1")
+  require(maxConcurrentRequests >= 1, "maxConcurrentRequests must be at least 1")
+  override def toString: String =
+    s"LookupServerSettings(host=$host, port=$port, maxBodyBytes=$maxBodyBytes, " +
+      s"httpThreads=$httpThreads, maxConcurrentRequests=$maxConcurrentRequests, " +
+      s"authToken=${if (authToken.isDefined) "configured" else "disabled"})"
 }
 
 sealed trait LookupServerError extends Product with Serializable {
@@ -62,6 +76,8 @@ final class LookupHttpServer(
       }
     }
   )
+
+  private val inFlight = new Semaphore(settings.maxConcurrentRequests)
 
   @volatile private var server: HttpServer = _
 
@@ -172,14 +188,27 @@ final class LookupHttpServer(
           case Left(error) =>
             respondError(exchange, 500, "service_failure", error.detail)
           case Right(rows) =>
-            respondJson(exchange, 200, LookupJson.renderStatus(rows))
+            registry.ingestStatus(namespace) match {
+              case Left(error) =>
+                respondError(exchange, 500, "service_failure", error.detail)
+              case Right(ingest) =>
+                respondJson(exchange, 200, LookupJson.renderStatus(rows, ingest))
+            }
         }
       }
     }
 
   private def handle(exchange: HttpExchange)(body: () => Unit): Unit =
-    try body()
-    catch {
+    try {
+      if (!authorized(exchange)) {
+        respondError(exchange, 401, "unauthorized", "missing or invalid bearer token")
+      } else if (!inFlight.tryAcquire()) {
+        respondError(exchange, 503, "overloaded", "the lookup service is busy")
+      } else {
+        try body()
+        finally inFlight.release()
+      }
+    } catch {
       case rejection: RejectedExecutionException =>
         respondError(exchange, 503, "overloaded", "the lookup service is busy")
       case NonFatal(error) =>
@@ -192,6 +221,18 @@ final class LookupHttpServer(
     } finally {
       try exchange.close()
       catch { case NonFatal(_) => () }
+    }
+
+  private def authorized(exchange: HttpExchange): Boolean =
+    settings.authToken match {
+      case None => true
+      case Some(expected) =>
+        val header = Option(exchange.getRequestHeaders.getFirst("Authorization")).getOrElse("")
+        val prefix = "Bearer "
+        header.startsWith(prefix) && MessageDigest.isEqual(
+          header.substring(prefix.length).getBytes(StandardCharsets.UTF_8),
+          expected.getBytes(StandardCharsets.UTF_8)
+        )
     }
 
   private def readBody(exchange: HttpExchange): Either[String, Array[Byte]] = {

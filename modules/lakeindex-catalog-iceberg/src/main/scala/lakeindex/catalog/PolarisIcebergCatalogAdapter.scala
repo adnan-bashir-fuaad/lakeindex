@@ -245,6 +245,43 @@ final class PolarisIcebergCatalogAdapter(
     }
   }
 
+  override def loadSnapshotMembership(
+      info: TableInfo,
+      snapshotId: SnapshotId
+  ): Either[CatalogError, Option[FileMembership]] = {
+    val operation = s"loadSnapshotMembership ${info.ref.qualified} ${snapshotId.value}"
+    withDeadline(operation, callDeadline()) { deadline =>
+      val table = catalog.loadTable(TableIdentifier.of(info.ref.namespace, info.ref.name))
+      val metadata = tableMetadata(table)
+      requireSameTable(operation, info, metadata)
+      Option(metadata.snapshot(snapshotId.value)) match {
+        case None => None
+        case Some(snapshot) =>
+          val io = table.io()
+          val manifests =
+            readOrFail(operation, deadline)(snapshot.allManifests(io).asScala.toVector)
+          val specsById =
+            metadata.specsById().asScala.map { case (id, spec) => id.intValue() -> spec }.toMap
+          val dataRecords = manifests
+            .filter(_.content() == ManifestContent.DATA)
+            .flatMap(manifest => readManifest(operation, deadline, manifest, specsById, io, info))
+          val deleteRecords = manifests
+            .filter(_.content() == ManifestContent.DELETES)
+            .flatMap(manifest =>
+              readDeleteManifest(operation, deadline, manifest, specsById, io, info)
+            )
+          val manifestBytes = manifests.iterator.map(_.length()).sum
+          val listBytes = readOrFail(operation, deadline)(
+            io.newInputFile(snapshot.manifestListLocation()).getLength
+          )
+          val dataSorted = dataRecords.sortBy(_.path)
+          val deleteSorted = deleteRecords.sortBy(_.path)
+          assertDistinct(operation, dataSorted ++ deleteSorted)
+          Some(FileMembership(dataSorted, deleteSorted, listBytes, manifestBytes))
+      }
+    }
+  }
+
   override def tableIO(info: TableInfo): Either[CatalogError, FileIO] = {
     val operation = s"tableIO ${info.ref.qualified}"
     withDeadline(operation, callDeadline()) { _ =>

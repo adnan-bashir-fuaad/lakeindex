@@ -140,6 +140,16 @@ trait CatalogAdapter extends AutoCloseable {
   /** Walk the current snapshot's manifests. `None` when the table has no snapshot yet. */
   def loadCurrentSnapshot(info: TableInfo): Either[CatalogError, Option[CurrentSnapshot]]
 
+  /** Walk one specific snapshot's manifests (branch, tag or historical snapshot).
+    *
+    * Used read-only by lookup when an agent asks for a snapshot that inventory sync did not walk.
+    * `None` means the snapshot is no longer present in table metadata.
+    */
+  def loadSnapshotMembership(
+      info: TableInfo,
+      snapshotId: SnapshotId
+  ): Either[CatalogError, Option[FileMembership]]
+
   /** FileIO configured for the table's data location. Used by the sidecar index ingester to read
     * data files and write LakeIndex-owned sidecar artifacts under a separate prefix. The adapter
     * itself never commits, rewrites or deletes table files.

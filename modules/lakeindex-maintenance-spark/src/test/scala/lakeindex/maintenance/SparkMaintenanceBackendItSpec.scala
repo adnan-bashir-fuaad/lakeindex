@@ -567,6 +567,11 @@ final class SparkMaintenanceBackendItSpec extends AnyFunSuite with BeforeAndAfte
         }
         override def tableIO(info: TableInfo) =
           env.adapter.tableIO(info)
+        override def loadSnapshotMembership(
+            info: TableInfo,
+            snapshotId: SnapshotId
+        ): Either[CatalogError, Option[lakeindex.catalog.FileMembership]] =
+          env.adapter.loadSnapshotMembership(info, snapshotId)
         override def close(): Unit = ()
       }
       val cancellingBackend = new SparkMaintenanceBackend(spark, cancellingAdapter)

@@ -4,6 +4,7 @@
 package lakeindex.controlplane
 
 import java.io.ByteArrayOutputStream
+import java.time.Instant
 
 import scala.util.control.NonFatal
 
@@ -11,7 +12,12 @@ import org.apache.iceberg.io.FileIO
 
 import lakeindex.catalog.{CatalogAdapter, TableInfo, TableRef}
 import lakeindex.index._
-import lakeindex.metadata.persistence.{IndexRegistryDao, SnapshotFileArtifact}
+import lakeindex.metadata.persistence.{
+  IndexRegistryDao,
+  LookupProbeEvent,
+  LookupTelemetrySink,
+  SnapshotFileArtifact
+}
 import lakeindex.model.{DataFileId, FieldId, IndexFormatVersion, SnapshotId, TableUuid}
 
 sealed trait LookupServiceError extends Product with Serializable {
@@ -58,7 +64,11 @@ final case class LookupServiceRequest(
     expression: LookupExpr,
     fields: Vector[FieldId],
     maxBlocks: Option[Int],
-    maxBytes: Option[Long]
+    maxBytes: Option[Long],
+    phase: Option[String] = None,
+    intent: Option[String] = None,
+    probeId: Option[String] = None,
+    sessionId: Option[String] = None
 )
 
 final case class LookupServiceResponse(
@@ -105,51 +115,59 @@ final class IndexLookupEngine(
     resultCache: LookupCache = new LookupCache(),
     maxArtifactBytes: Int = 64 * 1024 * 1024,
     artifactCacheEntries: Int = 256,
-    sidecarIO: Option[FileIO] = None
+    sidecarIO: Option[FileIO] = None,
+    telemetry: Option[LookupTelemetrySink] = None
 ) extends LookupService {
 
   private val artifactCache =
     new java.util.LinkedHashMap[String, IndexArtifact](16, 0.75f, true)
 
-  def lookup(request: LookupServiceRequest): Either[LookupServiceError, LookupServiceResponse] =
-    for {
-      _ <- validateLimits(request.maxBlocks, request.maxBytes)
-      info <- resolve(request.table, request.tableUuid)
-      coverage <- loadCoverage(info.tableUuid, request.snapshotId)
-      response <- coverage match {
-        case None => Left(LookupServiceError.UnknownSnapshot(request.snapshotId))
-        case Some(files) =>
-          val signature = artifactSignature(files)
-          val cacheKey = LookupCacheKey.from(
-            tableUuid = info.tableUuid,
-            snapshotId = request.snapshotId,
-            expr = request.expression,
-            requestedFields = request.fields,
-            maxBlocks = request.maxBlocks,
-            maxBytes = request.maxBytes,
-            artifactSignature = signature
-          )
-          resultCache.get(cacheKey) match {
-            case Some(cached) =>
-              Right(LookupServiceResponse(info.tableUuid, request.snapshotId, cached))
-            case None =>
-              for {
-                io <- sidecarFileIO(info)
-                lookupFiles <- loadLookupFiles(info.tableUuid, files, io)
-              } yield {
-                val result = LookupPlanner.plan(
-                  request.expression,
-                  lookupFiles,
-                  request.fields,
-                  request.maxBlocks,
-                  request.maxBytes
-                )
-                resultCache.put(cacheKey, result)
-                LookupServiceResponse(info.tableUuid, request.snapshotId, result)
-              }
-          }
-      }
-    } yield response
+  def lookup(request: LookupServiceRequest): Either[LookupServiceError, LookupServiceResponse] = {
+    val startedNanos = System.nanoTime()
+    var cacheHit = false
+    val outcome =
+      for {
+        _ <- validateLimits(request.maxBlocks, request.maxBytes)
+        info <- resolve(request.table, request.tableUuid)
+        coverage <- coverageFor(info, request.snapshotId)
+        response <- coverage match {
+          case None => Left(LookupServiceError.UnknownSnapshot(request.snapshotId))
+          case Some(files) =>
+            val signature = artifactSignature(files)
+            val cacheKey = LookupCacheKey.from(
+              tableUuid = info.tableUuid,
+              snapshotId = request.snapshotId,
+              expr = request.expression,
+              requestedFields = request.fields,
+              maxBlocks = request.maxBlocks,
+              maxBytes = request.maxBytes,
+              artifactSignature = signature
+            )
+            resultCache.get(cacheKey) match {
+              case Some(cached) =>
+                cacheHit = true
+                Right(LookupServiceResponse(info.tableUuid, request.snapshotId, cached))
+              case None =>
+                for {
+                  io <- sidecarFileIO(info)
+                  lookupFiles <- loadLookupFiles(info.tableUuid, files, io)
+                } yield {
+                  val result = LookupPlanner.plan(
+                    request.expression,
+                    lookupFiles,
+                    request.fields,
+                    request.maxBlocks,
+                    request.maxBytes
+                  )
+                  resultCache.put(cacheKey, result)
+                  LookupServiceResponse(info.tableUuid, request.snapshotId, result)
+                }
+            }
+        }
+      } yield response
+    recordLookupTelemetry(request, outcome, cacheHit, (System.nanoTime() - startedNanos) / 1000L)
+    outcome
+  }
 
   def synopsis(
       table: TableRef,
@@ -159,7 +177,7 @@ final class IndexLookupEngine(
   ): Either[LookupServiceError, SynopsisResponse] =
     for {
       info <- resolve(table, tableUuid)
-      coverage <- loadCoverage(info.tableUuid, snapshotId)
+      coverage <- coverageFor(info, snapshotId)
       response <- coverage match {
         case None => Left(LookupServiceError.UnknownSnapshot(snapshotId))
         case Some(files) =>
@@ -172,6 +190,40 @@ final class IndexLookupEngine(
           } yield SynopsisResponse(info.tableUuid, snapshotId, files.size, synopses)
       }
     } yield response
+
+  private def recordLookupTelemetry(
+      request: LookupServiceRequest,
+      outcome: Either[LookupServiceError, LookupServiceResponse],
+      cacheHit: Boolean,
+      latencyMicros: Long
+  ): Unit =
+    telemetry.foreach { sink =>
+      val shape = LookupExpr.shape(request.expression)
+      val event = LookupProbeEvent(
+        tableUuid = outcome.toOption.map(_.tableUuid),
+        tableRef = s"${request.table.namespace}.${request.table.name}",
+        snapshotId = request.snapshotId,
+        probeId = request.probeId,
+        sessionId = request.sessionId,
+        probePhase = request.phase,
+        probeIntent = request.intent,
+        predicateShape = shape,
+        predicateHash = SidecarPaths.sha256Hex(shape),
+        requestedFields = request.fields.map(_.value).distinct.sorted,
+        outcome = if (outcome.isRight) "ok" else "error",
+        errorCode = outcome.left.toOption.map(_.code),
+        totalFiles = outcome.toOption.map(_.result.coverage.totalFiles),
+        indexedFiles = outcome.toOption.map(_.result.coverage.indexedFiles),
+        fallbackFiles = outcome.toOption.map(_.result.coverage.fallbackFiles),
+        prunedFiles = outcome.toOption.map(_.result.coverage.prunedFiles),
+        truncated = outcome.toOption.map(_.result.truncated),
+        cacheHit = cacheHit,
+        latencyMicros = math.max(0L, latencyMicros),
+        observedAt = Instant.now()
+      )
+      sink.record(event)
+      ()
+    }
 
   def cacheSize: Int = resultCache.size
 
@@ -200,13 +252,43 @@ final class IndexLookupEngine(
         }
     }
 
-  private def loadCoverage(
-      tableUuid: TableUuid,
+  /** Snapshot file membership comes from the inventory when present; otherwise (a branch/tag or
+    * time-travel snapshot not walked by inventory sync) it is resolved read-only through the
+    * catalog. Registry artifacts are keyed by immutable file identity, so the same sidecars serve
+    * every snapshot that references the file.
+    */
+  private def coverageFor(
+      info: TableInfo,
       snapshotId: SnapshotId
   ): Either[LookupServiceError, Option[Vector[SnapshotFileArtifact]]] =
-    dao.coverageForSnapshot(tableUuid, snapshotId) match {
-      case Left(error)  => Left(LookupServiceError.ServiceFailure("coverage", error.detail))
-      case Right(value) => Right(value)
+    dao.coverageForSnapshot(info.tableUuid, snapshotId) match {
+      case Left(error)        => Left(LookupServiceError.ServiceFailure("coverage", error.detail))
+      case Right(Some(files)) => Right(Some(files))
+      case Right(None) =>
+        adapter.loadSnapshotMembership(info, snapshotId) match {
+          case Left(error) =>
+            Left(
+              LookupServiceError.ServiceFailure(
+                "snapshotMembership",
+                s"${error.operation}: ${error.detail}"
+              )
+            )
+          case Right(None) => Right(None)
+          case Right(Some(membership)) =>
+            dao.listArtifacts(info.tableUuid) match {
+              case Left(error) =>
+                Left(LookupServiceError.ServiceFailure("artifacts", error.detail))
+              case Right(artifacts) =>
+                val byFile = artifacts.groupBy(_.fileId.value)
+                val files = membership.dataFiles.map { file =>
+                  val records = byFile
+                    .getOrElse(file.path, Vector.empty)
+                    .filter(_.fileSizeBytes == file.sizeBytes)
+                  SnapshotFileArtifact(file.fileId, file.sizeBytes, file.recordCount, records)
+                }
+                Right(Some(files))
+            }
+        }
     }
 
   /** Sidecars live outside the table location, so table-vended Polaris credentials cannot read

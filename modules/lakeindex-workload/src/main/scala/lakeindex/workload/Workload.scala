@@ -32,8 +32,12 @@ object ProbePhase {
 
 object ProbeAnnotation {
   private val IntentPattern = "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$".r
+  private val IdentifierPattern = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$".r
 
   def validIntent(value: String): Boolean = IntentPattern.pattern.matcher(value).matches()
+
+  /** Bounded probe/session identifier (no spaces or query text). */
+  def validIdentifier(value: String): Boolean = IdentifierPattern.pattern.matcher(value).matches()
 }
 
 final case class WorkloadQuerySpec(
