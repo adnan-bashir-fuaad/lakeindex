@@ -39,6 +39,8 @@ final class RealDatasetWorkloadSpec extends AnyFunSuite {
     )
     workload.datasets.foreach { dataset =>
       assert(dataset.indexFields.nonEmpty)
+      assert(dataset.bloomFields.exists(_.nonEmpty))
+      assert(dataset.bloomFields.forall(_.forall(dataset.indexFields.contains)))
       assert(dataset.probes.exists(_.phase.contains("metadata_exploration")))
       assert(dataset.probes.exists(_.phase.contains("solution_formulation")))
       assert(dataset.probes.exists(_.kind == "synopsis"))
@@ -133,6 +135,11 @@ final class RealDatasetWorkloadSpec extends AnyFunSuite {
     assert(
       parse(
         """{"name":"w","datasets":[{"label":"a","table":"ns.t","indexFields":["x"],"probes":[{"label":"p","kind":"synopsis","columns":["x"]}]},{"label":"b","table":"ns.t","indexFields":["x"],"probes":[{"label":"p","kind":"synopsis","columns":["x"]}]}]}"""
+      ).isLeft
+    )
+    assert(
+      parse(
+        """{"name":"w","datasets":[{"label":"ok","table":"ns.tbl","indexFields":["a"],"bloomFields":["b"],"probes":[{"label":"p","kind":"synopsis","columns":["a"]}]}]}"""
       ).isLeft
     )
   }

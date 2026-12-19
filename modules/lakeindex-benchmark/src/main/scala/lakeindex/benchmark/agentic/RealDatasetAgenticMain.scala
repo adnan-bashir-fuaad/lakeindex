@@ -73,7 +73,8 @@ object RealDatasetAgenticMain {
       out: Option[Path],
       concurrency: Int,
       requestsPerThread: Int,
-      datasets: Option[Set[String]]
+      datasets: Option[Set[String]],
+      injectedRttMs: Int
   )
 
   private final case class ReportRow(dataset: String, section: String, key: String, value: String)
@@ -112,6 +113,8 @@ object RealDatasetAgenticMain {
       lastStatus: Int,
       lastBody: Array[Byte],
       latenciesMicros: Vector[Long],
+      firstLatencyMicros: Long,
+      ioCounts: FileIOCounts,
       cacheHits: Long,
       cacheMisses: Long,
       parsedLookup: Option[ParsedLookup],
@@ -143,35 +146,54 @@ object RealDatasetAgenticMain {
         out: Option[Path],
         concurrency: Int,
         perThread: Int,
-        datasets: Option[Set[String]]
+        datasets: Option[Set[String]],
+        injectedRttMs: Int
     ): Either[String, Config] =
       remaining match {
         case Nil =>
           if (concurrency <= 0) Left("--concurrency must be positive")
           else if (perThread <= 0) Left("--requests-per-thread must be positive")
-          else Right(Config(workload, out, concurrency, perThread, datasets))
+          else if (injectedRttMs < 0) Left("--injected-rtt-ms must be non-negative")
+          else Right(Config(workload, out, concurrency, perThread, datasets, injectedRttMs))
         case "--workload" :: value :: tail =>
-          loop(tail, Paths.get(value), out, concurrency, perThread, datasets)
+          loop(tail, Paths.get(value), out, concurrency, perThread, datasets, injectedRttMs)
         case "--out" :: value :: tail =>
-          loop(tail, workload, Some(Paths.get(value)), concurrency, perThread, datasets)
+          loop(
+            tail,
+            workload,
+            Some(Paths.get(value)),
+            concurrency,
+            perThread,
+            datasets,
+            injectedRttMs
+          )
         case "--concurrency" :: value :: tail =>
           value.toIntOption match {
-            case Some(parsed) => loop(tail, workload, out, parsed, perThread, datasets)
-            case None         => Left("--concurrency must be a positive integer")
+            case Some(parsed) =>
+              loop(tail, workload, out, parsed, perThread, datasets, injectedRttMs)
+            case None => Left("--concurrency must be a positive integer")
           }
         case "--requests-per-thread" :: value :: tail =>
           value.toIntOption match {
-            case Some(parsed) => loop(tail, workload, out, concurrency, parsed, datasets)
-            case None         => Left("--requests-per-thread must be a positive integer")
+            case Some(parsed) =>
+              loop(tail, workload, out, concurrency, parsed, datasets, injectedRttMs)
+            case None => Left("--requests-per-thread must be a positive integer")
+          }
+        case "--injected-rtt-ms" :: value :: tail =>
+          value.toIntOption match {
+            case Some(parsed) if parsed >= 0 =>
+              loop(tail, workload, out, concurrency, perThread, datasets, parsed)
+            case _ => Left("--injected-rtt-ms must be a non-negative integer")
           }
         case "--datasets" :: value :: tail =>
           val labels = value.split(',').toVector.map(_.trim).filter(_.nonEmpty).toSet
           if (labels.isEmpty) Left("--datasets needs a comma-separated label list")
-          else loop(tail, workload, out, concurrency, perThread, Some(labels))
+          else loop(tail, workload, out, concurrency, perThread, Some(labels), injectedRttMs)
         case "--workload" :: Nil            => Left("--workload needs a path")
         case "--out" :: Nil                 => Left("--out needs a path")
         case "--concurrency" :: Nil         => Left("--concurrency needs a value")
         case "--requests-per-thread" :: Nil => Left("--requests-per-thread needs a value")
+        case "--injected-rtt-ms" :: Nil     => Left("--injected-rtt-ms needs a value")
         case "--datasets" :: Nil            => Left("--datasets needs a comma-separated label list")
         case option :: _                    => Left(s"unexpected argument '$option'")
       }
@@ -181,7 +203,8 @@ object RealDatasetAgenticMain {
       None,
       concurrency = 4,
       perThread = 25,
-      datasets = None
+      datasets = None,
+      injectedRttMs = 0
     )
   }
 
@@ -229,17 +252,22 @@ object RealDatasetAgenticMain {
       rows += ReportRow("all", "report", "workload", workload.name)
       rows += ReportRow("all", "report", "http_service", "in_process_per_dataset_ephemeral_port")
       rows += ReportRow("all", "report", "object_store", "local RustFS via S3FileIO")
-      rows += ReportRow(
-        "all",
-        "report",
-        "object_store_rtt_ms",
-        "unavailable (local RustFS has no injected network RTT)"
-      )
+      val rttDescription =
+        if (config.injectedRttMs > 0)
+          s"controlled injected ${config.injectedRttMs} ms per sidecar FileIO call (not measured network RTT)"
+        else "unavailable (local RustFS has no injected network RTT)"
+      rows += ReportRow("all", "report", "object_store_rtt_ms", rttDescription)
       rows += ReportRow(
         "all",
         "report",
         "engine_adapter",
         "none (planner/HTTP-level evaluation only)"
+      )
+      rows += ReportRow(
+        "all",
+        "report",
+        "object_store_sensitivity_model",
+        "modeled from measured sidecar FileIO call counts (not measured network RTT)"
       )
       rows += ReportRow("all", "report", "generated_at", Instant.now().toString)
       rows += ReportRow("all", "report", "datasets", selected.map(_.label).mkString(";"))
@@ -312,6 +340,18 @@ object RealDatasetAgenticMain {
         if (membershipBefore.dataFiles.nonEmpty) Right(())
         else Left(s"${ref.qualified} has no data files")
       indexFields <- resolveColumns(dataset.indexFields, schemaFields, ref)
+      bloomFields <- dataset.bloomFields match {
+        case None => Right(None)
+        case Some(columns) =>
+          resolveColumns(columns, schemaFields, ref).flatMap { resolved =>
+            val unknown = resolved.filterNot(indexFields.contains)
+            if (unknown.nonEmpty)
+              Left(
+                s"bloomFields are not in indexFields: ${unknown.map(_.value).mkString(",")}"
+              )
+            else Right(Some(resolved))
+          }
+      }
       resolvedProbes <- resolveProbes(dataset, schemaFields, ref, snapshotId)
       result <- executeDataset(
         config,
@@ -322,6 +362,7 @@ object RealDatasetAgenticMain {
         snapshotId,
         membershipBefore,
         indexFields,
+        bloomFields,
         resolvedProbes,
         indexPrefix,
         adapter,
@@ -340,6 +381,7 @@ object RealDatasetAgenticMain {
       snapshotId: SnapshotId,
       membershipBefore: lakeindex.catalog.FileMembership,
       indexFields: Vector[FieldId],
+      bloomFields: Option[Vector[FieldId]],
       resolvedProbes: Vector[ResolvedProbe],
       indexPrefix: Option[String],
       adapter: CatalogAdapter,
@@ -355,7 +397,8 @@ object RealDatasetAgenticMain {
       fieldsOverride = Some(indexFields),
       parallelism = dataset.parallelism,
       perFileTimeout = dataset.perFileTimeoutSeconds.seconds,
-      indexPrefix = indexPrefix
+      indexPrefix = indexPrefix,
+      bloomFields = bloomFields
     )
     val ingester = new IndexIngester(adapter, dao, ingestConfig, sidecarIO = Some(sidecar))
     val buildStarted = System.nanoTime()
@@ -402,6 +445,11 @@ object RealDatasetAgenticMain {
         row("table", "snapshot_unchanged", snapshotUnchanged.toString)
 
         row("build", "index_fields", indexFields.map(_.value).mkString(";"))
+        row(
+          "build",
+          "bloom_fields",
+          bloomFields.map(_.map(_.value).mkString(";")).getOrElse("all")
+        )
         row("build", "index_types", effectiveTypes.map(_.name).mkString(";"))
         row("build", "files_considered", report.filesConsidered.toString)
         row("build", "files_indexed", report.filesIndexed.toString)
@@ -421,11 +469,15 @@ object RealDatasetAgenticMain {
         }
 
         val sink = new RecordingSink
+        val lookupSidecarIO = new CountingFileIO(
+          sidecar,
+          injectedRttNanos = config.injectedRttMs.toLong * 1000000L
+        )
         val engine = new IndexLookupEngine(
           adapter,
           dao,
           new LookupCache(512),
-          sidecarIO = Some(sidecar),
+          sidecarIO = Some(lookupSidecarIO),
           telemetry = Some(sink)
         )
         val token = UUID.randomUUID().toString
@@ -463,7 +515,8 @@ object RealDatasetAgenticMain {
               withAuth = false
             )._1 == 401
           }
-          val probeRuns = resolvedProbes.map(probe => runProbe(http, base, token, probe, sink))
+          val probeRuns =
+            resolvedProbes.map(probe => runProbe(http, base, token, probe, sink, lookupSidecarIO))
           val exactResults = verifyExact(adapter, info, membershipBefore, probeRuns, dataset)
           exactResults match {
             case Left(error) => throw new IllegalStateException(error)
@@ -474,6 +527,7 @@ object RealDatasetAgenticMain {
                 emitProbeRows(run, exact, row)
               }
               val lookupRuns = probeRuns.filter(_.spec.kind == "lookup")
+              emitObjectStoreSensitivity(lookupRuns, config.injectedRttMs, row)
               val expectedFallback = lookupRuns.filter(_.spec.expectedFallback)
               val expectedTruncated = lookupRuns.filter(_.spec.expectedTruncated)
               val fallbackGate = expectedFallback.forall { run =>
@@ -538,11 +592,14 @@ object RealDatasetAgenticMain {
       base: String,
       token: String,
       probe: ResolvedProbe,
-      sink: RecordingSink
+      sink: RecordingSink,
+      countingIO: CountingFileIO
   ): ProbeRun = {
     val hitsBefore = sink.hitsCount
     val missesBefore = sink.missesCount
+    val ioBefore = countingIO.counts
     val latencies = Vector.newBuilder[Long]
+    var firstLatencyMicros = 0L
     var failures = 0
     var lastStatus = 0
     var lastBody = Array.emptyByteArray
@@ -564,9 +621,18 @@ object RealDatasetAgenticMain {
       if (result._1 != 200) failures += 1
       lastStatus = result._1
       lastBody = result._2
-      latencies += (result._3 / 1000L)
+      val micros = result._3 / 1000L
+      if (iteration == 0) firstLatencyMicros = micros
+      latencies += micros
       iteration += 1
     }
+    val ioAfter = countingIO.counts
+    val ioDelta = FileIOCounts(
+      fileCalls = ioAfter.fileCalls - ioBefore.fileCalls,
+      lengthCalls = ioAfter.lengthCalls - ioBefore.lengthCalls,
+      streamOpens = ioAfter.streamOpens - ioBefore.streamOpens,
+      bytesRead = ioAfter.bytesRead - ioBefore.bytesRead
+    )
     val sortedLatencies = latencies.result().sorted
     val parsedLookup =
       if (probe.spec.kind == "lookup" && lastStatus == 200 && lastBody.nonEmpty)
@@ -583,6 +649,8 @@ object RealDatasetAgenticMain {
       lastStatus,
       lastBody,
       sortedLatencies,
+      firstLatencyMicros,
+      ioDelta,
       sink.hitsCount - hitsBefore,
       sink.missesCount - missesBefore,
       parsedLookup,
@@ -606,6 +674,11 @@ object RealDatasetAgenticMain {
     row("probe", s"${prefix}_latency_p50_micros", format(percentile(latency, 0.50)))
     row("probe", s"${prefix}_latency_p95_micros", format(percentile(latency, 0.95)))
     row("probe", s"${prefix}_latency_p99_micros", format(percentile(latency, 0.99)))
+    row("probe", s"${prefix}_first_latency_micros", run.firstLatencyMicros.toString)
+    row("probe", s"${prefix}_sidecar_file_calls", run.ioCounts.fileCalls.toString)
+    row("probe", s"${prefix}_sidecar_length_calls", run.ioCounts.lengthCalls.toString)
+    row("probe", s"${prefix}_sidecar_stream_opens", run.ioCounts.streamOpens.toString)
+    row("probe", s"${prefix}_sidecar_bytes_read", run.ioCounts.bytesRead.toString)
     if (run.spec.kind == "lookup") {
       row("probe", s"${prefix}_cache_hits", run.cacheHits.toString)
       row("probe", s"${prefix}_cache_misses", run.cacheMisses.toString)
@@ -646,6 +719,77 @@ object RealDatasetAgenticMain {
       row("probe", s"${prefix}_fields_requested", run.spec.columns.size.toString)
     }
   }
+
+  /** Explicit object-store latency sensitivity model for the evaluator.
+    *
+    * Without injection, the local RustFS measurement has no network RTT. We use the first cold
+    * lookup's measured local latency plus its measured sidecar FileIO call counts and add assumed
+    * per-call RTTs. Stream opens are a lower bound on GETs; stream opens plus length checks are an
+    * upper bound on object-store calls. With `--injected-rtt-ms N`, each sidecar FileIO
+    * length/stream call is delayed by N ms as a controlled experiment; the measured latency
+    * includes those delays, and the modeled rows use the inferred uninjected base so measured and
+    * modeled values can be compared. These are never real network RTT measurements.
+    */
+  private def emitObjectStoreSensitivity(
+      lookupRuns: Vector[ProbeRun],
+      injectedRttMs: Int,
+      row: (String, String, String) => Unit
+  ): Unit =
+    lookupRuns
+      .find(run => run.cacheMisses > 0L && run.ioCounts.streamOpens > 0L)
+      .foreach { run =>
+        val localMs = run.firstLatencyMicros.toDouble / 1000.0d
+        val lowerCalls = run.ioCounts.requestsLowerBound.toDouble
+        val upperCalls = run.ioCounts.requestsUpperBound.toDouble
+        val injectedMs = injectedRttMs.toDouble
+        val baseLocalMs =
+          if (injectedRttMs > 0) math.max(0.0d, localMs - upperCalls * injectedMs) else localMs
+        val basis =
+          if (injectedRttMs > 0)
+            s"controlled: measured local latency with $injectedRttMs ms injected per sidecar FileIO call (not real network RTT); modeled rows use inferred base latency"
+          else
+            "modeled: local measured latency + assumed per-FileIO-call RTT (not measured network RTT)"
+        if (injectedRttMs > 0) {
+          row("object_store_sensitivity", "controlled_injected_rtt_ms", injectedRttMs.toString)
+          row("object_store_sensitivity", "inferred_base_local_ms", format(baseLocalMs))
+        }
+        row("object_store_sensitivity", "basis", basis)
+        row("object_store_sensitivity", "cold_probe", run.spec.label)
+        row("object_store_sensitivity", "cold_lookup_local_ms", format(localMs))
+        row(
+          "object_store_sensitivity",
+          "cold_sidecar_file_calls",
+          run.ioCounts.fileCalls.toString
+        )
+        row(
+          "object_store_sensitivity",
+          "cold_sidecar_length_calls",
+          run.ioCounts.lengthCalls.toString
+        )
+        row(
+          "object_store_sensitivity",
+          "cold_sidecar_stream_opens",
+          run.ioCounts.streamOpens.toString
+        )
+        row(
+          "object_store_sensitivity",
+          "cold_sidecar_bytes_read",
+          run.ioCounts.bytesRead.toString
+        )
+        Vector(1, 5, 10, 20, 50).foreach { rttMs =>
+          val rtt = rttMs.toDouble
+          row(
+            "object_store_sensitivity",
+            s"modeled_rtt_${rttMs}ms_streams_only_ms",
+            format(baseLocalMs + lowerCalls * rtt)
+          )
+          row(
+            "object_store_sensitivity",
+            s"modeled_rtt_${rttMs}ms_with_length_calls_ms",
+            format(baseLocalMs + upperCalls * rtt)
+          )
+        }
+      }
 
   private def runConcurrency(
       config: Config,

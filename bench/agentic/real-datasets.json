@@ -178,6 +178,9 @@
             }
           }
         }
+      ],
+      "bloomFields": [
+        "l_orderkey"
       ]
     },
     {
@@ -356,6 +359,9 @@
             }
           }
         }
+      ],
+      "bloomFields": [
+        "l_orderkey"
       ]
     },
     {
@@ -508,6 +514,9 @@
             }
           }
         }
+      ],
+      "bloomFields": [
+        "l_orderkey"
       ]
     },
     {
@@ -660,6 +669,9 @@
             }
           }
         }
+      ],
+      "bloomFields": [
+        "l_orderkey"
       ]
     },
     {
@@ -954,6 +966,9 @@
             ]
           }
         }
+      ],
+      "bloomFields": [
+        "fare_amount"
       ]
     },
     {
@@ -1248,6 +1263,9 @@
             ]
           }
         }
+      ],
+      "bloomFields": [
+        "fare_amount"
       ]
     }
   ]

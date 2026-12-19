@@ -269,7 +269,14 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
       )
       Seq(output)
     }.taskValue,
-    stage := stageLauncher("lakeindex", "stage", "", "lakeindex.controlplane.Main").value
+    // `maintenance rewrite` loads Spark for the manual rewrite path; the launcher therefore
+    // carries the same 3 GiB heap and JDK module opens as the maintenance/benchmark JVMs.
+    stage := stageLauncher(
+      "lakeindex",
+      "stage",
+      SparkHostJvmOptions.mkString(" ") + " ",
+      "lakeindex.controlplane.Main"
+    ).value
   )
 
 lazy val benchmark = (project in file("modules/lakeindex-benchmark"))

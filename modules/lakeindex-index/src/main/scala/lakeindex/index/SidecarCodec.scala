@@ -6,7 +6,9 @@ package lakeindex.index
 import java.io.{ByteArrayInputStream, ByteArrayOutputStream, DataInputStream, DataOutputStream}
 import java.nio.charset.StandardCharsets
 import java.util.UUID
-import java.util.zip.CRC32C
+import java.util.zip.{CRC32C, DataFormatException, Deflater, Inflater}
+
+import scala.util.control.NonFatal
 
 import lakeindex.model.{DataFileId, FieldId, IndexFormatVersion, TableUuid}
 import lakeindex.parquet.RangeValue
@@ -25,6 +27,10 @@ object SidecarCodec {
   private val MaxBlocks = 5_000_000
   private val MaxBytes = 64 * 1024 * 1024
   private val MaxStringBytes = 1024 * 1024
+  private val MinBlockBytesForDeflate = 64
+
+  private val BloomEncodingRaw: Byte = 0
+  private val BloomEncodingDeflate: Byte = 1
 
   def crc32c(bytes: Array[Byte]): Long = {
     val crc = new CRC32C()
@@ -167,8 +173,17 @@ object SidecarCodec {
         payload.blocks.foreach { block =>
           out.writeLong(block.row.rowStart)
           out.writeLong(block.row.rowCount)
-          out.writeInt(block.bits.length)
-          block.bits.foreach(byte => out.writeByte(byte.toInt))
+          val raw = block.bits.toArray
+          val deflated = if (raw.length >= MinBlockBytesForDeflate) deflate(raw) else None
+          val (encoding, stored) = deflated match {
+            case Some(compressed) if compressed.length < raw.length =>
+              (BloomEncodingDeflate, compressed)
+            case _ => (BloomEncodingRaw, raw)
+          }
+          out.writeByte(encoding)
+          out.writeInt(raw.length)
+          out.writeInt(stored.length)
+          out.write(stored)
         }
       case payload: SynopsisPayload =>
         require(identity.indexType == IndexType.Synopsis, "payload/type mismatch")
@@ -245,9 +260,12 @@ object SidecarCodec {
             blocks <- readVector(n) {
               for {
                 row <- readRow()
-                byteCount <- count(MaxBytes, "bloom bytes")
-                bits = readBytes(in, byteCount)
-              } yield BloomBlock(row, bits)
+                encoding = in.readByte()
+                rawLength <- count(MaxBytes, "bloom raw bytes")
+                storedLength <- count(MaxBytes, "bloom stored bytes")
+                stored = readBytes(in, storedLength).toArray
+                bits <- decodeBloomBlock(encoding, rawLength, stored)
+              } yield BloomBlock(row, bits.toVector)
             }
           } yield BloomPayload(
             rowCount,
@@ -279,6 +297,78 @@ object SidecarCodec {
         }
     }
   }
+
+  private def deflate(bytes: Array[Byte]): Option[Array[Byte]] =
+    try {
+      val deflater = new Deflater(Deflater.BEST_COMPRESSION)
+      try {
+        deflater.setInput(bytes)
+        deflater.finish()
+        val out = new ByteArrayOutputStream()
+        val buffer = new Array[Byte](4096)
+        while (!deflater.finished()) {
+          val written = deflater.deflate(buffer)
+          if (written > 0) out.write(buffer, 0, written)
+        }
+        Some(out.toByteArray)
+      } finally deflater.end()
+    } catch {
+      case NonFatal(_) => None
+    }
+
+  private def decodeBloomBlock(
+      encoding: Byte,
+      rawLength: Int,
+      stored: Array[Byte]
+  ): Either[IndexError, Array[Byte]] =
+    encoding match {
+      case BloomEncodingRaw =>
+        if (stored.length != rawLength)
+          Left(IndexError.CorruptArtifact("raw bloom block length mismatch"))
+        else Right(stored)
+      case BloomEncodingDeflate =>
+        inflate(stored, rawLength)
+      case other =>
+        Left(IndexError.CorruptArtifact(s"unknown bloom block encoding $other"))
+    }
+
+  private def inflate(bytes: Array[Byte], expected: Int): Either[IndexError, Array[Byte]] =
+    if (expected < 0 || expected > MaxBytes)
+      Left(IndexError.CorruptArtifact(s"implausible bloom raw length $expected"))
+    else {
+      val inflater = new Inflater()
+      try {
+        inflater.setInput(bytes)
+        val out = new Array[Byte](expected)
+        val buffer = new Array[Byte](4096)
+        var offset = 0
+        var failure: Option[IndexError] = None
+        while (!inflater.finished() && failure.isEmpty) {
+          val produced = inflater.inflate(buffer)
+          if (produced > 0) {
+            if (offset + produced > expected)
+              failure = Some(
+                IndexError.CorruptArtifact("decompressed bloom block exceeds declared length")
+              )
+            else {
+              System.arraycopy(buffer, 0, out, offset, produced)
+              offset += produced
+            }
+          } else if (inflater.needsInput() || inflater.needsDictionary()) {
+            failure = Some(IndexError.CorruptArtifact("compressed bloom block is truncated"))
+          }
+        }
+        failure match {
+          case Some(error) => Left(error)
+          case None if offset != expected =>
+            Left(IndexError.CorruptArtifact("decompressed bloom block length mismatch"))
+          case None => Right(out)
+        }
+      } catch {
+        case _: DataFormatException =>
+          Left(IndexError.CorruptArtifact("corrupt compressed bloom block"))
+      } finally inflater.end()
+    }
 
   private def readVector[A](
       n: Int

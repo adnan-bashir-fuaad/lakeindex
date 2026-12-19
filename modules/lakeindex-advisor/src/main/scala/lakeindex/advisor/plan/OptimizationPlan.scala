@@ -203,6 +203,7 @@ object OptimizationPlanJson {
     policy.put("maxTablesPerRun", plan.policy.maxTablesPerRun)
     policy.put("benefitAmortizationWindows", plan.policy.benefitAmortizationWindows)
     policy.put("recommendRewrites", plan.policy.recommendRewrites)
+    policy.put("limitedRewrites", plan.policy.limitedRewrites)
     policy.put("sidecarIndexEnabled", plan.policy.sidecarIndexEnabled)
     policy.put("indexByteBudget", plan.policy.indexByteBudget)
     policy.put("indexWallClockBudgetMillis", plan.policy.indexWallClockBudget.toMillis)

@@ -6,7 +6,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment bench-agentic bench-agentic-real
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment wide-sensitivity bench-agentic bench-agentic-real
 
 AGENTIC_WORKLOAD ?= bench/agentic/agentic-workload.json
 REAL_AGENTIC_WORKLOAD ?= bench/agentic/real-datasets.json
@@ -103,6 +103,10 @@ paper-taxi:
 # Phase 8: local, no-infrastructure sidecar index experiment (not the 30-min bench contract).
 index-experiment:
 	@sbt -batch 'research/runMain lakeindex.research.pilot.IndexExperimentMain $(ARGS)'
+
+# Phase 8.8b: local wide-table point-projection fixture (not the 30-min bench contract).
+wide-sensitivity:
+	@sbt -batch 'research/runMain lakeindex.research.pilot.WideTableSensitivityMain $(ARGS)'
 
 # Agentic evaluation profile (separate from the 30-minute bench-quick contract).
 bench-agentic:

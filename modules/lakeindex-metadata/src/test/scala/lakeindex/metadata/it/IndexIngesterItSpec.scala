@@ -175,6 +175,115 @@ final class IndexIngesterItSpec extends AnyFunSuite {
     }
   }
 
+  test(
+    "per-field bloom selection builds bloom only for selected fields and stays idempotent",
+    IntegrationTag
+  ) {
+    val env = IntegrationEnv.open()
+    val dir = Files.createTempDirectory("lakeindex-ingest-bloom-fields-it")
+    val tableUuid = TableUuid.random()
+    val tableName = s"t_${UUID.randomUUID().toString.take(8)}"
+    val dataPath = dir.resolve("data-0.parquet")
+    val indexPrefix = dir.resolve("indices").toString
+    try {
+      ParquetFixtures.writePlain(dataPath, rowsPerGroup = 2)
+      val fileRecord = DataFileRecord(
+        tableUuid = tableUuid,
+        fileId = DataFileId(dataPath.toString),
+        content = FileContent.Data,
+        format = FileFormat.Parquet,
+        sizeBytes = Files.size(dataPath),
+        recordCount = ParquetFixtures.PlainRows.size.toLong,
+        partitionSpecId = PartitionSpecId(0),
+        partition = Map.empty,
+        sequenceNumber = Some(1L),
+        sortOrderId = Some(SortOrderId(0)),
+        metrics = Map.empty
+      )
+      val snapshot = CurrentSnapshot(
+        SnapshotRecord(
+          tableUuid = tableUuid,
+          snapshotId = SnapshotId(1L),
+          parentId = None,
+          sequenceNumber = Some(1L),
+          schemaId = SchemaId(0),
+          partitionSpecId = PartitionSpecId(0),
+          sortOrderId = SortOrderId(0),
+          timestampMillis = Instant.now().toEpochMilli,
+          manifestListLocation = dir.resolve("snap-1.avro").toString,
+          branch = Some("main"),
+          tag = None
+        ),
+        FileMembership(Vector(fileRecord), Vector.empty, 0L, 0L)
+      )
+      val info = TableInfo(
+        tableUuid = tableUuid,
+        ref = TableRef("idx_itest", tableName),
+        formatVersion = 2,
+        location = dir.toString,
+        currentSnapshotId = Some(SnapshotId(1L)),
+        schemas = Vector(
+          SchemaInfo(
+            SchemaId(0),
+            Vector(
+              FieldInfo(FieldId(1), "id", "int", optional = true),
+              FieldInfo(FieldId(2), "name", "string", optional = true)
+            )
+          )
+        ),
+        currentSchemaId = SchemaId(0),
+        partitionSpecs = Vector(PartitionSpecInfo(PartitionSpecId(0), Vector.empty)),
+        sortOrders = Vector(SortOrderInfo(SortOrderId(0), Vector.empty)),
+        defaultSortOrderId = SortOrderId(0),
+        snapshotIds = Vector(SnapshotId(1L)),
+        branches = Map.empty,
+        tags = Map.empty
+      )
+      val io = new LocalFileIO
+      val adapter = new FixtureAdapter(info, Some(snapshot), io)
+      val dao = new IndexRegistryDao(env.pool)
+      val config = IndexIngestConfig(
+        indexTypes = IndexType.metadataTier :+ IndexType.BloomBlocks,
+        fieldsOverride = Some(Vector(FieldId(1), FieldId(2))),
+        parallelism = 1,
+        perFileTimeout = 30.seconds,
+        indexPrefix = Some(indexPrefix),
+        bloomFields = Some(Vector(FieldId(2)))
+      )
+      val ingester = new IndexIngester(adapter, dao, config)
+      val first = ingester.ingest(info).fold(error => fail(error.detail), identity)
+      assert(first.filesIndexed == 1)
+      assert(first.filesFailed == 0)
+      assert(first.artifactsWritten == 7)
+      val artifacts = dao.listArtifacts(tableUuid).toOption.get
+      assert(artifacts.size == 7)
+      val field1Types = artifacts.filter(_.fieldId == FieldId(1)).map(_.indexType).toSet
+      val field2Types = artifacts.filter(_.fieldId == FieldId(2)).map(_.indexType).toSet
+      assert(field1Types == IndexType.metadataTier.toSet)
+      assert(field2Types == (IndexType.metadataTier :+ IndexType.BloomBlocks).toSet)
+
+      val second = ingester.ingest(info).fold(error => fail(error.detail), identity)
+      assert(second.filesSkipped == 1)
+      assert(second.artifactsWritten == 0)
+
+      val invalid = new IndexIngester(
+        adapter,
+        dao,
+        config.copy(bloomFields = Some(Vector(FieldId(99))))
+      ).ingest(info)
+      assert(invalid.left.exists(_.detail.contains("bloom fields")))
+    } finally {
+      env.executeBound("DELETE FROM index_artifacts WHERE table_uuid = ?")(
+        _.setObject(1, tableUuid.value)
+      )
+      env.executeBound("DELETE FROM index_ingest_state WHERE table_uuid = ?")(
+        _.setObject(1, tableUuid.value)
+      )
+      Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete)
+      env.close()
+    }
+  }
+
   private final class FixtureAdapter(
       info: TableInfo,
       snapshot: Option[CurrentSnapshot],

@@ -21,6 +21,7 @@ final class PolicySpec extends AnyFunSuite {
       |max_tables_per_run: 3
       |benefit_amortization_windows: 12
       |recommend_rewrites: false
+      |limited_rewrites: false
       |sidecar_index_enabled: true
       |index_byte_budget: 8192
       |index_wall_clock_budget: 2m
@@ -50,6 +51,7 @@ final class PolicySpec extends AnyFunSuite {
             maxTablesPerRun = 3,
             benefitAmortizationWindows = 12,
             recommendRewrites = false,
+            limitedRewrites = false,
             sidecarIndexEnabled = true,
             indexByteBudget = 8192L,
             indexWallClockBudget = 2.minutes,
@@ -70,6 +72,7 @@ final class PolicySpec extends AnyFunSuite {
         |max_tables_per_run: 3
         |benefit_amortization_windows: 4
         |recommend_rewrites: false
+        |limited_rewrites: false
         |sidecar_index_enabled: true
         |index_byte_budget: 8192
         |index_wall_clock_budget: 2m
@@ -201,14 +204,40 @@ final class PolicySpec extends AnyFunSuite {
     assert(policy.maxTablesPerRun == 4)
     assert(policy.benefitAmortizationWindows == 10)
     assert(policy.recommendRewrites)
+    assert(!policy.limitedRewrites)
     assert(!policy.sidecarIndexEnabled)
   }
 
   test("the default policy recommends sidecar indexes, not rewrites") {
     val policy = PolicyLoader.load(repoRoot.resolve("policy.default.yaml")).toOption.get
     assert(!policy.recommendRewrites)
+    assert(!policy.limitedRewrites)
     assert(policy.sidecarIndexEnabled)
     assert(policy.minExpectedIndexPruneFraction == 0.10)
+  }
+
+  test("the limited rewrite policy enables bounded rewrites alongside sidecar indexes") {
+    val loaded = PolicyLoader.load(repoRoot.resolve("policy.limited.yaml"))
+    assert(loaded.isRight, s"limited policy failed to load: $loaded")
+    val policy = loaded.toOption.get
+    assert(policy.limitedRewrites)
+    assert(!policy.recommendRewrites)
+    assert(policy.sidecarIndexEnabled)
+  }
+
+  test("limited rewrites and legacy recommend_rewrites cannot both be enabled") {
+    val yaml = validYaml
+      .replace("recommend_rewrites: false", "recommend_rewrites: true")
+      .replace("limited_rewrites: false", "limited_rewrites: true")
+    assert(
+      PolicyLoader.parse(yaml) ==
+        Left(
+          PolicyError.InvalidValue(
+            "limited_rewrites",
+            "cannot be enabled together with recommend_rewrites"
+          )
+        )
+    )
   }
 
   test("a missing file is reported as an IO error") {

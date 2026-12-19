@@ -130,8 +130,12 @@ lookup planner/cache); `lakeindex-metadata` depends on it for registry DAO and i
   `<base>/<tableUuid>/<indexType>/v<formatVersion>/<fileHash>-f<fieldId>-b<builderVersion>.lix`.
 - Sidecars are derived, rebuildable LakeIndex metadata — never Iceberg table state and not an
   Iceberg/Puffin blob type (Puffin's spec lists fixed blob types only, so no custom type is
-  claimed). Format v1 is a documented binary format (`LIXI` magic, format version, identity
-  header, payload, trailing CRC32C); unknown version/corrupt bytes are typed misses → fallback.
+  claimed). The documented binary format (`LIXI` magic, format version, identity header, payload,
+  trailing CRC32C) is currently format v2: bloom blocks carry an explicit raw/deflate encoding
+  marker and lengths (deflate is used only when it is smaller); format-v1 artifacts are rejected
+  as unsupported and fall back until re-ingested. Unknown version/corrupt bytes are typed misses
+  → fallback. Bloom construction can be limited per field with `--bloom-fields` (ingest config
+  `bloomFields`); without a selection the legacy all-indexed-fields behavior is kept.
 - Sidecar storage uses a **LakeIndex-owned S3 identity**, not table-vended Polaris credentials:
   vended credentials are scoped to the table location and cannot write the separate sidecar
   prefix (verified by a live 403 when attempted). Configure
@@ -288,10 +292,17 @@ field) plus non-executable **guidance** entries (writer page-index/bloom emissio
 session settings, optional multi-column z-order/Hilbert layout suggestion). Sidecar builds never
 change data files. **Rewrites are off by default**: sort-based rewrite and bin-pack compaction
 remain manual maintenance tools (`MaintenanceBackend` / `SparkMaintenanceBackend`,
-`SortedLayoutPrep`) and are recommended only when a policy explicitly sets
-`recommend_rewrites: true` (the TPC-H quick benchmark profile does this to preserve the Phase 7
-contract). Manifest rewrite and metrics-mode configuration remain manual/operational concerns;
-locality analysis uses file-level and row-group min/max overlap plus Parquet inspection data.
+`SortedLayoutPrep`) and are recommended only when a policy opts in. Two explicit modes exist:
+`recommend_rewrites: true` is the legacy benchmark planner (rewrites only; the TPC-H quick
+benchmark profile uses it to preserve the Phase 7 contract); `limited_rewrites: true`
+(`policy.limited.yaml`) keeps sidecar index recommendations and adds bounded sort-rewrite
+recommendations only for tables not already sorted by the candidate field, with positive net
+value, under `rewrite_byte_budget`, `rewrite_wall_clock_budget` and `max_tables_per_run`.
+Execution of a limited rewrite is the separate manual `lakeindex maintenance rewrite` command
+(validates the policy/snapshot/field/budgets and prints a preview; `--confirm` runs the Spark
+rewrite through `SparkMaintenanceBackend`). Manifest rewrite and metrics-mode configuration
+remain manual/operational concerns; locality analysis uses file-level and row-group min/max
+overlap plus Parquet inspection data.
 
 ### 6.2 Policy-driven decisions (no benchmark knowledge in the advisor)
 The advisor is generic: it contains no table or column names. All thresholds come from a
@@ -305,16 +316,19 @@ The advisor is generic: it contains no table or column names. All thresholds com
 - `benefit_amortization_windows` — how many observed workload windows an action is expected to
   pay back over (a one-time build/rewrite is compared with recurring engine bytes avoided),
 - `recommend_rewrites` — **false by default**; true only for the legacy benchmark policy,
+- `limited_rewrites` — **false by default**; true enables the bounded index + limited-rewrite
+  planner (`policy.limited.yaml`); cannot be combined with `recommend_rewrites`,
 - `sidecar_index_enabled` — default true,
 - `index_byte_budget` and `index_wall_clock_budget` per run (conservative read-once build bound),
 - `min_expected_index_prune_fraction`,
 - `max_indexed_fields_per_table`.
 
-Two policies exist:
+Three policies exist:
 
 | Policy | Purpose |
 |---|---|
 | `policy.default.yaml` | Conservative production-like defaults. On TPC-H SF1 the advisor **may legitimately return "no optimization"** because the tables are small. A test asserts this. |
+| `policy.limited.yaml` | Opt-in limited rewrite mode: scaled-down thresholds plus `limited_rewrites: true`; emits index actions and gated sort rewrites for unsorted eligible tables. |
 | `bench/tpch-sf1-quick/policy.yaml` | Benchmark profile: scaled-down thresholds so SF1 tables are eligible. A test asserts it selects the expected candidates **from workload and metadata evidence**, not from a hard-coded list. |
 
 This keeps the advisor honest and unit-testable: the benchmark does not bend the product logic;
@@ -392,9 +406,11 @@ adapter is tested end to end.
   page span when the column chunk has one; otherwise one conservative row-group column-chunk
   span. The planner intersects candidate row intervals with xray blocks and deduplicates
   repeated dictionary spans. `bloom-blocks`: deterministic FNV-1a double-hashed bitset per block
-  (v1 params 8 bits/element, 5 hashes) over a canonical value encoding; NaN and cross-kind
-  queries are never pruned by a bloom. `synopsis`: row count, row-group count, page-index
-  presence, and per-file null/distinct/bounds facts when derivable.
+  (v1 params 8 bits/element, 5 hashes) over a canonical value encoding; format v2 stores each
+  block as raw or deflate-compressed bytes with explicit lengths/encoding marker; bloom fields
+  can be selected per table/field during ingest; NaN and cross-kind queries are never pruned by
+  a bloom. `synopsis`: row count, row-group count, page-index presence, and per-file
+  null/distinct/bounds facts when derivable.
 - **Conservative fallback.** Missing, incomplete, corrupt, unsupported-version or
   identity-mismatched artifacts are treated as absent. A file is returned as `fallback` when
   its predicate cannot be evaluated from complete range indexes; an unindexed conjunct in an
@@ -704,8 +720,13 @@ gate) and lookup-planning latency. It is **not** part of the 30-minute `make ben
 contract and does not change any budget stage/table. The local filesystem has no object-store
 RTT, so object-store latency is reported as `unavailable`; modeled sensitivity assumptions are
 never presented as measured network latency. Real SF1/SF10/taxi runs are covered by §10.12 and
-recorded in `PLAN.md` Measurements only when run; the wide-table point-projection fixture and
-an explicit object-store latency sensitivity model remain open.
+recorded in `PLAN.md` Measurements only when run. `make wide-sensitivity` runs
+`WideTableSensitivityMain` locally: a first-party wide fixture (sorted key + configurable payload
+columns, metadata-tier range/xray/synopsis sidecars) measures narrow, eight-column and
+full-projection point candidates plus a wide range candidate, verifies exact-row no-false-negative
+coverage, and reports candidate bytes as a fraction of the file; its filesystem has no
+object-store RTT. The explicit object-store latency sensitivity model is reported by the
+real-dataset profile (§10.12).
 
 ### 10.11 Agentic evaluation profile (`make bench-agentic`, Phase 8 extension)
 A separate profile from the 30-minute `bench-quick` contract (which stays unchanged). It runs
@@ -736,6 +757,16 @@ over the real Parquet data (no-false-negative gate); truncation, fallback, auth,
 concurrency gates are recorded per dataset. Object-store latency is reported as
 `unavailable` (local RustFS has no injected RTT) and no engine adapter exists, so results are
 planner/HTTP-level evidence, not query-time engine measurements or a paper-grade benchmark.
+The profile also wraps the sidecar FileIO in an evaluation-only counter and reports an explicit
+object-store latency sensitivity model per dataset: measured first-cold-lookup local latency,
+sidecar file/length/stream call counts and bytes read, plus modeled latency at assumed 1/5/10/20/50
+ms per-call RTT for stream opens only (lower bound on GETs) and stream opens plus length checks
+(upper bound). `--injected-rtt-ms N` delays each sidecar FileIO length/stream call by N ms as a
+controlled experiment and reports the measured lookup latency alongside the modeled rows; these
+are controlled/modeled sensitivity rows, never measured network RTT. The same profile can run a
+live wide Iceberg table created from the first-party wide fixture via `SortedLayoutPrep` and
+schema-evolved with `RENAME COLUMN` (field IDs remain stable; exact row-level verification covers
+the renamed column).
 The profile is not part of the 30-minute `bench-quick` contract or budget.
 
 ## 11. Local profile: MacBook Air M5, 24 GB
@@ -754,8 +785,8 @@ the Measurements log. Do not treat them as measured facts.
 | · PostgreSQL | container | ~0.5 GiB |
 | · RustFS | container | ~0.5 GiB |
 | · VM kernel / page-cache slack | VM | remainder (~3.5 GiB) |
-| LakeIndex control plane | host JVM | heap 1 GiB |
-| Spark `local[4]` maintenance | host JVM | heap 3 GiB; runs only in stage 5, when Trino is idle |
+| LakeIndex control plane / CLI | host JVM | heap 3 GiB staged launcher (carries Spark module opens for `maintenance rewrite`; Spark backend runs only when that command is used) |
+| Spark `local[4]` maintenance | host JVM | heap 3 GiB; runs only in stage 5, when Trino is idle, or in the manual `maintenance rewrite` command |
 
 Heap numbers exclude JVM off-heap overhead (allow roughly 10–25% more). Expected headroom is
 only a few GiB, so Spark and the paired query phase never run at the same time, and no other

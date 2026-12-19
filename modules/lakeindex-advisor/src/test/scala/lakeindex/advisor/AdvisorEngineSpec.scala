@@ -217,6 +217,35 @@ final class AdvisorEngineSpec extends AnyFunSuite {
     assert(plan.excluded.exists(_.gate == "rewrite_wall_clock_budget_exceeded"))
   }
 
+  test("limited rewrite mode emits gated rewrites alongside sidecar index actions") {
+    val policy = loadPolicy("policy.limited.yaml")
+    val evidence = EvidenceAssembler.assemble(Vector(alphaTable(), betaTable), observations)
+    val plan = AdvisorEngine.plan(policy, evidence)
+
+    assert(plan.actions.exists(_.isInstanceOf[RewriteAction]))
+    assert(plan.actions.exists(_.actionType == "build-sidecar-index"))
+    assert(rewriteActions(plan).map(_.estimate.tableUuid).toSet.contains(alpha))
+    assert(
+      rewriteActions(plan).forall(_.safetyConstraints.exists(_.contains("limited rewrite mode")))
+    )
+  }
+
+  test("limited rewrite mode never recommends a table already sorted by the candidate field") {
+    val policy = loadPolicy("policy.limited.yaml")
+    val evidence = EvidenceAssembler.assemble(
+      Vector(alphaTable(defaultSortField = Some(FieldId(11)))),
+      observations.take(1)
+    )
+    val plan = AdvisorEngine.plan(policy, evidence)
+
+    assert(rewriteActions(plan).isEmpty)
+    assert(
+      plan.excluded.exists(exclusion =>
+        exclusion.tableUuid.contains(alpha) && exclusion.gate == "already_sorted_by_field"
+      )
+    )
+  }
+
   test("a sort-order conflict adds a penalty but does not silently win") {
     val policy = loadPolicy("bench/tpch-sf1-quick/policy.yaml")
     val evidence = EvidenceAssembler.assemble(

@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
+# Limited rewrite policy (Phase 8): sidecar index actions stay enabled, and bounded sort-rewrite
+# recommendations are emitted only for unsorted tables with positive net value under budgets.
+# Execution still requires the explicit manual maintenance command.
+min_table_bytes: 1048576                # 1 MiB
+min_expected_file_prune_fraction: 0.05
+target_file_size_bytes: 16777216        # 16 MiB
+rewrite_byte_budget: 4294967296         # 4 GiB per run
+rewrite_wall_clock_budget: 6m
+max_tables_per_run: 4
+benefit_amortization_windows: 10
+recommend_rewrites: false
+limited_rewrites: true
+sidecar_index_enabled: true
+index_byte_budget: 4294967296           # 4 GiB per run
+index_wall_clock_budget: 6m
+min_expected_index_prune_fraction: 0.05
+max_indexed_fields_per_table: 16

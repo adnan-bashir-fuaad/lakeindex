@@ -51,6 +51,7 @@ make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never cus
 
 # --- sidecar/agentic evaluation profiles (not the 30-min bench contract) ---
 make index-experiment                 # local, no infra
+make wide-sensitivity                 # local wide-table point-projection fixture (Phase 8.8b)
 make bench-agentic                    # local fixture agentic probe trace over HTTP lookup service + gates
 make bench-agentic-real               # real-dataset agentic profile (needs live infra + registered tables)
 
@@ -59,28 +60,32 @@ make bench-agentic-real               # real-dataset agentic profile (needs live
 ./lakeindex workload ingest --source trino-events
 ./lakeindex advisor plan --workload bench/tpch-sf1-quick/workload.yaml \
                          --policy bench/tpch-sf1-quick/policy.yaml --dry-run
-./lakeindex index build --catalog polaris --namespace bench_base
+./lakeindex index build --catalog polaris --namespace bench_base [--bloom-fields 1,2]
 ./lakeindex index watch --catalog polaris --namespace bench_base --interval-seconds 30
 ./lakeindex index status --namespace bench_base
 ./lakeindex index lookup --request request.json
 ./lakeindex index serve --host 127.0.0.1 --port 8092 [--max-concurrent-requests 8]
+./lakeindex maintenance rewrite --table ns.name --sort-column col \
+                                --policy policy.limited.yaml [--dry-run | --confirm]
 ```
 
 CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
 sidecar index actions + guidance (no data rewrites unless a policy sets
-`recommend_rewrites: true`; the TPC-H benchmark profile opts in); `index build` writes only
-derived sidecar artifacts under the LakeIndex prefix plus registry rows and never commits,
-rewrites or deletes Iceberg data files; `index serve` exposes the engine-neutral lookup/synopsis
-protocol v1 over HTTP (`LAKEINDEX_LOOKUP_TOKEN` enables optional bearer auth); `bench clean` is
-explicit. Sidecar storage needs LakeIndex-owned S3 credentials
+`recommend_rewrites: true` or `limited_rewrites: true`; the TPC-H benchmark profile opts into
+the legacy path and `policy.limited.yaml` enables bounded limited rewrites); `index build`
+writes only derived sidecar artifacts under the LakeIndex prefix plus registry rows and never
+commits, rewrites or deletes Iceberg data files; `index serve` exposes the engine-neutral
+lookup/synopsis protocol v1 over HTTP (`LAKEINDEX_LOOKUP_TOKEN` enables optional bearer auth);
+`maintenance rewrite` is dry-run by default and only `--confirm` executes a policy-gated Spark
+rewrite; `bench clean` is explicit. Sidecar storage needs LakeIndex-owned S3 credentials
 (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`; static-mode or local RustFS fallback); table-vended
 Polaris credentials are table-scoped and cannot access the `_lakeindex` prefix.
 
 Note on the pre-existing CLI contract: `maintenance apply --plan <PLAN_ID> --confirm` was listed
-from Phase 0a but was never wired into `lakeindex-control-plane` (no `MaintenanceCommand`
-exists). Do not document or claim that command as available. Manual rewrites currently go
-through `MaintenanceBackend` / `SparkMaintenanceBackend` and `SortedLayoutPrep` (programmatic /
-test paths); adding a manual CLI is an open Phase 8 item, not an implemented substitute.
+from Phase 0a but was never wired into `lakeindex-control-plane` and still does not exist. Do
+not document or claim that command as available. Manual rewrite execution is
+`maintenance rewrite` (limited/legacy policy preview and `--confirm`) or the maintenance backend
+classes / `SortedLayoutPrep` (programmatic / test paths).
 
 ```bash
 # --- research paper (Phase R; contract: paper/BRIEF.md) ---

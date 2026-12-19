@@ -22,7 +22,11 @@ final case class IndexIngestConfig(
     fieldsOverride: Option[Vector[FieldId]] = None,
     parallelism: Int = 2,
     perFileTimeout: FiniteDuration = 120.seconds,
-    indexPrefix: Option[String] = None
+    indexPrefix: Option[String] = None,
+    /** When set (and `BloomBlocks` is requested or implied), bloom sidecars are built only for
+      * these indexed fields. `None` keeps the legacy all-indexed-fields behavior.
+      */
+    bloomFields: Option[Vector[FieldId]] = None
 ) {
   require(parallelism >= 1, "index ingest parallelism must be at least 1")
   require(perFileTimeout.toNanos > 0L, "index ingest timeout must be positive")
@@ -145,15 +149,39 @@ final class IndexIngester(
       if (requestedTypes.isEmpty)
         Left(IndexError.InvalidRequest("no index types were requested"))
       else {
-        val effectiveTypes =
-          if (
-            requestedTypes.contains(IndexType.BloomBlocks) &&
-            !requestedTypes.contains(IndexType.RangeBlocks)
-          )
-            requestedTypes :+ IndexType.RangeBlocks
+        val bloomRequested = requestedTypes.contains(IndexType.BloomBlocks) ||
+          config.bloomFields.exists(_.nonEmpty)
+        val withBloom =
+          if (bloomRequested && !requestedTypes.contains(IndexType.BloomBlocks))
+            requestedTypes :+ IndexType.BloomBlocks
           else requestedTypes
+        val normalizedTypes =
+          if (
+            withBloom.contains(IndexType.BloomBlocks) &&
+            !withBloom.contains(IndexType.RangeBlocks)
+          )
+            withBloom :+ IndexType.RangeBlocks
+          else withBloom
+        val bloomTargets: Either[IndexError, Vector[FieldId]] =
+          if (!normalizedTypes.contains(IndexType.BloomBlocks)) Right(Vector.empty)
+          else
+            config.bloomFields match {
+              case None => Right(fields)
+              case Some(selected) =>
+                val selectedDistinct = selected.distinct
+                val unknown = selectedDistinct.filterNot(fields.contains).sortBy(_.value)
+                if (unknown.nonEmpty)
+                  Left(
+                    IndexError.InvalidRequest(
+                      "bloom fields are not in the indexed field set: " +
+                        unknown.map(_.value).mkString(",")
+                    )
+                  )
+                else Right(fields.filter(selectedDistinct.contains))
+            }
 
         for {
+          targets <- bloomTargets
           io <- adapter
             .tableIO(info)
             .left
@@ -164,7 +192,8 @@ final class IndexIngester(
             files,
             existing,
             fields,
-            effectiveTypes,
+            normalizedTypes,
+            targets,
             io,
             sidecarIO.getOrElse(io)
           )
@@ -180,6 +209,7 @@ final class IndexIngester(
       existing: Vector[IndexArtifactRecord],
       fields: Vector[FieldId],
       effectiveTypes: Vector[IndexType],
+      bloomTargets: Vector[FieldId],
       io: FileIO,
       sidecarIO: FileIO
   ): Either[IndexError, TableIngestReport] = {
@@ -206,6 +236,7 @@ final class IndexIngester(
             file,
             fields,
             effectiveTypes,
+            bloomTargets,
             existingKeys,
             currentFormat,
             currentBuilder,
@@ -294,6 +325,7 @@ final class IndexIngester(
       file: lakeindex.model.DataFileRecord,
       fields: Vector[FieldId],
       effectiveTypes: Vector[IndexType],
+      bloomTargets: Vector[FieldId],
       existingKeys: Set[ExistingKey],
       currentFormat: Int,
       currentBuilder: Int,
@@ -302,8 +334,13 @@ final class IndexIngester(
       sidecarIO: FileIO
   ): TaskFile = {
     try {
+      val bloomTargetSet = bloomTargets.toSet
+      def typesForField(fieldId: FieldId): Vector[IndexType] =
+        effectiveTypes.filter(indexType =>
+          indexType != IndexType.BloomBlocks || bloomTargetSet.contains(fieldId)
+        )
       val covered = fields.forall { fieldId =>
-        effectiveTypes.forall { indexType =>
+        typesForField(fieldId).forall { indexType =>
           existingKeys.contains(
             ExistingKey(
               file.path,
@@ -346,7 +383,7 @@ final class IndexIngester(
             val bloomResults: Vector[Either[IndexError, (IndexArtifact, Long)]] =
               if (!effectiveTypes.contains(IndexType.BloomBlocks)) Vector.empty
               else
-                fields.flatMap { fieldId =>
+                bloomTargets.flatMap { fieldId =>
                   rangePayloads.get(fieldId).map { rangePayload =>
                     IndexBuilder
                       .buildBloom(

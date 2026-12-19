@@ -15,6 +15,7 @@ benefit_amortization_windows: 10
 # Legacy benchmark opt-in (PLAN D53): the TPC-H quick benchmark keeps exercising the sort-rewrite
 # path to preserve the completed Phase 7 30-minute contract and its reference measurements.
 recommend_rewrites: true
+limited_rewrites: false
 sidecar_index_enabled: false
 index_byte_budget: 4294967296           # 4 GiB
 index_wall_clock_budget: 6m

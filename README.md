@@ -70,11 +70,13 @@ The pipeline (steps driven by the `./lakeindex` CLI):
 6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation with
    result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report; the
    separate `make index-experiment` runs a local, no-infrastructure sidecar experiment,
+   `make wide-sensitivity` runs a local wide-table point-projection fixture,
    `make bench-agentic` runs the separate agentic probe-trace evaluation profile (HTTP lookup
    service, cache/redundancy, fallback, truncation, snapshot isolation, auth and concurrency
    gates; not part of the 30-minute contract), and `make bench-agentic-real` runs the
    real-dataset profile against registered Iceberg tables (SF1/SF10/taxi unsorted and sorted;
-   live Polaris/PostgreSQL/RustFS required).
+   live Polaris/PostgreSQL/RustFS required; includes a modeled object-store RTT sensitivity
+   block, never reported as measured network RTT).
 7. **Freshness/probe telemetry** — `index watch` (optional polling scheduler) or external
    triggers keep ingest current; `index status`/`GET /v1/status` expose last snapshot/time and
    ingest counts; `lookup_probe_events` records literal-free predicate shapes, coverage and
@@ -116,10 +118,15 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   by default, optional probe phase/intent annotations, and a local sidecar experiment
   (`make index-experiment`). Builder v2 emits page-level xray byte spans when a Parquet page
   index exists (with the dictionary page span) and falls back to one row-group chunk span
-  otherwise; lookup loads only the field/type artifacts needed for each request. Limitations:
-  no engine adapter/claim; the wide-table point-projection fixture and an explicit object-store
-  latency sensitivity model are open; `make bench-quick` was not re-run for this change.
-  Real-dataset agentic evidence was later run with `make bench-agentic-real` (see below).
+  otherwise; lookup loads only the field/type artifacts needed for each request. Builder v2
+  bloom blocks are deflate-compressed when smaller (sidecar format v2) and `--bloom-fields`
+  restricts bloom construction to selected fields; the real-dataset workload selects bloom
+  only for equality fields. The wide-table point-projection fixture (`make wide-sensitivity`)
+  and the explicit sidecar-FileIO object-store sensitivity model in `make bench-agentic-real`
+  are implemented and measured (modeled RTT rows are labeled, not measured network latency).
+  Limitations: no engine adapter/claim; `make bench-quick` was re-run on 2026-12-20 (status
+  Completed, equivalence equivalent; see `PLAN.md`). Real-dataset agentic evidence was later run
+  with `make bench-agentic-real` (see below).
 - **Agentic workload extension (Phase 8, 2026-12-19):** bounded probe/session identifiers and
   lookup probe telemetry (literal-free predicate shape/hash, coverage, cache hit, latency) in
   migration V5; branch/tag/time-travel snapshot membership resolved read-only from the catalog
@@ -133,11 +140,24 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   lineitem (unsorted and sorted) and NYC TLC Yellow Taxi (unsorted and sorted) with exact
   row-level no-false-negative verification on real Parquet data; all build/snapshot/HTTP/
   fallback/truncation/auth/no-false-negative/concurrency gates passed. Object-store RTT is
-  unavailable locally (no injected latency); wide-table fixture and engine adapter remain open.
-  Measurements are in `PLAN.md`; run output is under the gitignored `bench/results/`.
-- **Later:** engine adapters (Trino plugin / DuckDB extension) and a manual maintenance CLI
-  (the previously documented `maintenance apply` command does not exist; manual rewrites use
-  the maintenance backend classes / `SortedLayoutPrep`).
+  unavailable locally (no injected latency); the report includes a modeled per-call RTT
+  sensitivity block based on measured sidecar FileIO call counts plus a controlled
+  `--injected-rtt-ms` experiment, and `make wide-sensitivity` measures wide-projection candidate
+  bytes. The same profile was also run on a live 129-column Iceberg table created from the wide
+  fixture and evolved with `RENAME COLUMN` (field IDs preserved), passing all gates with 0 false
+  negatives. Engine adapter remains open. Measurements are in `PLAN.md`; run output is under the
+  gitignored `bench/results/`.
+- **Limited rewrite mode (Phase 8, 2026-12-20):** `policy.limited.yaml` sets
+  `limited_rewrites: true`; the advisor keeps sidecar index actions and adds bounded sort-rewrite
+  recommendations only for unsorted tables with positive net value under rewrite budgets (never
+  `already_sorted_by_field`). Manual execution is `lakeindex maintenance rewrite` (dry-run
+  preview by default; `--confirm` runs `SparkMaintenanceBackend` with snapshot/field/budget
+  validation). Live evaluation on copies of unsorted SF1/SF10/Taxi tables rewrote 18→9 files
+  (SF1, 160 MB), 118→100 files (SF10, 1.68 GB) and 7→6 files (Taxi, 95 MB) with unchanged row
+  counts; the subsequent agentic run passed all gates and reduced date point/range candidate
+  rows from full-table scans to 20k/80k (SF1), 40k/628k (SF10), 20k/20k (Taxi pickup windows).
+- **Later:** engine adapters (Trino plugin / DuckDB extension); `maintenance apply --plan`
+  remains unimplemented (manual limited rewrites use `maintenance rewrite`).
 - **Research track — Phase R, all gates G1–G5 complete (2026-12-17).** See
   [Research paper](#research-paper-phase-r).
 
@@ -185,26 +205,33 @@ After `sbt controlPlane/stage` there is a `./lakeindex` launcher (prefer it over
 ./lakeindex advisor plan --workload bench/tpch-sf1-quick/workload.yaml \
                          --policy bench/tpch-sf1-quick/policy.yaml --dry-run
 ./lakeindex index build --catalog polaris --namespace bench_base \
-                        [--fields 1,2] [--types range-blocks,xray,synopsis,bloom-blocks]
+                        [--fields 1,2] [--bloom-fields 1] \
+                        [--types range-blocks,xray,synopsis,bloom-blocks]
 ./lakeindex index watch --catalog polaris --namespace bench_base --interval-seconds 30
 ./lakeindex index status --namespace bench_base
 ./lakeindex index lookup --request request.json
 ./lakeindex index serve --host 127.0.0.1 --port 8092 [--max-concurrent-requests 8]
+./lakeindex maintenance rewrite --table ns.name --sort-column col \
+                                --policy policy.limited.yaml [--dry-run | --confirm]
 ```
 
 `index serve` reads an optional bearer token from `LAKEINDEX_LOOKUP_TOKEN`; `index status` and
 `GET /v1/status` include ingest freshness (last snapshot/time, counts, bytes read).
-`make bench-agentic` runs the separate local agentic evaluation profile; `make
-bench-agentic-real` runs the live-infrastructure real-dataset agentic profile (it needs
-registered SF1/SF10/Taxi tables and uses the configured Polaris/PostgreSQL/RustFS stack); the
-30-minute `bench-quick` budget is unchanged.
+`make bench-agentic` runs the separate local agentic evaluation profile; `make wide-sensitivity`
+runs the local wide-table point-projection fixture; `make bench-agentic-real` runs the
+live-infrastructure real-dataset agentic profile (it needs registered SF1/SF10/Taxi tables and
+uses the configured Polaris/PostgreSQL/RustFS stack; its object-store RTT sensitivity rows are
+modeled, not measured network latency); the 30-minute `bench-quick` budget is unchanged.
 
 Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
 sidecar index actions + guidance (data rewrites are off by default; the TPC-H benchmark policy
-opts into the legacy rewrite path); `index build` writes derived sidecars under the LakeIndex
-prefix and registry rows only and never commits, rewrites or deletes Iceberg data files;
-`index serve` exposes the lookup/synopsis protocol v1. There is no `maintenance apply` CLI yet;
-manual rewrites currently go through the maintenance backend classes / `SortedLayoutPrep`.
+opts into the legacy rewrite path, and `policy.limited.yaml` enables bounded limited-rewrite
+recommendations); `index build` writes derived sidecars under the LakeIndex prefix and registry
+rows only and never commits, rewrites or deletes Iceberg data files; `index serve` exposes the
+lookup/synopsis protocol v1; `maintenance rewrite` is dry-run by default (validates policy
+budgets, snapshot, sort field and row count) and only `--confirm` runs the Spark rewrite.
+`maintenance apply --plan` does not exist; manual rewrite execution uses `maintenance rewrite`
+or the maintenance backend classes / `SortedLayoutPrep` (programmatic/test paths).
 
 A lookup request is a small JSON document, for example:
 
@@ -225,7 +252,10 @@ credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`, static-mode, or the local
 when unset) because table-vended Polaris credentials are scoped to the table location and cannot
 access the separate `_lakeindex` prefix; `LAKEINDEX_INDEX_PREFIX` optionally overrides the prefix. `make index-experiment` runs the local
 no-infrastructure sidecar experiment (`--rows`, `--rows-per-group`, `--rows-per-page`,
-`--repeats`, `--out` via `ARGS`).
+`--repeats`, `--out` via `ARGS`); `make wide-sensitivity` runs the local wide-table fixture
+(`--rows`, `--payload-columns`, `--rows-per-group`, `--rows-per-page`, `--repeats`, `--out`,
+`--fixture-out` to persist the Parquet fixture). `make bench-agentic-real` accepts
+`--injected-rtt-ms N` for the controlled sidecar-read latency experiment.
 
 ## Evaluation contract
 

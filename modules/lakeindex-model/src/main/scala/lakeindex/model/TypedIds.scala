@@ -94,7 +94,8 @@ final case class SortOrderId(value: Int) extends AnyVal
 final case class IndexFormatVersion(value: Int) extends AnyVal
 
 object IndexFormatVersion {
-  val Current: IndexFormatVersion = IndexFormatVersion(1)
+  // v2: bloom block bitsets are stored with an explicit raw/deflate encoding marker and lengths.
+  val Current: IndexFormatVersion = IndexFormatVersion(2)
 
   def parse(value: String): Either[ModelError, IndexFormatVersion] =
     value.toIntOption match {

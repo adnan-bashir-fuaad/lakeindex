@@ -13,6 +13,8 @@ max_tables_per_run: 2
 benefit_amortization_windows: 50
 # Default: rewrites are manual maintenance tools, not advisor recommendations.
 recommend_rewrites: false
+# Limited rewrite mode is an explicit opt-in (see policy.limited.yaml).
+limited_rewrites: false
 # Index-first derived sidecar actions are recommended by default.
 sidecar_index_enabled: true
 index_byte_budget: 53687091200          # 50 GiB per run (read-once build budget)

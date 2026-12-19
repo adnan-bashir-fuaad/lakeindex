@@ -75,6 +75,7 @@ final case class RealDatasetSpec(
     label: String,
     table: String,
     indexFields: Vector[String],
+    bloomFields: Option[Vector[String]],
     parallelism: Int,
     perFileTimeoutSeconds: Int,
     probes: Vector[RealProbeSpec]
@@ -171,6 +172,15 @@ object RealDatasetWorkload {
         if (validTableName(table)) Right(())
         else Left("table must be namespace.name")
       indexFields <- parseColumnsNode(indexFieldsNode, "indexFields")
+      bloomFields <- node.get("bloomFields") match {
+        case null => Right(None)
+        case value =>
+          parseColumnsNode(value, "bloomFields").map(Some(_))
+      }
+      _ <-
+        if (bloomFields.forall(fields => fields.forall(indexFields.contains)))
+          Right(())
+        else Left("'bloomFields' must be a subset of 'indexFields'")
       parallelism <- positiveInt("parallelism", 2)
       timeout <- positiveInt("perFileTimeoutSeconds", 300)
       _ <-
@@ -180,7 +190,7 @@ object RealDatasetWorkload {
       _ <-
         if (probes.map(_.label).distinct.size == probes.size) Right(())
         else Left("probe labels must be unique within a dataset")
-    } yield RealDatasetSpec(label, table, indexFields, parallelism, timeout, probes)
+    } yield RealDatasetSpec(label, table, indexFields, bloomFields, parallelism, timeout, probes)
   }
 
   private def validTableName(text: String): Boolean = {

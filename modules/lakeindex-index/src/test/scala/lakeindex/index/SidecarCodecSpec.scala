@@ -117,6 +117,35 @@ final class SidecarCodecSpec extends AnyFunSuite {
     assert(roundTrip(synopsis) == synopsis)
   }
 
+  test("compressible bloom blocks are deflated and round-trip exactly") {
+    val bits = Vector.fill(4096)(0.toByte)
+    val bloom = IndexArtifact(
+      identity.copy(indexType = IndexType.BloomBlocks),
+      BloomPayload(
+        100L,
+        BloomParams.Default,
+        Some("signed-integral"),
+        Vector(BloomBlock(RowBlock(0L, 100L), bits))
+      )
+    )
+    val encoded = SidecarCodec.encode(bloom)
+    assert(encoded.length < 512, s"expected compressed artifact, got ${encoded.length} bytes")
+    assert(roundTrip(bloom) == bloom)
+
+    val random = new scala.util.Random(42)
+    val incompressible = Vector.fill(1024)(random.nextInt(256).toByte)
+    val rawBloom = IndexArtifact(
+      identity.copy(indexType = IndexType.BloomBlocks),
+      BloomPayload(
+        100L,
+        BloomParams.Default,
+        Some("signed-integral"),
+        Vector(BloomBlock(RowBlock(0L, 100L), incompressible))
+      )
+    )
+    assert(roundTrip(rawBloom) == rawBloom)
+  }
+
   test("corrupt, truncated and checksum-mismatched bytes are typed misses") {
     val artifact = IndexArtifact(
       identity,

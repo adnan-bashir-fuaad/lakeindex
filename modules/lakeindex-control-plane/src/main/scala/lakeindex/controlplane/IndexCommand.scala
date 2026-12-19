@@ -37,7 +37,8 @@ object IndexCommand {
       table: Option[TableRef],
       fields: Option[Vector[FieldId]],
       types: Vector[IndexType],
-      indexPrefix: Option[String]
+      indexPrefix: Option[String],
+      bloomFields: Option[Vector[FieldId]] = None
   )
 
   final case class WatchOptions(
@@ -103,7 +104,8 @@ object IndexCommand {
         table: Option[TableRef],
         fields: Option[Vector[FieldId]],
         types: Option[Vector[IndexType]],
-        prefix: Option[String]
+        prefix: Option[String],
+        bloomFields: Option[Vector[FieldId]]
     ): Either[String, BuildOptions] =
       remaining match {
         case Nil =>
@@ -117,40 +119,50 @@ object IndexCommand {
                 table,
                 fields,
                 types.getOrElse(IndexType.metadataTier),
-                prefix
+                prefix,
+                bloomFields
               )
             )
         case "--catalog" :: value :: tail =>
-          loop(tail, value, namespace, table, fields, types, prefix)
+          loop(tail, value, namespace, table, fields, types, prefix, bloomFields)
         case "--namespace" :: value :: tail =>
-          loop(tail, catalog, Some(value), table, fields, types, prefix)
+          loop(tail, catalog, Some(value), table, fields, types, prefix, bloomFields)
         case "--table" :: value :: tail =>
           parseTableRef(value) match {
             case Left(error) => Left(error)
-            case Right(ref)  => loop(tail, catalog, namespace, Some(ref), fields, types, prefix)
+            case Right(ref) =>
+              loop(tail, catalog, namespace, Some(ref), fields, types, prefix, bloomFields)
           }
         case "--fields" :: value :: tail =>
           parseFieldIds(value) match {
-            case Left(error)   => Left(error)
-            case Right(parsed) => loop(tail, catalog, namespace, table, Some(parsed), types, prefix)
+            case Left(error) => Left(error)
+            case Right(parsed) =>
+              loop(tail, catalog, namespace, table, Some(parsed), types, prefix, bloomFields)
+          }
+        case "--bloom-fields" :: value :: tail =>
+          parseFieldIds(value) match {
+            case Left(error) => Left(error)
+            case Right(parsed) =>
+              loop(tail, catalog, namespace, table, fields, types, prefix, Some(parsed))
           }
         case "--types" :: value :: tail =>
           parseIndexTypes(value) match {
             case Left(error) => Left(error)
             case Right(parsed) =>
-              loop(tail, catalog, namespace, table, fields, Some(parsed), prefix)
+              loop(tail, catalog, namespace, table, fields, Some(parsed), prefix, bloomFields)
           }
         case "--index-prefix" :: value :: tail =>
-          loop(tail, catalog, namespace, table, fields, types, Some(value))
+          loop(tail, catalog, namespace, table, fields, types, Some(value), bloomFields)
         case "--catalog" :: Nil      => Left("--catalog needs a value")
         case "--namespace" :: Nil    => Left("--namespace needs a value")
         case "--table" :: Nil        => Left("--table needs namespace.name")
         case "--fields" :: Nil       => Left("--fields needs a comma-separated id list")
+        case "--bloom-fields" :: Nil => Left("--bloom-fields needs a comma-separated id list")
         case "--types" :: Nil        => Left("--types needs a comma-separated type list")
         case "--index-prefix" :: Nil => Left("--index-prefix needs a value")
         case option :: _             => Left(s"unexpected argument '$option'")
       }
-    loop(args, "polaris", None, None, None, None, None).flatMap { options =>
+    loop(args, "polaris", None, None, None, None, None, None).flatMap { options =>
       if (!supportedCatalogs.contains(options.catalog))
         Left(s"unknown catalog profile '${options.catalog}'")
       else Right(options)
@@ -341,7 +353,8 @@ object IndexCommand {
               indexTypes = options.types,
               fieldsOverride = options.fields,
               parallelism = 2,
-              indexPrefix = options.indexPrefix.orElse(config.index.prefix)
+              indexPrefix = options.indexPrefix.orElse(config.index.prefix),
+              bloomFields = options.bloomFields
             )
             val ingester = new IndexIngester(adapter, dao, ingestConfig, sidecarIO = Some(sidecar))
             val refs: Either[(Int, String), Vector[TableRef]] = options.table match {
@@ -411,7 +424,8 @@ object IndexCommand {
               indexTypes = options.build.types,
               fieldsOverride = options.build.fields,
               parallelism = 2,
-              indexPrefix = options.build.indexPrefix.orElse(config.index.prefix)
+              indexPrefix = options.build.indexPrefix.orElse(config.index.prefix),
+              bloomFields = options.build.bloomFields
             )
             val ingester = new IndexIngester(adapter, dao, ingestConfig, sidecarIO = Some(sidecar))
             var exitCode = 0
@@ -611,11 +625,13 @@ object IndexCommand {
 
   val usage: String =
     """Usage: lakeindex index build [--catalog polaris] --namespace <name> | --table <namespace.name>
-      |                             [--fields <id,id,...>] [--types <range-blocks,xray,synopsis,bloom-blocks>]
+      |                             [--fields <id,id,...>] [--bloom-fields <id,id,...>]
+      |                             [--types <range-blocks,xray,synopsis,bloom-blocks>]
       |                             [--index-prefix <uri>]
       |       lakeindex index watch [--catalog polaris] --namespace <name> | --table <namespace.name>
       |                              [--interval-seconds 30] [--iterations <n>]
-      |                              [--fields <id,id,...>] [--types <...>] [--index-prefix <uri>]
+      |                              [--fields <id,id,...>] [--bloom-fields <id,id,...>]
+      |                              [--types <...>] [--index-prefix <uri>]
       |       lakeindex index status [--namespace <name>]
       |       lakeindex index lookup --request <json-file|->
       |       lakeindex index serve [--host 127.0.0.1] [--port 8092]

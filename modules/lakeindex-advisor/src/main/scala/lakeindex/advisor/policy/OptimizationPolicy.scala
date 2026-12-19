@@ -27,6 +27,10 @@ final case class OptimizationPolicy(
       * TPC-H quick benchmark policy does, preserving the Phase 7 contract).
       */
     recommendRewrites: Boolean = false,
+    /** Limited rewrite mode: emit sidecar index actions and only bounded, gated rewrite
+      * recommendations (unsorted candidates, positive net value, policy budgets).
+      */
+    limitedRewrites: Boolean = false,
     sidecarIndexEnabled: Boolean = true,
     indexByteBudget: Long = 53687091200L,
     indexWallClockBudget: FiniteDuration = FiniteDuration(30L * 60L * 1000L, MILLISECONDS),
@@ -62,6 +66,7 @@ object PolicyLoader {
     "max_tables_per_run",
     "benefit_amortization_windows",
     "recommend_rewrites",
+    "limited_rewrites",
     "sidecar_index_enabled",
     "index_byte_budget",
     "index_wall_clock_budget",
@@ -176,6 +181,7 @@ object PolicyLoader {
       maxTables <- intValue(entries, "max_tables_per_run")
       amortization <- intValue(entries, "benefit_amortization_windows")
       recommendRewrites <- booleanValue(entries, "recommend_rewrites")
+      limitedRewrites <- booleanValue(entries, "limited_rewrites")
       sidecarEnabled <- booleanValue(entries, "sidecar_index_enabled")
       indexByteBudget <- longValue(entries, "index_byte_budget")
       indexWallClock <- durationValue(entries, "index_wall_clock_budget")
@@ -196,6 +202,15 @@ object PolicyLoader {
         minIndexPrune,
         maxIndexedFields
       )
+      _ <-
+        if (recommendRewrites && limitedRewrites)
+          Left(
+            PolicyError.InvalidValue(
+              "limited_rewrites",
+              "cannot be enabled together with recommend_rewrites"
+            )
+          )
+        else Right(())
     } yield OptimizationPolicy(
       minTableBytes = minTable,
       minExpectedFilePruneFraction = pruneFraction,
@@ -205,6 +220,7 @@ object PolicyLoader {
       maxTablesPerRun = maxTables,
       benefitAmortizationWindows = amortization,
       recommendRewrites = recommendRewrites,
+      limitedRewrites = limitedRewrites,
       sidecarIndexEnabled = sidecarEnabled,
       indexByteBudget = indexByteBudget,
       indexWallClockBudget = indexWallClock,

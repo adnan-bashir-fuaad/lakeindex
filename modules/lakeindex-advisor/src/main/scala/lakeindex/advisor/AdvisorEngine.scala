@@ -31,6 +31,7 @@ object AdvisorEngine {
 
   def plan(policy: OptimizationPolicy, evidence: AdvisorEvidence): OptimizationPlan =
     if (policy.recommendRewrites) planRewrites(policy, evidence)
+    else if (policy.limitedRewrites) planLimited(policy, evidence)
     else if (policy.sidecarIndexEnabled) planIndexes(policy, evidence)
     else
       OptimizationPlan.create(
@@ -300,6 +301,93 @@ object AdvisorEngine {
     }
   }
 
+  // --- limited rewrite planner (explicit policy opt-in) -----------------------
+
+  /** Limited mode: keep sidecar index recommendations and add bounded sort-rewrite actions only for
+    * unsorted tables whose estimated rewrite benefit clears the policy budgets. Unlike the legacy
+    * benchmark planner this never recommends a rewrite for a table already sorted by the candidate
+    * field, and it stays inside `rewrite_byte_budget`, `rewrite_wall_clock_budget` and
+    * `max_tables_per_run`.
+    */
+  private def planLimited(
+      policy: OptimizationPolicy,
+      evidence: AdvisorEvidence
+  ): OptimizationPlan = {
+    val rewriteExclusions = Vector.newBuilder[PlanExclusion]
+    val tableWinners = evidence.tables.flatMap { table =>
+      tableCandidate(table, evidence, policy, rewriteExclusions, requireUnsorted = true)
+    }
+    val ordered = tableWinners.sortBy(estimate =>
+      (-estimate.netValue, estimate.tableUuid.value.toString, estimate.fieldId.value)
+    )
+    var remainingBytes = policy.rewriteByteBudget
+    val accepted = Vector.newBuilder[CandidateEstimate]
+    var acceptedCount = 0
+    ordered.foreach { candidate =>
+      if (acceptedCount >= policy.maxTablesPerRun) {
+        rewriteExclusions += PlanExclusion(
+          Some(candidate.tableUuid),
+          Some(candidate.tableName),
+          Some(candidate.fieldId),
+          Some(candidate.fieldName),
+          "max_tables_per_run_reached",
+          s"the plan already contains ${policy.maxTablesPerRun} rewrite table(s)"
+        )
+      } else if (candidate.rewriteBytes > remainingBytes) {
+        rewriteExclusions += PlanExclusion(
+          Some(candidate.tableUuid),
+          Some(candidate.tableName),
+          Some(candidate.fieldId),
+          Some(candidate.fieldName),
+          "rewrite_byte_budget_exceeded",
+          s"rewrite needs ${candidate.rewriteBytes} bytes but only $remainingBytes bytes remain"
+        )
+      } else if (
+        candidate.estimatedRewriteSeconds * 1000L > policy.rewriteWallClockBudget.toMillis
+      ) {
+        rewriteExclusions += PlanExclusion(
+          Some(candidate.tableUuid),
+          Some(candidate.tableName),
+          Some(candidate.fieldId),
+          Some(candidate.fieldName),
+          "rewrite_wall_clock_budget_exceeded",
+          s"estimated ${candidate.estimatedRewriteSeconds}s exceeds the " +
+            s"${policy.rewriteWallClockBudget.toMillis / 1000}s budget"
+        )
+      } else {
+        accepted += candidate
+        acceptedCount += 1
+        remainingBytes -= candidate.rewriteBytes
+      }
+    }
+    val rewriteActions = accepted.result().map { candidate =>
+      RewriteAction(
+        candidate,
+        rewriteSafetyConstraints(candidate, policy) :+
+          "limited rewrite mode: candidate is unsorted by this field and bounded by policy budgets"
+      )
+    }
+    val indexPlan =
+      if (policy.sidecarIndexEnabled) Some(planIndexes(policy, evidence)) else None
+    val actions = indexPlan.map(_.actions).getOrElse(Vector.empty) ++ rewriteActions
+    val exclusions =
+      indexPlan.map(_.excluded).getOrElse(Vector.empty) ++ rewriteExclusions.result()
+    val noOpReason =
+      if (actions.nonEmpty) None
+      else
+        indexPlan
+          .flatMap(_.noOpReason)
+          .orElse(Some("no limited rewrite candidates cleared the policy gates"))
+    OptimizationPlan.create(
+      policy = policy,
+      workload = evidence.workload,
+      actions = actions,
+      excluded = exclusions,
+      noOpReason = noOpReason,
+      guidance = indexPlan.map(_.guidance).getOrElse(Vector.empty)
+    )
+  }
+
   // --- legacy rewrite planner (explicit policy opt-in only) -------------------
 
   private def planRewrites(
@@ -379,7 +467,8 @@ object AdvisorEngine {
       table: AdvisorTable,
       evidence: AdvisorEvidence,
       policy: OptimizationPolicy,
-      exclusions: scala.collection.mutable.Builder[PlanExclusion, Vector[PlanExclusion]]
+      exclusions: scala.collection.mutable.Builder[PlanExclusion, Vector[PlanExclusion]],
+      requireUnsorted: Boolean = false
   ): Option[CandidateEstimate] = {
     val usage = evidence.workload.tables.get(table.tableUuid)
 
@@ -427,7 +516,8 @@ object AdvisorEngine {
       } else {
         val viable = Vector.newBuilder[CandidateEstimate]
         active.foreach { case (_, fieldUsage) =>
-          evaluateRewriteField(table, fieldUsage, policy, exclusions).foreach(viable += _)
+          evaluateRewriteField(table, fieldUsage, policy, exclusions, requireUnsorted)
+            .foreach(viable += _)
         }
         val candidates = viable.result()
         if (candidates.isEmpty) None
@@ -454,7 +544,8 @@ object AdvisorEngine {
       table: AdvisorTable,
       usage: FieldUsage,
       policy: OptimizationPolicy,
-      exclusions: scala.collection.mutable.Builder[PlanExclusion, Vector[PlanExclusion]]
+      exclusions: scala.collection.mutable.Builder[PlanExclusion, Vector[PlanExclusion]],
+      requireUnsorted: Boolean = false
   ): Option[CandidateEstimate] = {
     val field = table.field(usage.fieldId)
     field match {
@@ -465,6 +556,15 @@ object AdvisorEngine {
           usage.fieldName,
           "field_metadata_missing",
           "the field is no longer present in the current schema"
+        )
+        None
+      case Some(info) if requireUnsorted && table.sortedBy(usage.fieldId) =>
+        exclusions += fieldExclusion(
+          table,
+          usage.fieldId,
+          usage.fieldName,
+          "already_sorted_by_field",
+          "the table's default sort order already starts with this field in limited rewrite mode"
         )
         None
       case Some(info) =>
