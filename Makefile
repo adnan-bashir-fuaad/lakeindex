@@ -6,9 +6,10 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment bench-agentic
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment bench-agentic bench-agentic-real
 
 AGENTIC_WORKLOAD ?= bench/agentic/agentic-workload.json
+REAL_AGENTIC_WORKLOAD ?= bench/agentic/real-datasets.json
 
 doctor:
 	@bash scripts/doctor.sh
@@ -106,3 +107,7 @@ index-experiment:
 # Agentic evaluation profile (separate from the 30-minute bench-quick contract).
 bench-agentic:
 	@sbt -batch 'benchmark/runMain lakeindex.benchmark.agentic.AgenticEvaluationMain --workload $(AGENTIC_WORKLOAD) $(ARGS)'
+
+# Real-dataset agentic evaluation profile (Phase 8.8; needs live infra + restored/registered tables).
+bench-agentic-real:
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; sbt -batch 'benchmark/runMain lakeindex.benchmark.agentic.RealDatasetAgenticMain --workload $(REAL_AGENTIC_WORKLOAD) $(ARGS)'

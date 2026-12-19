@@ -69,10 +69,12 @@ The pipeline (steps driven by the `./lakeindex` CLI):
    claimed yet; stock Trino stays the baseline.
 6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation with
    result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report; the
-   separate `make index-experiment` runs a local, no-infrastructure sidecar experiment and
+   separate `make index-experiment` runs a local, no-infrastructure sidecar experiment,
    `make bench-agentic` runs the separate agentic probe-trace evaluation profile (HTTP lookup
    service, cache/redundancy, fallback, truncation, snapshot isolation, auth and concurrency
-   gates; not part of the 30-minute contract).
+   gates; not part of the 30-minute contract), and `make bench-agentic-real` runs the
+   real-dataset profile against registered Iceberg tables (SF1/SF10/taxi unsorted and sorted;
+   live Polaris/PostgreSQL/RustFS required).
 7. **Freshness/probe telemetry** — `index watch` (optional polling scheduler) or external
    triggers keep ingest current; `index status`/`GET /v1/status` expose last snapshot/time and
    ingest counts; `lookup_probe_events` records literal-free predicate shapes, coverage and
@@ -112,10 +114,12 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   `index_ingest_state`), incremental ingester (metadata tier + bloom tier), conservative
   lookup/synopsis HTTP protocol v1, advisor plan v2 with index actions/guidance and rewrites off
   by default, optional probe phase/intent annotations, and a local sidecar experiment
-  (`make index-experiment`). Limitations: no engine adapter/claim; xray byte spans are
-  row-group-chunk granularity in v1; a real-stack seeded Polaris/RustFS lookup IT and full
-  SF1/SF10/taxi/wide-table/equality/object-store-latency sensitivity measurements are open
-  items; `make bench-quick` was not re-run for this change.
+  (`make index-experiment`). Builder v2 emits page-level xray byte spans when a Parquet page
+  index exists (with the dictionary page span) and falls back to one row-group chunk span
+  otherwise; lookup loads only the field/type artifacts needed for each request. Limitations:
+  no engine adapter/claim; the wide-table point-projection fixture and an explicit object-store
+  latency sensitivity model are open; `make bench-quick` was not re-run for this change.
+  Real-dataset agentic evidence was later run with `make bench-agentic-real` (see below).
 - **Agentic workload extension (Phase 8, 2026-12-19):** bounded probe/session identifiers and
   lookup probe telemetry (literal-free predicate shape/hash, coverage, cache hit, latency) in
   migration V5; branch/tag/time-travel snapshot membership resolved read-only from the catalog
@@ -124,6 +128,13 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   (`LAKEINDEX_LOOKUP_TOKEN`) and `--max-concurrent-requests`; separate `make bench-agentic`
   evaluation profile with deterministic trace, HTTP lookup/synopsis exercise, auth, cache/
   redundancy, fallback, truncation, snapshot-isolation, false-negative and concurrency gates.
+- **Real-dataset agentic evidence (Phase 8.8, 2026-12-20):** `make bench-agentic-real` built
+  sidecars through the product ingester and ran the HTTP lookup/synopsis service on SF1/SF10
+  lineitem (unsorted and sorted) and NYC TLC Yellow Taxi (unsorted and sorted) with exact
+  row-level no-false-negative verification on real Parquet data; all build/snapshot/HTTP/
+  fallback/truncation/auth/no-false-negative/concurrency gates passed. Object-store RTT is
+  unavailable locally (no injected latency); wide-table fixture and engine adapter remain open.
+  Measurements are in `PLAN.md`; run output is under the gitignored `bench/results/`.
 - **Later:** engine adapters (Trino plugin / DuckDB extension) and a manual maintenance CLI
   (the previously documented `maintenance apply` command does not exist; manual rewrites use
   the maintenance backend classes / `SortedLayoutPrep`).
@@ -183,8 +194,10 @@ After `sbt controlPlane/stage` there is a `./lakeindex` launcher (prefer it over
 
 `index serve` reads an optional bearer token from `LAKEINDEX_LOOKUP_TOKEN`; `index status` and
 `GET /v1/status` include ingest freshness (last snapshot/time, counts, bytes read).
-`make bench-agentic` runs the separate agentic evaluation profile; the 30-minute `bench-quick`
-budget is unchanged.
+`make bench-agentic` runs the separate local agentic evaluation profile; `make
+bench-agentic-real` runs the live-infrastructure real-dataset agentic profile (it needs
+registered SF1/SF10/Taxi tables and uses the configured Polaris/PostgreSQL/RustFS stack); the
+30-minute `bench-quick` budget is unchanged.
 
 Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
 sidecar index actions + guidance (data rewrites are off by default; the TPC-H benchmark policy

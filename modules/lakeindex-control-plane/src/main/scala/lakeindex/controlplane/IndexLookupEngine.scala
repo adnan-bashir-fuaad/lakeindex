@@ -134,6 +134,7 @@ final class IndexLookupEngine(
           case None => Left(LookupServiceError.UnknownSnapshot(request.snapshotId))
           case Some(files) =>
             val signature = artifactSignature(files)
+            val selection = IndexLookupEngine.requiredArtifacts(request.expression, request.fields)
             val cacheKey = LookupCacheKey.from(
               tableUuid = info.tableUuid,
               snapshotId = request.snapshotId,
@@ -150,7 +151,13 @@ final class IndexLookupEngine(
               case None =>
                 for {
                   io <- sidecarFileIO(info)
-                  lookupFiles <- loadLookupFiles(info.tableUuid, files, io)
+                  lookupFiles <- loadLookupFiles(
+                    info.tableUuid,
+                    files,
+                    io,
+                    selection.fields,
+                    selection.types
+                  )
                 } yield {
                   val result = LookupPlanner.plan(
                     request.expression,
@@ -311,13 +318,19 @@ final class IndexLookupEngine(
   private def loadLookupFiles(
       tableUuid: TableUuid,
       files: Vector[SnapshotFileArtifact],
-      io: FileIO
+      io: FileIO,
+      requiredFields: Set[FieldId],
+      requiredTypes: Set[IndexType]
   ): Either[LookupServiceError, Vector[LookupFile]] = {
     val builder = Vector.newBuilder[LookupFile]
     files.foreach { file =>
       val byField = scala.collection.mutable.Map.empty[FieldId, FieldIndexes]
       file.artifacts.foreach { record =>
-        if (isCurrent(record.formatVersion, record.builderVersion)) {
+        if (
+          isCurrent(record.formatVersion, record.builderVersion) &&
+          requiredFields.contains(record.fieldId) &&
+          requiredTypes.contains(record.indexType)
+        ) {
           loadArtifact(tableUuid, file, record, io).foreach { artifact =>
             val field = artifact.identity.fieldId
             val current = byField.getOrElse(field, FieldIndexes())
@@ -457,5 +470,36 @@ final class IndexLookupEngine(
       }
       .mkString("\n")
     SidecarPaths.sha256Hex(rendered)
+  }
+}
+
+object IndexLookupEngine {
+
+  /** Minimal artifact set needed to answer one lookup request.
+    *
+    * Loading is lazy at the registry-record level: artifacts for unrelated fields or index types
+    * are never fetched or decoded. Synopsis artifacts are never needed by lookup (only by the
+    * synopsis endpoint), and bloom blocks are only consulted for equality / IN expressions.
+    */
+  final case class RequiredArtifacts(fields: Set[FieldId], types: Set[IndexType])
+
+  def requiredArtifacts(
+      expression: LookupExpr,
+      requestedFields: Vector[FieldId]
+  ): RequiredArtifacts = {
+    val expressionFields = LookupExpr.fields(expression).toSet
+    val fields = expressionFields ++ requestedFields
+    val types = Set.newBuilder[IndexType]
+    if (expressionFields.nonEmpty) types += IndexType.RangeBlocks
+    if (expressionFields.nonEmpty && usesBloom(expression)) types += IndexType.BloomBlocks
+    if (fields.nonEmpty) types += IndexType.Xray
+    RequiredArtifacts(fields, types.result())
+  }
+
+  private def usesBloom(expression: LookupExpr): Boolean = expression match {
+    case LookupExpr.Cmp(comparison) => comparison.op == ComparisonOp.Eq
+    case LookupExpr.In(_, _)        => true
+    case LookupExpr.And(terms)      => terms.exists(usesBloom)
+    case LookupExpr.Or(terms)       => terms.exists(usesBloom)
   }
 }

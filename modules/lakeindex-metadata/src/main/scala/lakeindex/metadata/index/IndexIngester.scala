@@ -427,8 +427,12 @@ final class IndexIngester(
   }
 
   private def writeSidecar(io: FileIO, path: String, bytes: Array[Byte]): Unit = {
+    // Artifact locations are deterministic; a prior build may already have written an earlier
+    // tier of the same file (for example metadata artifacts before bloom coverage is added).
+    // Overwriting with the identical immutable payload keeps an interrupted or partial ingest
+    // idempotent instead of failing the whole file on an existing location.
     val output = io.newOutputFile(path)
-    val stream = output.create()
+    val stream = output.createOrOverwrite()
     try stream.write(bytes)
     finally stream.close()
   }

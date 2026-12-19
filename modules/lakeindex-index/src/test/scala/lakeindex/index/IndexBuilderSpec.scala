@@ -70,6 +70,10 @@ final class IndexBuilderSpec extends AnyFunSuite {
       assert(xray.complete)
       assert(xray.blocks.forall(_.ranges.nonEmpty))
       assert(xray.blocks.flatMap(_.ranges).forall(r => r.offset >= 0L && r.length > 0L))
+      // Page index present: xray blocks follow the same page row grid as range blocks rather
+      // than one whole row-group chunk span per row group.
+      assert(xray.blocks.map(_.row) == range.blocks.map(_.row))
+      assert(xray.blocks.size > 4)
 
       val synopsis = artifactFor(1, IndexType.Synopsis).payload.asInstanceOf[SynopsisPayload]
       assert(synopsis.rowCount == 32L)
@@ -84,6 +88,42 @@ final class IndexBuilderSpec extends AnyFunSuite {
         artifactFor(3, IndexType.RangeBlocks).payload.asInstanceOf[RangeBlocksPayload]
       assert(stringRange.complete)
       assert(stringRange.blocks.forall(b => b.lower.isEmpty && b.upper.isEmpty))
+    }
+  }
+
+  test("page-level xray includes dictionary spans and stays within the file") {
+    val dir = IndexFixtures.tempDir("lakeindex-index-xray-dict")
+    val path = dir.resolve("dict.parquet")
+    try {
+      IndexFixtures.write(
+        path,
+        IndexFixtures.standardRows(32),
+        rowsPerGroup = 8,
+        rowsPerPage = 4,
+        dictionaryEncoding = true
+      )
+      val result = IndexBuilder.buildMetadata(
+        new LocalInputFile(path),
+        tableUuid,
+        DataFileId(path.toString),
+        Files.size(path),
+        Vector(FieldId(1)),
+        Vector(IndexType.Xray)
+      )
+      val xray = result.toOption.get.artifacts.head.payload.asInstanceOf[XrayPayload]
+      assert(xray.complete)
+      assert(xray.blocks.size > 4)
+      val size = Files.size(path)
+      assert(xray.blocks.forall(_.ranges.nonEmpty))
+      assert(
+        xray.blocks
+          .flatMap(_.ranges)
+          .forall(range =>
+            range.offset >= 0L && range.length > 0L && range.offset + range.length <= size
+          )
+      )
+    } finally {
+      Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete)
     }
   }
 

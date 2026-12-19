@@ -142,6 +142,25 @@ final class IndexIngesterItSpec extends AnyFunSuite {
           .contains(SnapshotId(1L))
       )
 
+      // Adding a new index type over already-built files rewrites identical metadata-tier
+      // sidecar locations and adds bloom artifacts without failing on existing locations.
+      val bloomIngester = new IndexIngester(
+        adapter,
+        dao,
+        IndexIngestConfig(
+          indexTypes = IndexType.metadataTier :+ IndexType.BloomBlocks,
+          fieldsOverride = Some(Vector(FieldId(1))),
+          parallelism = 1,
+          perFileTimeout = 30.seconds,
+          indexPrefix = Some(indexPrefix)
+        )
+      )
+      val upgraded = bloomIngester.ingest(info).fold(error => fail(error.detail), identity)
+      assert(upgraded.filesIndexed == 1)
+      assert(upgraded.filesFailed == 0)
+      assert(upgraded.artifactsWritten == 4)
+      assert(dao.listArtifacts(tableUuid).toOption.get.size == 4)
+
       // The fixture adapter's snapshot is unchanged; the ingester has no commit path.
       assert(adapter.currentSnapshotId == SnapshotId(1L))
     } finally {

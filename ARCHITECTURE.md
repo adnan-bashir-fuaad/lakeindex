@@ -368,7 +368,7 @@ and must verify the recorded snapshot and schema first.
 | MVP | Iceberg file metrics + Parquet footer stats | File pruning, layout scoring |
 | MVP | Row-group min/max and null counts | Locality analysis |
 | MVP (Phase 8) | Sidecar `range-blocks` (pages or row groups) | Conservative block min/max pruning |
-| MVP (Phase 8) | Sidecar `xray` | Candidate row-block → column-chunk byte spans (row-group granularity in v1; page-offset refinement is a later builder version) |
+| MVP (Phase 8) | Sidecar `xray` | Candidate row-block → page byte spans when the OffsetIndex tiles the row group (dictionary page included), else one row-group column-chunk span; builder v2 |
 | MVP (Phase 8) | Sidecar `bloom-blocks` | Equality/`IN` block filtering (built by reading column values once) |
 | MVP (Phase 8) | Sidecar `synopsis` | File-level column facts for cheap agent exploration |
 | Later | Inverted string indexes, DataSketches statistics | Categorical/text and NDV synopses |
@@ -387,11 +387,14 @@ adapter is tested end to end.
   rewrite. Blocks must tile `[0, rowCount)` exactly; a partial/overlapping block list is never
   used to prune (it becomes a fallback).
 - **Index payloads.** `range-blocks`: per block conservative lower/upper bounds + all-null flag.
-  `xray`: per block the compressed byte span of its column chunk (used to fetch only surviving
-  blocks). `bloom-blocks`: deterministic FNV-1a double-hashed bitset per block (v1 params
-  8 bits/element, 5 hashes) over a canonical value encoding; NaN and cross-kind queries are
-  never pruned by a bloom. `synopsis`: row count, row-group count, page-index presence, and
-  per-file null/distinct/bounds facts when derivable.
+  `xray` (builder v2): when a complete page index exists, per page block the page's compressed
+  byte span (page offsets/compressed sizes from the Parquet OffsetIndex), plus the dictionary
+  page span when the column chunk has one; otherwise one conservative row-group column-chunk
+  span. The planner intersects candidate row intervals with xray blocks and deduplicates
+  repeated dictionary spans. `bloom-blocks`: deterministic FNV-1a double-hashed bitset per block
+  (v1 params 8 bits/element, 5 hashes) over a canonical value encoding; NaN and cross-kind
+  queries are never pruned by a bloom. `synopsis`: row count, row-group count, page-index
+  presence, and per-file null/distinct/bounds facts when derivable.
 - **Conservative fallback.** Missing, incomplete, corrupt, unsupported-version or
   identity-mismatched artifacts are treated as absent. A file is returned as `fallback` when
   its predicate cannot be evaluated from complete range indexes; an unindexed conjunct in an
@@ -405,7 +408,11 @@ adapter is tested end to end.
   byteRanges, estimatedRows}], truncated}`. `GET /v1/synopsis` returns per-file column
   synopses. `GET /v1/status` returns registry coverage counts. `maxBlocks`/`maxBytes` implement
   satisficing early-stop responses with `truncated: true`; clients must not treat a truncated
-  response as absence. The service uses bounded request bodies/threads/timeouts and never logs
+  response as absence. Lookup artifact loading is lazy per request: only registry artifacts for
+  the expression's and projection's field IDs and the index types actually needed are fetched
+  and decoded (range blocks always for predicate fields, bloom blocks only for equality/`IN`,
+  xray only when predicate/requested fields are non-empty; synopses are loaded only by the
+  synopsis endpoint). The service uses bounded request bodies/threads/timeouts and never logs
   literals.
 - **Caching and agentic workload.** Lookup answers are cached in a bounded LRU keyed by table
   UUID + snapshot ID + canonical predicate + fields + limits + artifact signature; redundant
@@ -696,9 +703,9 @@ reads/bytes, sidecar sizes, candidate rows/ranges/bytes, exact row coverage (no-
 gate) and lookup-planning latency. It is **not** part of the 30-minute `make bench-quick`
 contract and does not change any budget stage/table. The local filesystem has no object-store
 RTT, so object-store latency is reported as `unavailable`; modeled sensitivity assumptions are
-never presented as measured network latency. Real SF1/SF10/taxi/wide-table/equality/object-store
-sensitivity measurements remain open and are recorded in `PLAN.md` Measurements only when run
-(measured fixture numbers and limitations are logged there).
+never presented as measured network latency. Real SF1/SF10/taxi runs are covered by §10.12 and
+recorded in `PLAN.md` Measurements only when run; the wide-table point-projection fixture and
+an explicit object-store latency sensitivity model remain open.
 
 ### 10.11 Agentic evaluation profile (`make bench-agentic`, Phase 8 extension)
 A separate profile from the 30-minute `bench-quick` contract (which stays unchanged). It runs
@@ -714,6 +721,22 @@ per-probe cache hits/misses, latency p50/p95/p99, candidate rows/bytes and cover
 concurrency QPS. It is explicitly planner/HTTP-level evidence: no engine adapter exists, the
 fixture filesystem has no object-store RTT, and the run is not part of the 30-minute budget or
 by itself a paper-grade performance benchmark.
+
+### 10.12 Real-dataset agentic profile (`make bench-agentic-real`, Phase 8.8)
+A separate live-infrastructure profile driven by `bench/agentic/real-datasets.json`
+(`RealDatasetAgenticMain` in `lakeindex-benchmark`). Configuration names tables and columns;
+the driver resolves authoritative Iceberg field IDs and the current snapshot, builds
+metadata-tier and bloom-tier sidecars through the product `IndexIngester` (asserting snapshot
+and membership are unchanged), and serves the real `IndexLookupEngine` + `LookupHttpServer`
+on an ephemeral port with bearer auth. A deterministic probe trace exercises
+metadata-exploration synopses, point/equality/range/conjunction/IN lookup shapes, redundant
+probes (cache hits), unindexed-field fallback, satisficing truncation and a bounded concurrency
+burst. Every non-truncated, non-fallback probe is checked against exact row-level evaluation
+over the real Parquet data (no-false-negative gate); truncation, fallback, auth, HTTP and
+concurrency gates are recorded per dataset. Object-store latency is reported as
+`unavailable` (local RustFS has no injected RTT) and no engine adapter exists, so results are
+planner/HTTP-level evidence, not query-time engine measurements or a paper-grade benchmark.
+The profile is not part of the 30-minute `bench-quick` contract or budget.
 
 ## 11. Local profile: MacBook Air M5, 24 GB
 

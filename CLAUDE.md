@@ -49,9 +49,10 @@ make bench-quick                      # full evaluation; hard deadline 27 min, c
 make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never customer data
 # bench-quick needs user-supplied TPC-H queries; see bench/tpch-sf1-quick/queries/README.md
 
-# --- local sidecar/agentic evaluation profiles (no infra; not the 30-min bench contract) ---
-make index-experiment
-make bench-agentic                    # agentic probe trace over HTTP lookup service + gates
+# --- sidecar/agentic evaluation profiles (not the 30-min bench contract) ---
+make index-experiment                 # local, no infra
+make bench-agentic                    # local fixture agentic probe trace over HTTP lookup service + gates
+make bench-agentic-real               # real-dataset agentic profile (needs live infra + registered tables)
 
 # --- CLI (after `sbt controlPlane/stage` there is a ./lakeindex launcher; prefer it over sbt run) ---
 ./lakeindex sync --catalog polaris --namespace bench_base

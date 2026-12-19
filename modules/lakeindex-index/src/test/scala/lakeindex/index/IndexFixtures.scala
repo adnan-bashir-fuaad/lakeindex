@@ -59,7 +59,13 @@ object IndexFixtures {
       )
     }
 
-  def write(path: Path, rows: Vector[Row], rowsPerGroup: Int, rowsPerPage: Int): Unit = {
+  def write(
+      path: Path,
+      rows: Vector[Row],
+      rowsPerGroup: Int,
+      rowsPerPage: Int,
+      dictionaryEncoding: Boolean = false
+  ): Unit = {
     val fileSchema = schema
     val factory = new SimpleGroupFactory(fileSchema)
     val writer = ExampleParquetWriter
@@ -72,7 +78,7 @@ object IndexFixtures {
       .withRowGroupRowCountLimit(rowsPerGroup)
       .withPageRowCountLimit(rowsPerPage)
       .withMinRowCountForPageSizeCheck(rowsPerPage)
-      .withDictionaryEncoding(false)
+      .withDictionaryEncoding(dictionaryEncoding)
       .build()
     try {
       rows.foreach { row =>

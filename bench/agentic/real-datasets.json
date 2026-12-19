@@ -1,0 +1,1254 @@
+{
+  "name": "agentic-real-datasets-v1",
+  "description": "Real-dataset agentic probe trace for the separate real-dataset evaluation profile (Phase 8.8; not the 30-minute bench-quick contract). Field IDs are resolved from live Iceberg schemas; predicates and literals are configuration, never source-embedded queries. Objects: TPC-H SF1/SF10 lineitem unsorted and sorted, NYC TLC Yellow Taxi 2024-01+02 unsorted and sorted. The local RustFS object store has no injected network RTT; object-store latency is reported as unavailable.",
+  "datasets": [
+    {
+      "label": "sf1-unsorted",
+      "table": "bench_base.lineitem",
+      "indexFields": [
+        "l_shipdate",
+        "l_orderkey",
+        "l_discount"
+      ],
+      "parallelism": 2,
+      "perFileTimeoutSeconds": 300,
+      "probes": [
+        {
+          "label": "meta-synopsis",
+          "kind": "synopsis",
+          "phase": "metadata_exploration",
+          "intent": "schema_synopsis",
+          "columns": [
+            "l_shipdate",
+            "l_orderkey",
+            "l_discount"
+          ],
+          "repeats": 5
+        },
+        {
+          "label": "point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        },
+        {
+          "label": "range-shipdate-1pct",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "l_shipdate",
+                "op": "ge",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-01"
+                }
+              },
+              {
+                "column": "l_shipdate",
+                "op": "lt",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-26"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "eq-orderkey",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_orderkey",
+            "op": "eq",
+            "literal": {
+              "type": "long",
+              "value": 1234567
+            }
+          }
+        },
+        {
+          "label": "eq-discount",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_discount",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 0.05
+            }
+          }
+        },
+        {
+          "label": "unindexed-fallback",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "fallback_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "expectedFallback": true,
+          "predicate": {
+            "column": "l_quantity",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 42.0
+            }
+          }
+        },
+        {
+          "label": "satisficing-truncation",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "early_stop_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "maxBlocks": 1,
+          "expectedTruncated": true,
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "ge",
+            "literal": {
+              "type": "date",
+              "value": "1993-07-01"
+            }
+          }
+        },
+        {
+          "label": "redundant-point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup_repeat",
+          "repeats": 8,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "sf1-sorted",
+      "table": "paper.lineitem_sorted",
+      "indexFields": [
+        "l_shipdate",
+        "l_orderkey",
+        "l_discount"
+      ],
+      "parallelism": 2,
+      "perFileTimeoutSeconds": 300,
+      "probes": [
+        {
+          "label": "meta-synopsis",
+          "kind": "synopsis",
+          "phase": "metadata_exploration",
+          "intent": "schema_synopsis",
+          "columns": [
+            "l_shipdate",
+            "l_orderkey",
+            "l_discount"
+          ],
+          "repeats": 5
+        },
+        {
+          "label": "point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        },
+        {
+          "label": "range-shipdate-1pct",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "l_shipdate",
+                "op": "ge",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-01"
+                }
+              },
+              {
+                "column": "l_shipdate",
+                "op": "lt",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-26"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "eq-orderkey",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_orderkey",
+            "op": "eq",
+            "literal": {
+              "type": "long",
+              "value": 1234567
+            }
+          }
+        },
+        {
+          "label": "eq-discount",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_discount",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 0.05
+            }
+          }
+        },
+        {
+          "label": "unindexed-fallback",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "fallback_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "expectedFallback": true,
+          "predicate": {
+            "column": "l_quantity",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 42.0
+            }
+          }
+        },
+        {
+          "label": "satisficing-truncation",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "early_stop_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "maxBlocks": 1,
+          "expectedTruncated": true,
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "ge",
+            "literal": {
+              "type": "date",
+              "value": "1993-07-01"
+            }
+          }
+        },
+        {
+          "label": "redundant-point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup_repeat",
+          "repeats": 8,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate",
+            "l_discount"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "sf10-unsorted",
+      "table": "paper_sf10.lineitem",
+      "indexFields": [
+        "l_shipdate",
+        "l_orderkey"
+      ],
+      "parallelism": 2,
+      "perFileTimeoutSeconds": 600,
+      "probes": [
+        {
+          "label": "meta-synopsis",
+          "kind": "synopsis",
+          "phase": "metadata_exploration",
+          "intent": "schema_synopsis",
+          "columns": [
+            "l_shipdate",
+            "l_orderkey"
+          ],
+          "repeats": 5
+        },
+        {
+          "label": "point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        },
+        {
+          "label": "range-shipdate-1pct",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "l_shipdate",
+                "op": "ge",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-01"
+                }
+              },
+              {
+                "column": "l_shipdate",
+                "op": "lt",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-26"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "eq-orderkey",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "column": "l_orderkey",
+            "op": "eq",
+            "literal": {
+              "type": "long",
+              "value": 1234567
+            }
+          }
+        },
+        {
+          "label": "unindexed-fallback",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "fallback_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "expectedFallback": true,
+          "predicate": {
+            "column": "l_discount",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 0.05
+            }
+          }
+        },
+        {
+          "label": "satisficing-truncation",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "early_stop_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "maxBlocks": 1,
+          "expectedTruncated": true,
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "ge",
+            "literal": {
+              "type": "date",
+              "value": "1993-07-01"
+            }
+          }
+        },
+        {
+          "label": "redundant-point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup_repeat",
+          "repeats": 8,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "sf10-sorted",
+      "table": "paper_sf10_sorted.lineitem",
+      "indexFields": [
+        "l_shipdate",
+        "l_orderkey"
+      ],
+      "parallelism": 2,
+      "perFileTimeoutSeconds": 600,
+      "probes": [
+        {
+          "label": "meta-synopsis",
+          "kind": "synopsis",
+          "phase": "metadata_exploration",
+          "intent": "schema_synopsis",
+          "columns": [
+            "l_shipdate",
+            "l_orderkey"
+          ],
+          "repeats": 5
+        },
+        {
+          "label": "point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        },
+        {
+          "label": "range-shipdate-1pct",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "l_shipdate",
+                "op": "ge",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-01"
+                }
+              },
+              {
+                "column": "l_shipdate",
+                "op": "lt",
+                "literal": {
+                  "type": "date",
+                  "value": "1995-06-26"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "eq-orderkey",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "column": "l_orderkey",
+            "op": "eq",
+            "literal": {
+              "type": "long",
+              "value": 1234567
+            }
+          }
+        },
+        {
+          "label": "unindexed-fallback",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "fallback_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "expectedFallback": true,
+          "predicate": {
+            "column": "l_discount",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 0.05
+            }
+          }
+        },
+        {
+          "label": "satisficing-truncation",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "early_stop_probe",
+          "repeats": 3,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "maxBlocks": 1,
+          "expectedTruncated": true,
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "ge",
+            "literal": {
+              "type": "date",
+              "value": "1993-07-01"
+            }
+          }
+        },
+        {
+          "label": "redundant-point-shipdate",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "point_lookup_repeat",
+          "repeats": 8,
+          "columns": [
+            "l_orderkey",
+            "l_shipdate"
+          ],
+          "predicate": {
+            "column": "l_shipdate",
+            "op": "eq",
+            "literal": {
+              "type": "date",
+              "value": "1995-06-15"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "taxi-unsorted",
+      "table": "paper_taxi.yellow",
+      "indexFields": [
+        "tpep_pickup_datetime",
+        "tpep_dropoff_datetime",
+        "fare_amount"
+      ],
+      "parallelism": 2,
+      "perFileTimeoutSeconds": 300,
+      "probes": [
+        {
+          "label": "meta-synopsis",
+          "kind": "synopsis",
+          "phase": "metadata_exploration",
+          "intent": "schema_synopsis",
+          "columns": [
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "repeats": 5
+        },
+        {
+          "label": "pickup-minute",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 5,
+          "columns": [
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T12:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T13:00:00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "pickup-2h",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 4,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T00:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T02:00:00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "dropoff-14h",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 4,
+          "columns": [
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_dropoff_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T00:00:00"
+                }
+              },
+              {
+                "column": "tpep_dropoff_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T14:00:00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "eq-fare",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "column": "fare_amount",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 12.5
+            }
+          }
+        },
+        {
+          "label": "conj-6d-fare",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "conjunction_lookup",
+          "repeats": 4,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-01T00:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-07T00:00:00"
+                }
+              },
+              {
+                "column": "fare_amount",
+                "op": "ge",
+                "literal": {
+                  "type": "double",
+                  "value": 10.0
+                }
+              },
+              {
+                "column": "fare_amount",
+                "op": "lt",
+                "literal": {
+                  "type": "double",
+                  "value": 30.0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "unindexed-fallback",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "fallback_probe",
+          "repeats": 3,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "expectedFallback": true,
+          "predicate": {
+            "column": "trip_distance",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 12.5
+            }
+          }
+        },
+        {
+          "label": "satisficing-truncation",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "early_stop_probe",
+          "repeats": 3,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "maxBlocks": 1,
+          "expectedTruncated": true,
+          "predicate": {
+            "or": [
+              {
+                "and": [
+                  {
+                    "column": "tpep_pickup_datetime",
+                    "op": "ge",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-15T12:00:00"
+                    }
+                  },
+                  {
+                    "column": "tpep_pickup_datetime",
+                    "op": "lt",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-15T13:00:00"
+                    }
+                  }
+                ]
+              },
+              {
+                "and": [
+                  {
+                    "column": "tpep_dropoff_datetime",
+                    "op": "ge",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-10T00:00:00"
+                    }
+                  },
+                  {
+                    "column": "tpep_dropoff_datetime",
+                    "op": "lt",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-10T14:00:00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "label": "redundant-pickup-minute",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup_repeat",
+          "repeats": 8,
+          "columns": [
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T12:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T13:00:00"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "label": "taxi-sorted",
+      "table": "paper_taxi_sorted.yellow",
+      "indexFields": [
+        "tpep_pickup_datetime",
+        "tpep_dropoff_datetime",
+        "fare_amount"
+      ],
+      "parallelism": 2,
+      "perFileTimeoutSeconds": 300,
+      "probes": [
+        {
+          "label": "meta-synopsis",
+          "kind": "synopsis",
+          "phase": "metadata_exploration",
+          "intent": "schema_synopsis",
+          "columns": [
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "repeats": 5
+        },
+        {
+          "label": "pickup-minute",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 5,
+          "columns": [
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T12:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T13:00:00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "pickup-2h",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 4,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T00:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T02:00:00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "dropoff-14h",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup",
+          "repeats": 4,
+          "columns": [
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_dropoff_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T00:00:00"
+                }
+              },
+              {
+                "column": "tpep_dropoff_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-10T14:00:00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "eq-fare",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "equality_lookup",
+          "repeats": 5,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "column": "fare_amount",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 12.5
+            }
+          }
+        },
+        {
+          "label": "conj-6d-fare",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "conjunction_lookup",
+          "repeats": 4,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-01T00:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-07T00:00:00"
+                }
+              },
+              {
+                "column": "fare_amount",
+                "op": "ge",
+                "literal": {
+                  "type": "double",
+                  "value": 10.0
+                }
+              },
+              {
+                "column": "fare_amount",
+                "op": "lt",
+                "literal": {
+                  "type": "double",
+                  "value": 30.0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "label": "unindexed-fallback",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "fallback_probe",
+          "repeats": 3,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "expectedFallback": true,
+          "predicate": {
+            "column": "trip_distance",
+            "op": "eq",
+            "literal": {
+              "type": "double",
+              "value": 12.5
+            }
+          }
+        },
+        {
+          "label": "satisficing-truncation",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "early_stop_probe",
+          "repeats": 3,
+          "columns": [
+            "tpep_pickup_datetime",
+            "fare_amount"
+          ],
+          "maxBlocks": 1,
+          "expectedTruncated": true,
+          "predicate": {
+            "or": [
+              {
+                "and": [
+                  {
+                    "column": "tpep_pickup_datetime",
+                    "op": "ge",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-15T12:00:00"
+                    }
+                  },
+                  {
+                    "column": "tpep_pickup_datetime",
+                    "op": "lt",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-15T13:00:00"
+                    }
+                  }
+                ]
+              },
+              {
+                "and": [
+                  {
+                    "column": "tpep_dropoff_datetime",
+                    "op": "ge",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-10T00:00:00"
+                    }
+                  },
+                  {
+                    "column": "tpep_dropoff_datetime",
+                    "op": "lt",
+                    "literal": {
+                      "type": "timestamp",
+                      "value": "2024-01-10T14:00:00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "label": "redundant-pickup-minute",
+          "kind": "lookup",
+          "phase": "solution_formulation",
+          "intent": "range_lookup_repeat",
+          "repeats": 8,
+          "columns": [
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "fare_amount"
+          ],
+          "predicate": {
+            "and": [
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "ge",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T12:00:00"
+                }
+              },
+              {
+                "column": "tpep_pickup_datetime",
+                "op": "lt",
+                "literal": {
+                  "type": "timestamp",
+                  "value": "2024-01-15T13:00:00"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

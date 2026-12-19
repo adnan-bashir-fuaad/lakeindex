@@ -66,12 +66,20 @@ final class LookupHttpServer(
     log: String => Unit = message => Console.err.println(message)
 ) extends AutoCloseable {
 
+  // JDK HttpServer worker threads may be created from its dispatcher thread, whose context
+  // classloader does not see the application classpath in embedded/launcher test runners
+  // (for example Iceberg's HTTP client configuration lookup inside FileIO). Capture and apply
+  // the classloader of the thread constructing the server so request handling behaves like
+  // the caller.
+  private val contextClassLoader: ClassLoader = Thread.currentThread().getContextClassLoader
+
   private val pool: ExecutorService = Executors.newFixedThreadPool(
     settings.httpThreads,
     new ThreadFactory {
       override def newThread(runnable: Runnable): Thread = {
         val thread = new Thread(runnable, "lakeindex-index-http")
         thread.setDaemon(true)
+        thread.setContextClassLoader(contextClassLoader)
         thread
       }
     }

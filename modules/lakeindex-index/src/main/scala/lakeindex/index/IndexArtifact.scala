@@ -33,7 +33,9 @@ object IndexType {
   * never reuses an old artifact.
   */
 object IndexBuilderVersion {
-  val Current: Int = 1
+  // v2: page-level xray byte spans when a Parquet OffsetIndex is present (v1 used row-group
+  // column-chunk spans). Version bump keeps mixed builder artifacts out of current coverage.
+  val Current: Int = 2
 }
 
 /** Immutable identity of one sidecar artifact.

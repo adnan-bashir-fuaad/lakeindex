@@ -187,7 +187,8 @@ object IndexBuilder {
       fields: Vector[FieldId],
       types: Vector[IndexType]
   ): Either[IndexError, Map[(Int, Vector[String]), ChunkPageIndex]] =
-    if (!types.contains(IndexType.RangeBlocks)) Right(Map.empty)
+    if (!types.contains(IndexType.RangeBlocks) && !types.contains(IndexType.Xray))
+      Right(Map.empty)
     else {
       val needsParse = inspection.rowGroups.exists { rowGroup =>
         rowGroup.columns.exists(column =>
@@ -291,15 +292,16 @@ object IndexBuilder {
         }
 
         if (types.contains(IndexType.Xray)) {
-          val blocks = rowGroups.zipWithIndex.map { case (rowGroup, ordinal) =>
+          val blocks = rowGroups.zipWithIndex.flatMap { case (rowGroup, ordinal) =>
             val rowStart = rowGroupStarts(ordinal)
-            val ranges = chunksByRowGroup(ordinal).toVector.flatMap { chunk =>
-              val start = chunk.dictionaryPageOffset.getOrElse(chunk.dataPageOffset)
-              if (start >= 0L && chunk.totalCompressedBytes > 0L)
-                Vector(XrayRange(start, chunk.totalCompressedBytes))
-              else Vector.empty
+            chunksByRowGroup(ordinal).toVector.flatMap { chunk =>
+              xrayBlocks(
+                rowGroup,
+                chunk,
+                pageIndexes.get((rowGroup.ordinal, chunk.path)),
+                rowStart
+              )
             }
-            XrayBlock(RowBlock(rowStart, rowGroup.numRows), ranges)
           }
           artifacts += IndexArtifact(
             identity(tableUuid, fileId, fileSizeBytes, fieldId, IndexType.Xray),
@@ -347,6 +349,53 @@ object IndexBuilder {
         .sum
 
     Right(MetadataBuild(artifacts.result(), missing.result(), metadataBytes))
+  }
+
+  /** Byte spans for one row group: page-level when the OffsetIndex supplies a complete, valid page
+    * grid; otherwise one conservative span for the whole column chunk. The dictionary page (when
+    * present) is included in every block so any selected page can decode its values; the planner
+    * deduplicates repeated spans.
+    */
+  private def xrayBlocks(
+      rowGroup: RowGroupInspection,
+      chunk: ColumnChunkInspection,
+      pageIndex: Option[ChunkPageIndex],
+      rowGroupStart: Long
+  ): Vector[XrayBlock] = {
+    val dictionaryRanges = chunk.dictionaryPageOffset match {
+      case Some(offset) if offset >= 0L && chunk.dataPageOffset > offset =>
+        Vector(XrayRange(offset, chunk.dataPageOffset - offset))
+      case _ => Vector.empty
+    }
+    val pageLevel = pageIndex.flatMap { index =>
+      if (
+        index.offsets.length != index.pageCount ||
+        index.compressedSizes.length != index.pageCount ||
+        index.offsets.exists(_ < 0L) ||
+        index.compressedSizes.exists(_ <= 0) ||
+        index.rowCounts.exists(_ <= 0)
+      ) None
+      else
+        pageBlocks(rowGroup, chunk, Some(index), rowGroupStart).map { bounds =>
+          bounds.zipWithIndex.map { case (bound, page) =>
+            XrayBlock(
+              bound.row,
+              dictionaryRanges :+ XrayRange(
+                index.offsets(page),
+                index.compressedSizes(page).toLong
+              )
+            )
+          }
+        }
+    }
+    pageLevel.getOrElse {
+      val start = chunk.dictionaryPageOffset.getOrElse(chunk.dataPageOffset)
+      val ranges =
+        if (start >= 0L && chunk.totalCompressedBytes > 0L)
+          Vector(XrayRange(start, chunk.totalCompressedBytes))
+        else Vector.empty
+      Vector(XrayBlock(RowBlock(rowGroupStart, rowGroup.numRows), ranges))
+    }
   }
 
   /** Page blocks when the page index exists and its row ranges tile the row group. */
