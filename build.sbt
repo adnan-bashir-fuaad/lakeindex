@@ -160,9 +160,27 @@ lazy val workload = (project in file("modules/lakeindex-workload"))
     libraryDependencies ++= Seq(Deps.calciteCore, Deps.jacksonDatabind)
   )
 
+/** FloeScan-leaning derived sidecar index core: shared conservative pruning/page-index types,
+  * sidecar artifact model + codec, index builder and lookup planner/cache. Pure library; it never
+  * depends on policy/advisor, PostgreSQL, Spark or an engine.
+  */
+lazy val index = (project in file("modules/lakeindex-index"))
+  .dependsOn(model, catalogIceberg, parquet)
+  .settings(
+    commonSettings,
+    name := "lakeindex-index",
+    libraryDependencies ++= Seq(
+      Deps.parquetHadoop,
+      Deps.hadoopClientApi,
+      Deps.hadoopClientRuntime
+    ),
+    // Fixture writers and temp files are shared per suite; run suites serially.
+    Test / parallelExecution := false
+  )
+
 lazy val metadata = (project in file("modules/lakeindex-metadata"))
   // `test->test` exposes the independent Parquet oracle to the Phase 3 exit-gate suite.
-  .dependsOn(model, catalogIceberg, workload, parquet % "compile->compile;test->test")
+  .dependsOn(model, catalogIceberg, workload, parquet % "compile->compile;test->test", index)
   .settings(
     commonSettings,
     name := "lakeindex-metadata",
@@ -271,7 +289,7 @@ lazy val benchmark = (project in file("modules/lakeindex-benchmark"))
 // Paper measurement driver (Phase R, PLAN R3): depends inward on model, catalog-iceberg, metadata (config)
 // and parquet (Phase 3 inspector); nothing depends on it. Spark stays out of this module.
 lazy val research = (project in file("modules/lakeindex-research"))
-  .dependsOn(model, catalogIceberg, metadata, parquet)
+  .dependsOn(model, catalogIceberg, metadata, parquet, index)
   .settings(
     commonSettings,
     name := "lakeindex-research",
@@ -293,6 +311,7 @@ lazy val root = (project in file("."))
     catalogIceberg,
     parquet,
     workload,
+    index,
     metadata,
     advisor,
     maintenanceSpark,
@@ -310,6 +329,7 @@ lazy val root = (project in file("."))
           (catalogIceberg / licenseReportRows).value ++
           (parquet / licenseReportRows).value ++
           (workload / licenseReportRows).value ++
+          (index / licenseReportRows).value ++
           (metadata / licenseReportRows).value ++
           (advisor / licenseReportRows).value ++
           (maintenanceSpark / licenseReportRows).value ++
@@ -332,6 +352,7 @@ addCommandAlias(
     catalogIceberg,
     parquet,
     workload,
+    index,
     metadata,
     advisor,
     maintenanceSpark,

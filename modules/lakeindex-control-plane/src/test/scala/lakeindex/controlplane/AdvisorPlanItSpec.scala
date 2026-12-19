@@ -10,6 +10,7 @@ import java.util.UUID
 
 import org.scalatest.funsuite.AnyFunSuite
 
+import lakeindex.advisor.plan.RewriteAction
 import lakeindex.advisor.policy.PolicyLoader
 import lakeindex.catalog._
 import lakeindex.metadata.it.{IntegrationEnv, IntegrationTag}
@@ -198,7 +199,10 @@ final class AdvisorPlanItSpec extends AnyFunSuite {
 
       assert(plan.decision == "recommend")
       assert(plan.actions.size == 1)
-      val action = plan.actions.head
+      val action = plan.actions.head match {
+        case rewrite: RewriteAction => rewrite
+        case other                  => fail(s"expected a rewrite action, got ${other.actionType}")
+      }
       assert(action.estimate.tableUuid == tableUuid)
       assert(action.estimate.fieldId == FieldId(1))
       assert(action.estimate.rewriteBytes == 120000000L)

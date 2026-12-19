@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Adnan Bashir
 // SPDX-License-Identifier: Apache-2.0
 
-package lakeindex.research
+package lakeindex.index
 
 import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
 
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 
-/** Comparison operators supported by the measurement driver (conjunctive, single-column
-  * comparisons).
+/** Comparison operators supported by conservative pruning (conjunctive, single-column comparisons).
+  * Shared by the measurement driver and the sidecar index layer.
   */
 sealed trait ComparisonOp extends Product with Serializable
 object ComparisonOp {
@@ -33,6 +33,9 @@ object Literal {
   /** Iceberg TIMESTAMP (without zone) as microseconds since the epoch (Parquet INT64). */
   final case class TimestampLit(epochMicros: Long) extends Literal
 
+  /** BINARY / UTF-8 string values (Parquet BYTE_ARRAY). Equality is byte equality. */
+  final case class BytesLit(value: Vector[Byte]) extends Literal
+
   /** ISO `yyyy-MM-dd`, the Iceberg expression literal form for DATE columns. */
   def isoDate(epochDay: Int): String = java.time.LocalDate.ofEpochDay(epochDay.toLong).toString
 
@@ -55,6 +58,7 @@ final case class Comparison(fieldId: FieldId, op: ComparisonOp, literal: Literal
     case Literal.DateLit(day)      => RangeValue.SignedIntegral(day.toLong)
     case Literal.TimestampLit(mib) => RangeValue.SignedIntegral(mib)
     case Literal.DoubleLit(v)      => RangeValue.Floating(v)
+    case Literal.BytesLit(v)       => RangeValue.Bytes(v)
   }
 
   def opText: String = op match {
@@ -135,13 +139,15 @@ object PredicateValidation {
   /** Fails fast when a literal cannot belong to the column's physical type. */
   def literalFits(physical: PrimitiveTypeName, literal: Literal): Boolean =
     (physical, literal) match {
-      case (PrimitiveTypeName.INT32, _: Literal.IntLit)       => true
-      case (PrimitiveTypeName.INT32, _: Literal.DateLit)      => true
-      case (PrimitiveTypeName.INT64, _: Literal.LongLit)      => true
-      case (PrimitiveTypeName.INT64, _: Literal.TimestampLit) => true
-      case (PrimitiveTypeName.DOUBLE, _: Literal.DoubleLit)   => true
-      case (PrimitiveTypeName.FLOAT, _: Literal.DoubleLit)    => true
-      case _                                                  => false
+      case (PrimitiveTypeName.INT32, _: Literal.IntLit)                  => true
+      case (PrimitiveTypeName.INT32, _: Literal.DateLit)                 => true
+      case (PrimitiveTypeName.INT64, _: Literal.LongLit)                 => true
+      case (PrimitiveTypeName.INT64, _: Literal.TimestampLit)            => true
+      case (PrimitiveTypeName.DOUBLE, _: Literal.DoubleLit)              => true
+      case (PrimitiveTypeName.FLOAT, _: Literal.DoubleLit)               => true
+      case (PrimitiveTypeName.BINARY, _: Literal.BytesLit)               => true
+      case (PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY, _: Literal.BytesLit) => true
+      case _                                                             => false
     }
 
   def requireFits(comparison: Comparison, physical: PrimitiveTypeName, columnName: String): Unit =

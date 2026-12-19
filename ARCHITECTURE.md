@@ -1,37 +1,50 @@
 # LakeIndex Architecture
 
-Status: proposed implementation architecture (v0.3)
-Project type: Iceberg-native, workload-aware analytical storage optimization layer
-Implementation: Scala 2.13 + JVM · Query engine: Trino · Catalog: Apache Polaris · Formats: Iceberg v2 + Parquet
+Status: proposed implementation architecture (v0.4)
+Project type: Iceberg-native, workload-aware, index-first data-skipping layer for agentic and analytical workloads
+Implementation: Scala 2.13 + JVM · Query engine baseline: stock Trino · Catalog: Apache Polaris · Formats: Iceberg v2 + Parquet
 Target machine for the quick evaluation: MacBook Air M5, 24 GB RAM, 1 TB SSD (see §11)
 
 Exact dependency versions live only in `versions.env` and `project/Dependencies.scala`.
 
 ## 1. Product definition
 
-LakeIndex is an engine-independent storage-intelligence and physical-layout optimization layer
-for customer-owned Apache Iceberg lakehouses.
+LakeIndex is an engine-independent data-skipping and storage-intelligence layer for
+customer-owned Apache Iceberg lakehouses. It is **index-first**: derived, immutable sidecar
+indexes are built incrementally from new/changed Iceberg data files without rewriting the data,
+and a conservative lookup layer tells callers which files/row blocks they may need. Layout
+rewrites (sort/bin-pack) remain available as manual maintenance tools but are not the default
+advisor recommendation.
 
 It does not attempt to become a SQL database or execution engine, a replacement for Iceberg or
 the customer's catalog, a mandatory new data-file format, or a general-purpose ETL platform.
 
 It provides storage-side capabilities that analytical databases normally couple to a proprietary
 storage engine: Iceberg snapshot/manifest intelligence, Parquet layout inspection, workload
-capture and analysis, query-aware layout recommendations, Iceberg-safe compaction and sorting,
-and (later) optional external index artifacts.
+capture and analysis, workload-aware sidecar index recommendations and builds, an
+engine-neutral lookup/synopsis protocol, and manual Iceberg-safe compaction and sorting.
 
-The first release must prove value through physical data organization that **stock** Iceberg/Parquet
-readers already exploit. It must not depend on a custom Trino or Velox reader.
+The stock Iceberg/Parquet baseline stays authoritative: stock readers benefit from in-file
+Parquet page indexes, bloom filters and layout guidance, and never depend on a custom Trino or
+Velox reader. Sidecars are optional acceleration metadata; missing/stale/corrupt artifacts always
+fall back to a normal scan. The design adopts FloeScan's publicly described *data-reduction*
+architecture (snapshot-polled derived sidecars, row/block-granular index data, xray byte maps,
+lookup service with an authority/fallback coverage model) while explicitly not adopting its
+engine-coupled low-latency execution (custom engine, NVMe driver, transcoding, sub-10 ms claims).
+See §6.7 and the public sources recorded in `paper/related-work-notes.md`.
 
-## 2. Design principle: join three knowledge planes
+## 2. Design principle: join four knowledge planes
 
 | Plane | Authority | What LakeIndex learns |
 |---|---|---|
 | Logical table state | Iceberg + catalog | Snapshots, schema/field IDs, partition specs, manifests, data/delete files, file metrics |
 | Physical layout | Parquet files + object store | Row groups, column chunks, encodings, min/max/null stats, page indexes if present, sizes, real sort locality |
-| Observed workload | Engine telemetry + SQL | Predicate/projection frequency, join keys, bytes read, CPU and elapsed time |
+| Observed workload | Engine telemetry + SQL (+ optional probe annotations) | Predicate/projection frequency, join keys, bytes read, CPU and elapsed time, probe phase/intent labels |
+| Derived index plane | LakeIndex sidecar artifacts + registry (rebuildable) | Per-file, per-field row-block bounds, bloom filters, xray byte spans, synopses and coverage |
 
-The differentiator is the cost-aware relationship between the three planes, not any one of them.
+The differentiator is the cost-aware relationship between the planes, not any one of them. The
+derived index plane is never authoritative table state: it is keyed by Iceberg table UUID + file
+identity + field ID and can always be discarded and rebuilt.
 
 ## 3. System overview
 
@@ -60,8 +73,11 @@ The differentiator is the cost-aware relationship between the three planes, not 
 | Workload analyzer | Parse SQL, aggregate predicate/projection/join patterns | Apache Calcite SQL parser (best effort) |
 | Metadata model | Join logical, physical and workload planes | Scala domain model + PostgreSQL |
 | Layout advisor | Rank candidate sort/compaction actions | Deterministic, policy-driven cost model |
-| Optimization planner | Versioned, immutable plan with safety checks | Scala |
-| Maintenance worker | Rewrite data files via Iceberg-supported operations | Spark + Iceberg runtime, behind `MaintenanceBackend` |
+| Optimization planner | Versioned, immutable plan with safety checks (index actions + guidance; rewrites only on policy opt-in) | Scala |
+| Index ingester | Incrementally build immutable sidecar artifacts for new/changed data files; read-once, never commits Iceberg | Scala (`lakeindex-index` + `lakeindex-metadata`) |
+| Sidecar store | Versioned `.lix` artifacts under the LakeIndex-owned object-store prefix + registry rows | Object store + PostgreSQL `index_artifacts` |
+| Lookup/synopsis service | Conservative candidate row blocks/byte spans with explicit coverage/fallback; HTTP protocol v1 | Scala (`lakeindex-control-plane`, JDK `HttpServer`) |
+| Maintenance worker | Manual rewrite data files via Iceberg-supported operations | Spark + Iceberg runtime, behind `MaintenanceBackend` |
 | Benchmark runner | Paired baseline/optimized evaluation under a hard deadline | Scala + Trino JDBC |
 | Reporter | Equivalence checks and JSON/CSV/Markdown report | Scala |
 
@@ -72,6 +88,8 @@ model
   ↑
 catalog-iceberg · parquet · workload
   ↑
+index
+  ↑
 metadata
   ↑
 advisor
@@ -81,8 +99,11 @@ maintenance-spark · control-plane
 benchmark / CLI
 ```
 
-`lakeindex-model` has no dependency on Spark, Trino, PostgreSQL or a specific catalog. Shared
-types move into the model module rather than creating reverse dependencies.
+`lakeindex-model` has no dependency on Spark, PostgreSQL or a specific catalog. Shared types
+move into the model module rather than creating reverse dependencies. `lakeindex-index` is a
+pure library (shared conservative pruning/page-index types, artifact model + codec, builder,
+lookup planner/cache); `lakeindex-metadata` depends on it for registry DAO and ingestion, and
+`lakeindex-research` reuses its shared pruning types instead of duplicating them.
 
 ## 4. Infrastructure decisions
 
@@ -101,16 +122,34 @@ types move into the model module rather than creating reverse dependencies.
 ### 4.3 Storage
 - Development: RustFS (or another S3-compatible store; PLAN D10 is the fallback decision).
 - Production: customer-owned S3 / GCS / ADLS.
-- LakeIndex stores only its own derived state and index artifacts, under a separate prefix.
+- LakeIndex stores only its own derived state and index artifacts, under a separate prefix
+  outside the table's Iceberg data/metadata namespace so engine orphan-file cleanup cannot
+  mistake sidecars for table files. Default prefix:
+  `<scheme>://<authority>/_lakeindex/indices` derived from the table location, overridable with
+  `--index-prefix` / index config. Sidecar path:
+  `<base>/<tableUuid>/<indexType>/v<formatVersion>/<fileHash>-f<fieldId>-b<builderVersion>.lix`.
+- Sidecars are derived, rebuildable LakeIndex metadata — never Iceberg table state and not an
+  Iceberg/Puffin blob type (Puffin's spec lists fixed blob types only, so no custom type is
+  claimed). Format v1 is a documented binary format (`LIXI` magic, format version, identity
+  header, payload, trailing CRC32C); unknown version/corrupt bytes are typed misses → fallback.
+- Sidecar storage uses a **LakeIndex-owned S3 identity**, not table-vended Polaris credentials:
+  vended credentials are scoped to the table location and cannot write the separate sidecar
+  prefix (verified by a live 403 when attempted). Configure
+  `LAKEINDEX_INDEX_S3_ACCESS_KEY`/`LAKEINDEX_INDEX_S3_SECRET_KEY` (falls back to static-mode
+  credentials, or to the local RustFS keys for local dev only); optional
+  `LAKEINDEX_INDEX_PREFIX` overrides the derived prefix.
 - Never treat object-store listing as the source of table membership.
 - Local containers use **named volumes**, not bind mounts into macOS paths (cross-VM file I/O is slow).
 
 ### 4.4 Operational state
 PostgreSQL stores LakeIndex-owned state only: catalog connection records (secrets outside the
 DB), scan checkpoints and job state, normalized query observations, recommendations and
-approval state, index registry, benchmark runs. It never acts as an alternative Iceberg catalog;
-a rebuildable cache of Iceberg metadata is acceptable. Locally, one PostgreSQL container may host
-both the Polaris and LakeIndex databases to save memory.
+approval state, the index registry (`index_artifacts`, `index_ingest_state`, migration V3) and
+benchmark runs. It never acts as an alternative Iceberg catalog; a rebuildable cache of Iceberg
+metadata is acceptable. Index artifacts are immutable rows keyed by table UUID + file identity
+(path, size) + field ID + index type + format/builder version; no cascade from `iceberg_tables`
+silently deletes index history. Locally, one PostgreSQL container may host both the Polaris and
+LakeIndex databases to save memory.
 
 ### 4.5 Runtime placement
 - **Container VM:** Trino, Polaris, RustFS, PostgreSQL. Trino stays containerized because current
@@ -179,6 +218,29 @@ idempotent; literals are redacted **before** persistence by default; unparsable 
 recorded as *unclassified* rather than guessed; physical bytes come from engine statistics, never
 inferred from query text.
 
+### 5.4 Sidecar index identity, lifecycle and coverage
+
+- Identity of an artifact: **table UUID + data-file identity (path + size) + field ID + index
+  type + format version + builder version**. Field IDs, not names, are authoritative across
+  schema evolution. Data files are immutable in Iceberg, so one artifact serves every snapshot,
+  branch and tag that references the file — branches/time-travel need no index rebuild.
+- Ingest is incremental and read-only toward Iceberg: it reads the table's current snapshot
+  membership, skips files that already have current-version coverage for the requested fields
+  and types, reads each remaining file at most once, writes sidecars under the LakeIndex prefix
+  and registers rows transactionally. It never commits, rewrites or deletes data files.
+- Two ingest read tiers: the metadata tier (range-blocks, xray, synopsis) reads only the
+  Parquet footer and, when present, the page index; the bloom tier reads the indexed column's
+  values once (data pages). Per-file failures are isolated and leave that file uncovered.
+- Coverage/authority: lookup resolves a snapshot through the inventory
+  (`iceberg_snapshot_files`) and the registry. Files with no usable/compatible artifact are
+  returned as `fallback` candidates (whole-file fetch); a corrupted, missing, stale-version or
+  identity-mismatched artifact behaves exactly like a missing one. The snapshot must exist in
+  the LakeIndex inventory (`lakeindex sync`); an unknown snapshot is reported, not treated as
+  empty.
+- Orphan sidecars are only eligible for cleanup once no live snapshot/branch/tag references
+  their data file; sidecars are never authoritative and deleting them is always safe for
+  correctness (only performance is lost).
+
 Phase 4 implementation: the receiver is a JDK HTTP server that accepts one completed event per
 POST. It validates and decodes on the request thread, offers the observation to a bounded queue and
 returns 204 before any database write; a full queue returns 429 so the Trino listener retries, and a
@@ -204,22 +266,33 @@ six-query quick profile uses the default of 1, and larger workloads raise it.
 
 ## 6. Layout optimization and advisor
 
-### 6.1 MVP actions (output stays ordinary Iceberg + Parquet)
-Sort-based rewrite, bin-pack compaction, manifest rewrite only when planning overhead justifies
-it, metrics-mode configuration for future files, and locality analysis from file-level and
-row-group min/max overlap. Rewrites use Iceberg-supported `RewriteDataFiles` / Spark procedures.
+### 6.1 Actions (output stays ordinary Iceberg + Parquet)
+The default plan v2 emits **sidecar index actions** (`build-sidecar-index`: index types per
+field) plus non-executable **guidance** entries (writer page-index/bloom emission, stock-reader
+session settings, optional multi-column z-order/Hilbert layout suggestion). Sidecar builds never
+change data files. **Rewrites are off by default**: sort-based rewrite and bin-pack compaction
+remain manual maintenance tools (`MaintenanceBackend` / `SparkMaintenanceBackend`,
+`SortedLayoutPrep`) and are recommended only when a policy explicitly sets
+`recommend_rewrites: true` (the TPC-H quick benchmark profile does this to preserve the Phase 7
+contract). Manifest rewrite and metrics-mode configuration remain manual/operational concerns;
+locality analysis uses file-level and row-group min/max overlap plus Parquet inspection data.
 
 ### 6.2 Policy-driven decisions (no benchmark knowledge in the advisor)
 The advisor is generic: it contains no table or column names. All thresholds come from a
 `policy.yaml`:
 
-- `min_table_bytes` — below this, rewriting is not worth its cost,
-- `min_expected_file_prune_fraction`,
+- `min_table_bytes` — below this, no action is planned,
+- `min_expected_file_prune_fraction` — legacy rewrite gate,
 - `target_file_size_bytes`,
-- `rewrite_byte_budget` and `rewrite_wall_clock_budget` per run,
+- `rewrite_byte_budget` and `rewrite_wall_clock_budget` per run (legacy/manual rewrite path),
 - `max_tables_per_run`,
-- `benefit_amortization_windows` — how many observed workload windows a rewrite is expected to
-  pay back over (a one-time rewrite is compared with recurring engine bytes avoided).
+- `benefit_amortization_windows` — how many observed workload windows an action is expected to
+  pay back over (a one-time build/rewrite is compared with recurring engine bytes avoided),
+- `recommend_rewrites` — **false by default**; true only for the legacy benchmark policy,
+- `sidecar_index_enabled` — default true,
+- `index_byte_budget` and `index_wall_clock_budget` per run (conservative read-once build bound),
+- `min_expected_index_prune_fraction`,
+- `max_indexed_fields_per_table`.
 
 Two policies exist:
 
@@ -245,6 +318,19 @@ selectivity, current locality, table size and rewrite cost. Every recommendation
 evidence, chosen action, estimated rewrite bytes, expected benefit, confidence/unknowns and safety
 constraints. Plans carry rewrite-byte and wall-clock budgets. Plan and apply are separate; default is dry-run.
 
+Index-first cost model (plan v2, default path): for a candidate (table, field) the expected
+index prune fraction is estimated from the same file-level locality arithmetic (block geometry
+is read at build time); benefit is `amortization windows × attributed engine bytes × prune
+fraction`. Costs are a conservative read-once build bound (`indexBuildBytes = table bytes`;
+metadata-tier reads only footers/page indexes and bloom-tier reads one column, so neither
+exceeds one full read), sidecar storage (`2 %` of data bytes documented heuristic; measured
+page-index overhead was ~0.11 %), and no rewrite amplification/sort-conflict penalty. Every
+estimate records unknowns and assumptions; missing bounds or engine bytes make it `low`
+confidence and never invent precision. Index type selection is deterministic from predicate
+operators: equality/`IN` → range-blocks + bloom-blocks + xray + synopsis; range predicates →
+range-blocks + xray + synopsis; other filters → range-blocks + synopsis; probe phase
+annotations are carried as evidence. No ML.
+
 Phase 5 implementation: evidence is assembled from current-snapshot inventory plus redacted
 telemetry. A workload table name resolves to a UUID only when it matches exactly one inventoried
 table; an unqualified column resolves to a field ID only when it is unique across the query's
@@ -265,13 +351,57 @@ and must verify the recorded snapshot and schema first.
 |---|---|---|
 | MVP | Iceberg file metrics + Parquet footer stats | File pruning, layout scoring |
 | MVP | Row-group min/max and null counts | Locality analysis |
-| Later | Bloom-filter inventory/sidecar | Equality pruning where supported |
-| Later | Zone-map sidecar | Range synopsis |
-| Later | Bitmap / inverted structures | Selective categorical/text workloads |
-| Research | Join synopses, aggregate materializations | Repeated joins/aggregations |
+| MVP (Phase 8) | Sidecar `range-blocks` (pages or row groups) | Conservative block min/max pruning |
+| MVP (Phase 8) | Sidecar `xray` | Candidate row-block → column-chunk byte spans (row-group granularity in v1; page-offset refinement is a later builder version) |
+| MVP (Phase 8) | Sidecar `bloom-blocks` | Equality/`IN` block filtering (built by reading column values once) |
+| MVP (Phase 8) | Sidecar `synopsis` | File-level column facts for cheap agent exploration |
+| Later | Inverted string indexes, DataSketches statistics | Categorical/text and NDV synopses |
+| Later | Join synopses, aggregate materializations | Repeated joins/aggregations |
 
-A sidecar helps only when an engine adapter consults it. The first end-to-end benefit must come
-from standard metadata and layout so stock Trino can measure it.
+A sidecar helps only when a consumer consults it. The stock Trino baseline is preserved through
+in-file page indexes/bloom filters and writer/read-setting guidance; the lookup service and
+protocol v1 serve probes and future adapters. No engine-integration claim is made until an
+adapter is tested end to end.
+
+### 6.7 Sidecar index layer (FloeScan-leaning)
+
+- **Row blocks.** A sidecar's blocks are the Parquet pages when the `ColumnIndex`/`OffsetIndex`
+  exists and its row ranges tile the row group; otherwise the row group is one block. This lets
+  legacy files written without page indexes (e.g. by Trino) gain block-level skipping without a
+  rewrite. Blocks must tile `[0, rowCount)` exactly; a partial/overlapping block list is never
+  used to prune (it becomes a fallback).
+- **Index payloads.** `range-blocks`: per block conservative lower/upper bounds + all-null flag.
+  `xray`: per block the compressed byte span of its column chunk (used to fetch only surviving
+  blocks). `bloom-blocks`: deterministic FNV-1a double-hashed bitset per block (v1 params
+  8 bits/element, 5 hashes) over a canonical value encoding; NaN and cross-kind queries are
+  never pruned by a bloom. `synopsis`: row count, row-group count, page-index presence, and
+  per-file null/distinct/bounds facts when derivable.
+- **Conservative fallback.** Missing, incomplete, corrupt, unsupported-version or
+  identity-mismatched artifacts are treated as absent. A file is returned as `fallback` when
+  its predicate cannot be evaluated from complete range indexes; an unindexed conjunct in an
+  `AND` contributes no constraint while indexed conjuncts may still prune; an unknown term in an
+  `OR` forces fallback. `IN` is equality-or; empty expressions are match-all only when the
+  record count is known. Delete files still apply at read time; candidates are a row superset.
+- **Lookup/synopsis service (protocol v1).** `POST /v1/lookup` accepts `{table, tableUuid?,
+  snapshotId, predicate{and|or|comparison|in}, fields?, maxBlocks?, maxBytes?, phase?, intent?}`
+  and returns `{protocolVersion, tableUuid, snapshotId, coverage{totalFiles, indexedFiles,
+  fallbackFiles, prunedFiles, complete}, candidates[{file, fileSizeBytes, fallback, rowRanges,
+  byteRanges, estimatedRows}], truncated}`. `GET /v1/synopsis` returns per-file column
+  synopses. `GET /v1/status` returns registry coverage counts. `maxBlocks`/`maxBytes` implement
+  satisficing early-stop responses with `truncated: true`; clients must not treat a truncated
+  response as absence. The service uses bounded request bodies/threads/timeouts and never logs
+  literals.
+- **Caching and agentic workload.** Lookup answers are cached in a bounded LRU keyed by table
+  UUID + snapshot ID + canonical predicate + fields + limits + artifact signature; redundant
+  agent probes with the same shape reuse entries, and a different snapshot can never hit another
+  snapshot's answer. Optional probe annotations (`probe_phase`: metadata_exploration /
+  solution_formulation; `probe_intent`: bounded label ≤ 64 chars `[A-Za-z0-9_-]`) can be supplied
+  in the workload descriptor (`probe_phase`, `probe_intent` keys) or as optional root-level
+  fields in an event body; they are validated, stored as nullable columns and never contain
+  query literals. The advisor carries them as evidence; no ML.
+- **Explicit non-goals of the index layer.** No own SQL engine, NVMe driver, transcoding,
+  native runtime, sub-10 ms/QPS claim, or engine adapter in this release. Rewrites are not
+  triggered automatically.
 
 ### 6.5 Later candidate: multi-column clustering
 Recent Iceberg releases add Hilbert clustering for Spark 4.1 alongside sort and z-order. It is a
@@ -369,16 +499,27 @@ is the committed current snapshot (which may include a follow-up dangling-delete
 - Columns resolve by field ID across schema evolution.
 - No commit is based on an obsolete snapshot. No direct deletion of possibly live files.
 - Sidecars are never authoritative table state and never bypass Iceberg authorization.
+- Missing, stale, corrupt, incomplete, unsupported-version or identity-mismatched sidecar
+  artifacts fall back to normal scan behavior; they never drop files or rows. Sidecar builds
+  and reads never commit, rewrite or delete Iceberg data files.
+- Lookup candidate sets are conservative supersets of matching rows (false positives allowed,
+  false negatives are correctness bugs); Iceberg delete-file semantics are preserved by readers.
+- Sidecar registry rows are immutable and never cascade-deleted with inventory rows; sidecars
+  referenced by any live snapshot/branch/tag are never deleted.
 
 ## 9. Engine integration
 
-- **MVP:** stock Trino Iceberg connector reads both variants through Polaris. LakeIndex changes
-  only physical layout through Iceberg-supported rewrites. Trino JDBC runs benchmark queries;
-  the Trino HTTP event listener supplies telemetry.
-- **Later:** a versioned engine-neutral scan/index protocol, then adapters. A Trino plugin comes
-  only after the stock-reader benchmark shows a remaining gap. A native Velox adapter needs
-  C++ glue and is out of the Scala-only MVP. Never claim an engine will consume sidecars
-  without a tested adapter.
+- **MVP:** stock Trino Iceberg connector reads both benchmark variants through Polaris.
+  LakeIndex changes physical layout only through Iceberg-supported rewrites (now manual/opt-in)
+  and otherwise writes derived sidecars outside the table's data namespace. Trino JDBC runs
+  benchmark queries; the Trino HTTP event listener supplies telemetry. Stock readers are advised
+  (guidance only) to keep `parquet_use_column_index` and `parquet_use_bloom_filter` enabled.
+- **Protocol v1 (Phase 8):** the engine-neutral lookup/synopsis protocol is served by
+  `lakeindex index serve` over HTTP (`/v1/lookup`, `/v1/synopsis`, `/v1/status`). No engine
+  adapter claims are made; the first-party CLI/service and tests exercise it.
+- **Later:** adapters (for example a Trino plugin or DuckDB extension) only after the
+  stock-reader gap is measured; a native Velox adapter needs C++ glue and is out of the
+  Scala-only MVP. Never claim an engine consumes sidecars without a tested adapter.
 
 ## 10. Benchmark architecture
 
@@ -522,8 +663,20 @@ count; aggregate bytes-read reduction and latency ratios; warnings for unavailab
 reduced repetitions, suspect thermal state or timeout. Formats: JSON, CSV, Markdown.
 
 ### 10.9 CI policy
-Correctness (result equivalence, snapshot safety) is a hard gate. Performance is a trend signal
-with noise tolerance, never a hard CI failure on a fixed percentage.
+Correctness (result equivalence, snapshot safety, no false negatives) is a hard gate.
+Performance is a trend signal with noise tolerance, never a hard CI failure on a fixed
+percentage.
+
+### 10.10 Out-of-band sidecar index experiment (Phase 8)
+`make index-experiment` runs `IndexExperimentMain` locally (no infrastructure): it builds
+metadata-tier and bloom-tier sidecars for a deterministic Parquet fixture and reports build
+reads/bytes, sidecar sizes, candidate rows/ranges/bytes, exact row coverage (no-false-negative
+gate) and lookup-planning latency. It is **not** part of the 30-minute `make bench-quick`
+contract and does not change any budget stage/table. The local filesystem has no object-store
+RTT, so object-store latency is reported as `unavailable`; modeled sensitivity assumptions are
+never presented as measured network latency. Real SF1/SF10/taxi/wide-table/equality/object-store
+sensitivity measurements remain open and are recorded in `PLAN.md` Measurements only when run
+(measured fixture numbers and limitations are logged there).
 
 ## 11. Local profile: MacBook Air M5, 24 GB
 
@@ -594,13 +747,18 @@ seeded dataset present.
 - Never log OAuth tokens, S3 credentials or raw sensitive query literals.
 - Tenant-scoped catalog and storage credentials are isolated. Sidecar/metadata prefixes are not
   writable by arbitrary query users. The event receiver authenticates callers outside local dev.
+- Sidecar storage is a separate LakeIndex-owned identity (`LAKEINDEX_INDEX_S3_*`) from
+  table-vended Polaris credentials; the latter are table-scoped and never used for the `_lakeindex`
+  prefix. Secrets are never printed (the settings `toString` says only "configured"/"missing").
 
 ## 13. Non-goals for the first release
 
-Proprietary replacement for Parquet or Iceberg; custom SQL engine or scheduler; direct Velox
-native connector; aggregate/index-aware query rewrite; automatic partition evolution; ML-based
-recommendation; production multi-cloud credential broker; guaranteed sub-30-minute bootstrap on
-arbitrary hardware.
+Proprietary replacement for Parquet or Iceberg (sidecars are derived LakeIndex metadata, never
+table state or a new data-file format); custom SQL engine, query scheduler, NVMe/transcode
+read path or native runtime; direct Velox native connector or any engine adapter claim;
+aggregate/index-aware query rewrite; automatic partition evolution or automatic rewrites;
+ML-based recommendation; sub-10 ms/QPS claim; production multi-cloud credential broker;
+guaranteed sub-30-minute bootstrap on arbitrary hardware.
 
 ## 14. Known risks
 
@@ -621,3 +779,9 @@ Apache Iceberg specification and release notes; Apache Iceberg Spark procedures;
 quickstart and Trino guide; Trino Iceberg connector, TPC-H connector and HTTP Event Listener
 documentation; Trino release notes (JDK requirement); Apache Spark documentation; Apache Calcite
 SQL parser documentation.
+
+FloeScan / Floe public vendor/talk sources are recorded in `paper/related-work-notes.md`
+(CMU Database Group Floe event and FloeScan talk pages, the Oct 2026 secondary talk writeup and
+the Floe Q2 2026 dev update; vendor/talk material only — no code or specification copied).
+Agentic-workload motivation: S. Liu et al., "Supporting Our AI Overlords: Redesigning Data
+Systems to be Agent-First", arXiv:2509.00997v2 (https://arxiv.org/html/2509.00997v2).

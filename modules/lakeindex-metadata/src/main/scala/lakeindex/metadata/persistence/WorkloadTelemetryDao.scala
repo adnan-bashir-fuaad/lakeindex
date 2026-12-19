@@ -88,7 +88,7 @@ final class WorkloadTelemetryDao(pool: BoundedConnectionPool) {
            |       query_state, success, failure_type, classification, unclassified_reason,
            |       elapsed_millis, cpu_millis, physical_input_bytes, physical_input_rows,
            |       processed_input_bytes, processed_input_rows, output_bytes, output_rows,
-           |       peak_memory_bytes, query_end_time, observed_at
+           |       peak_memory_bytes, query_end_time, observed_at, probe_phase, probe_intent
            |FROM workload_query_events
            |$where
            |ORDER BY observed_at, event_id
@@ -142,8 +142,8 @@ final class WorkloadTelemetryDao(pool: BoundedConnectionPool) {
         |  query_state, success, failure_type, classification, unclassified_reason,
         |  elapsed_millis, cpu_millis, physical_input_bytes, physical_input_rows,
         |  processed_input_bytes, processed_input_rows, output_bytes, output_rows,
-        |  peak_memory_bytes, query_end_time, observed_at
-        |) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        |  peak_memory_bytes, query_end_time, observed_at, probe_phase, probe_intent
+        |) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         |ON CONFLICT (event_id) DO NOTHING""".stripMargin
     )
     try {
@@ -174,6 +174,8 @@ final class WorkloadTelemetryDao(pool: BoundedConnectionPool) {
       setOptionalLong(statement, 20, stats.peakMemoryBytes)
       statement.setTimestamp(21, Timestamp.from(observation.queryEndTime))
       statement.setTimestamp(22, Timestamp.from(observation.observedAt))
+      setOptionalString(statement, 23, observation.probePhase.map(_.label))
+      setOptionalString(statement, 24, observation.probeIntent)
 
       val inserted = statement.executeUpdate() == 1
       if (inserted) insertChildren(connection, observation)
@@ -377,7 +379,9 @@ final class WorkloadTelemetryDao(pool: BoundedConnectionPool) {
         peakMemoryBytes = optionalLong(result, 20)
       ),
       queryEndTime = result.getTimestamp(21).toInstant,
-      observedAt = result.getTimestamp(22).toInstant
+      observedAt = result.getTimestamp(22).toInstant,
+      probePhase = optionalString(result, 23),
+      probeIntent = optionalString(result, 24)
     )
 
   private def optionalString(result: ResultSet, index: Int): Option[String] = {
@@ -432,7 +436,9 @@ private[persistence] final case class ParentRow(
     unclassifiedReason: Option[String],
     stats: EngineQueryStats,
     queryEndTime: Instant,
-    observedAt: Instant
+    observedAt: Instant,
+    probePhase: Option[String],
+    probeIntent: Option[String]
 ) {
   def toObservation(tables: Vector[String])(
       columns: Vector[ColumnRow],
@@ -476,7 +482,9 @@ private[persistence] final case class ParentRow(
       classification = analysis,
       stats = stats,
       queryEndTime = queryEndTime,
-      observedAt = observedAt
+      observedAt = observedAt,
+      probePhase = probePhase.flatMap(ProbePhase.fromLabel),
+      probeIntent = probeIntent
     )
   }
 }

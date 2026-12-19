@@ -565,6 +565,8 @@ final class SparkMaintenanceBackendItSpec extends AnyFunSuite with BeforeAndAfte
           }
           result
         }
+        override def tableIO(info: TableInfo) =
+          env.adapter.tableIO(info)
         override def close(): Unit = ()
       }
       val cancellingBackend = new SparkMaintenanceBackend(spark, cancellingAdapter)

@@ -11,6 +11,7 @@ import org.apache.parquet.hadoop.ParquetFileReader
 import org.apache.parquet.hadoop.metadata.ColumnChunkMetaData
 import org.apache.parquet.hadoop.metadata.ColumnPath
 
+import lakeindex.index._
 import lakeindex.model.FieldId
 
 /** Byte span of one data page inside one column chunk (`[start, end)`); header bytes belong to the

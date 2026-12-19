@@ -5,6 +5,7 @@ package lakeindex.research
 
 import org.scalatest.funsuite.AnyFunSuite
 
+import lakeindex.index._
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 

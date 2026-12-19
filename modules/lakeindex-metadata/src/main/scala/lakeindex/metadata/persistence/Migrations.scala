@@ -20,7 +20,13 @@ object Migrations {
 
   val all: Vector[Migration] = Vector(
     Migration(1, "inventory", "/db/migration/V1__inventory.sql"),
-    Migration(2, "workload_telemetry", "/db/migration/V2__workload_telemetry.sql")
+    Migration(2, "workload_telemetry", "/db/migration/V2__workload_telemetry.sql"),
+    Migration(3, "index_registry", "/db/migration/V3__index_registry.sql"),
+    Migration(
+      4,
+      "workload_probe_annotations",
+      "/db/migration/V4__workload_probe_annotations.sql"
+    )
   )
 
   private val lockKey = "lakeindex.inventory.migrations"

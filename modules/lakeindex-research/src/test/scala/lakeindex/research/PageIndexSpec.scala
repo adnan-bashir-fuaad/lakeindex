@@ -13,6 +13,7 @@ import org.apache.parquet.hadoop.metadata.ColumnPath
 import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
 import org.scalatest.funsuite.AnyFunSuite
 
+import lakeindex.index._
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 

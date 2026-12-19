@@ -17,6 +17,7 @@ import org.apache.parquet.hadoop.metadata.{BlockMetaData, ColumnChunkMetaData, C
 import org.apache.parquet.schema.MessageType
 import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
 
+import lakeindex.index._
 import lakeindex.model.FieldId
 import lakeindex.parquet.RangeValue
 

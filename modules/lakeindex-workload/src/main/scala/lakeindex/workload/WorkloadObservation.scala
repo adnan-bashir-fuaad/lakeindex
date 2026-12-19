@@ -53,5 +53,7 @@ final case class QueryObservation(
     classification: QueryClassification,
     stats: EngineQueryStats,
     queryEndTime: Instant,
-    observedAt: Instant
+    observedAt: Instant,
+    probePhase: Option[ProbePhase] = None,
+    probeIntent: Option[String] = None
 )

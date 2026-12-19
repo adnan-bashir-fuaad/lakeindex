@@ -15,6 +15,7 @@ import org.apache.parquet.hadoop.{ParquetFileReader => Reader}
 import org.apache.parquet.hadoop.metadata.{ColumnChunkMetaData, ColumnPath}
 
 import lakeindex.metadata.config.SyncConfig
+import lakeindex.index._
 import lakeindex.model.FieldId
 import lakeindex.research._
 

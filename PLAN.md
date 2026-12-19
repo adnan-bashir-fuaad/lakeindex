@@ -18,6 +18,27 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
 
 ## Current focus
 
+- Index-first architecture track (Phase 8, 2026-12-19): **MVP implemented — architecture docs
+  + sidecar index layer**. `ARCHITECTURE.md` v0.4 (§1–§2 four planes, §3 components/module
+  graph, §4.3–§4.4 sidecar prefix/registry, §5.4 identity/coverage, §6.1–§6.7 plan v2 +
+  sidecar layer, §7–§9 invariants/protocol, §10.10 experiment, §13 non-goals, §15 references)
+  and README/CLAUDE updated; decisions D51–D57. New pure module `lakeindex-index` (shared
+  conservative pruning/page-index types moved from `lakeindex-research`, artifact model,
+  `LIXI` codec, bloom, builder, conservative lookup planner + snapshot-scoped LRU cache).
+  Registry migrations V3/V4 + `IndexRegistryDao` + incremental `IndexIngester` + CLI
+  `index build|status|lookup|serve`; advisor plan v2 emits `build-sidecar-index` actions and
+  guidance by default, rewrites off by default (TPC-H bench policy is the sole legacy opt-in);
+  optional bounded probe phase/intent annotations; local `make index-experiment` ran (numbers
+  in Measurements log). Verified so far: unit suites, targeted metadata index ITs against live
+  `lakeindex_itest` PostgreSQL (ingester uses a local file/catalog fixture, not seeded
+  Polaris/RustFS), control-plane JSON/HTTP server tests, `sbt ci` (362 unit tests),
+  `sbt evicted`, and `make license-check` against a temporary index (OK). Live-stack CLI
+  smoke (8.7) verified against seeded `bench_base.lineitem`: build/lookup/status/HTTP
+  serve/advisor plan all behaved as designed, snapshot unchanged, rerun idempotent; sidecar
+  S3 writes use a LakeIndex-owned identity because table-vended Polaris credentials are
+  table-scoped. Open items: real-dataset/wide-table/object-store measurements (8.8), manual
+  maintenance CLI (8.9), engine adapter (8.10). `make bench-quick` and full `sbt itest` were
+  not re-run for this change (see `## Phase 8`).
 - White paper (Phase W, 2026-12-17): **G2 approved — Phase W complete**. Draft built at 8 pages
   (4,148 body words), visually checked; TeX Live build chosen because Tectonic is absent.
   `whitepaper/**` is annotated CC-BY-4.0 in `REUSE.toml`.
@@ -41,8 +62,8 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   (gitignored); numbers in the Measurements log.
 - Remaining product-track items: Phase 0b residuals (peak memory measurement during a full
   run — partly observable via `docker stats`), the optional `bench_ctrl` control variant
-  (D11, off by default), and the deferred Phase 8/9 items (index registry and engine
-  integration roadmap — deferred until a benchmark-backed need).
+  (D11, off by default), the open Phase 8 items below (live-stack/real-dataset verification,
+  manual maintenance CLI) and the Phase 9 engine-adapter roadmap (no commitments).
 - Research paper track (Phase R, 2026-12-17): **G5 complete; post-G5 writing pass done.**
   `paper/main.pdf` (CIDR 2027 class, 5 pages incl. references, 8 sections, 4 TikZ/pgfplots
   figures from CSV, 149 generated macros, all citations resolved, 0 overfull boxes);
@@ -397,19 +418,90 @@ Exit gate (all must be true, measured on the target laptop):
 
 ---
 
-## Phase 8 — Standard-compatible index registry (deferred until a benchmark-backed need)
+## Phase 8 — Index-first sidecar layer and registry (FloeScan-leaning) — MVP 2026-12-19
 
-- [ ] Versioned registry keyed by table UUID, source snapshot context, file identity, field ID, index type, format version.
-- [ ] Immutable artifacts; lifecycle and orphan detection; sidecars never authoritative.
-- [ ] Puffin only for blob types supported by the relevant spec; otherwise a clearly versioned sidecar namespace.
-- [ ] Stale/missing/unreadable index → normal scan fallback, tested.
-- [ ] No engine-integration claim until tested end to end.
+Contract: ARCHITECTURE §1–§9, §10.10, §13; decisions D51–D57. Rewrites are manual maintenance
+tools by default; the 30-minute `make bench-quick` contract and budget (ARCHITECTURE §10.6) are
+unchanged and its policy profile explicitly opts into legacy rewrite recommendations (D53).
+
+- [x] 8.1 Architecture/plan docs and decisions. `ARCHITECTURE.md`, `PLAN.md`, `README.md` and
+  `CLAUDE.md` updated; decisions D51–D57 recorded; FloeScan/talk sources and arXiv:2509.00997v2
+  cited; no third-party code copied. Verify: sections/decisions present in this file and
+  `ARCHITECTURE.md`; `grep -n "D51\|D57" PLAN.md`.
+- [x] 8.2 Pure index module (`lakeindex-index`): versioned artifact model, `LIXI` binary codec
+  with CRC32C, deterministic block bloom filter, metadata-tier + bloom-tier builder, shared
+  conservative pruning/page-index types moved from `lakeindex-research`, lookup planner
+  (AND/OR/IN, coverage/fallback/truncated, xray spans) and snapshot-scoped LRU cache.
+  Verify: `sbt "index/test"` — 21 tests pass (codec round-trip/corruption/unknown version,
+  bloom no-false-negatives, builder/schema/missing fields, string bloom with unavailable
+  bounds, page/row-group blocks, planner fallback/AND-grid/OR/IN/NaN/all-null/xray/truncation,
+  cache eviction).
+- [x] 8.3 Registry + incremental ingester: V3 `index_artifacts`/`index_ingest_state` migration,
+  `IndexRegistryDao` (immutable idempotent inserts, snapshot coverage via
+  `iceberg_snapshot_files`, ingest state/status), `IndexIngester` (metadata tier + optional
+  bloom tier, bounded parallelism/timeout, per-file failure isolation, idempotent skip,
+  writes only LakeIndex-prefix sidecars; never commits/rewrites/deletes Iceberg data), CLI
+  `index build|status`. Verify: `sbt "metadata/testOnly lakeindex.metadata.it.IndexRegistryItSpec
+  lakeindex.metadata.it.IndexIngesterItSpec -- -n lakeindex.tags.Integration"` — 2 tests pass
+  against live `lakeindex_itest` PostgreSQL (ingester fixture uses a local file/catalog
+  adapter; no seeded Polaris/RustFS table yet — see 8.7).
+- [x] 8.4 Conservative lookup/synopsis protocol v1 + HTTP service: `POST /v1/lookup`,
+  `GET /v1/synopsis`, `GET /v1/status`; bounded request body/threads/timeouts; literal-free
+  logs; snapshot-scoped cache; JSON parse/validate/render with typed errors; CLI
+  `index lookup|serve`. Verify: `sbt "controlPlane/test"` — `LookupJsonSpec` and
+  `LookupHttpServerSpec` pass (valid/invalid requests, OR/IN/absent predicate, rendering,
+  HTTP 200/400/404/405 paths, synopsis/status).
+- [x] 8.5 Advisor v2 + agentic workload annotations: policy keys (`recommend_rewrites: false`
+  default, `sidecar_index_enabled`, index budgets/prune/field cap), plan v2 action ADT
+  (`build-sidecar-index`; legacy `sort-rewrite` only on opt-in), guidance entries (writer page
+  indexes/bloom, stock-reader settings, multi-column layout), deterministic plan ID,
+  conservative read-once index cost model; optional `probe_phase`/`probe_intent` in workload
+  descriptor and event root decoded/validated/persisted (V4 nullable columns); benchmark
+  policy pins legacy rewrite mode; `RewriteTargets` rejects non-rewrite actions. Verify:
+  `sbt "advisor/test" "workload/test" "benchmark/test"` — advisor 49 tests (incl.
+  `IndexAdvisorSpec`), workload 34, benchmark 96 pass.
+- [x] 8.6 Local measurement experiment (out-of-band; not `bench-quick`). `IndexExperimentMain`
+  / `make index-experiment` builds fixture sidecars, reports build reads/bytes/latency,
+  candidate rows/ranges/bytes and verifies exact row coverage (no false negatives); measured
+  numbers and limitations (local filesystem, in-process planner, fixture page geometry) are
+  in the Measurements log. Verify: `make index-experiment` exit 0,
+  `summary,all_no_false_negatives,true`.
+- [x] 8.7 Live-stack verification against real Polaris/Iceberg/RustFS (2026-12-19): staged
+  `./lakeindex`, `sync --catalog polaris --namespace bench_base`; `index build --table
+  bench_base.lineitem --fields 11,7 --types range-blocks,xray,synopsis` indexed 15 files into
+  90 artifacts (30 range-blocks, 30 xray, 30 synopsis; 30,910 metadata bytes read estimate;
+  22,290 sidecar bytes), snapshot `7979119684100524528` stayed Unchanged on a follow-up sync
+  and rerun skipped all 15 files (0 artifacts); `index status` returned the 3 types; `index
+  lookup` for indexed field 11 reported coverage 15/15 complete with 15 file candidates and an
+  unindexed field 5 request reported fallback 15/15 complete=false; `index serve` answered
+  HTTP lookup/synopsis/status 200 and unknown snapshot 404; `advisor plan` with default
+  policy was a justified no-op while a temporary index-first policy recommended 5
+  `build-sidecar-index` actions with all 3 guidance kinds, and the benchmark policy still
+  emitted 2 `sort-rewrite` actions. Finding fixed on this path: table-vended Polaris
+  credentials cannot write the separate sidecar prefix (S3 403); sidecars now use a
+  LakeIndex-owned S3 identity (D52). Verify: `sbt controlPlane/stage` + the listed CLI/HTTP
+  calls with `make infra-up`.
+- [ ] 8.8 Extend evidence on real datasets: SF1/SF10/taxi and a wide-table point-projection
+  fixture; equality/unsorted predicates; object-store latency sensitivity (local RustFS has no
+  RTT, so report it as modeled/unavailable, never as measured); lookup QPS/concurrency
+  microbenchmark; record only measured values (unmeasured = `unavailable`). Verify:
+  `make index-experiment ARGS='...'` / research runs + Measurements log.
+- [ ] 8.9 Manual maintenance CLI: either implement a documented manual rewrite command or keep
+  the manual path as the maintenance backend classes + `SortedLayoutPrep` and remove stale
+  `maintenance apply --plan <PLAN_ID> --confirm` claims from docs (README/CLAUDE corrected in
+  this change; the CLI itself is still absent).
+- [ ] 8.10 Engine adapter (separate from this MVP; see Phase 9).
 
 ## Phase 9 — Engine integration roadmap (no commitments)
 
-- [ ] Keep stock-Trino support as the baseline.
-- [ ] Define a language-neutral scan/index lookup protocol.
-- [ ] Evaluate a Trino extension only after the stock-reader gap is measured.
+Protocol v1 and the first-party lookup/synopsis service are implemented in Phase 8; no engine
+adapter is built or claimed.
+
+- [x] Define a language-neutral scan/index lookup protocol. Verify: `LookupJsonSpec` and
+  `LookupHttpServerSpec` (`sbt "controlPlane/test"`).
+- [ ] Keep stock-Trino support as the baseline (bench-quick unchanged; not re-run in this
+  change).
+- [ ] Evaluate a Trino extension/DuckDB adapter only after the stock-reader gap is measured.
 - [ ] Velox native adapter stays deferred (needs C++ glue).
 
 ---
@@ -860,13 +952,18 @@ REUSE annotations, never comment headers.
 | D46 | Documentation and data licenses (Phase L, user decision 2026-12-17): repository documentation and `presentation/` sources and diagrams → CC-BY-4.0; benchmark result data (`paper/data/` CSVs and benchmark report fixtures) → CC-BY-4.0 (the CC0 alternative was offered and declined). Canonical license texts stored in `LICENSES/` | decided 2026-12-17 |
 | D47 | `paper/` licensing (Phase L, user confirmed 2026-12-17): `paper/LICENSE-NOTE.md` instead of a blanket license — the tree is a draft manuscript (© 2026 Adnan Bashir, all rights reserved; `LicenseRef-LakeIndex-Paper-Draft` in `REUSE.toml` + `LICENSES/`); the published version's rights block will be set by the venue (CIDR 2028, D38; call not yet published). `paper/data/` stays CC-BY-4.0 (D46). `paper/cidr-2027.cls` remains third-party verbatim: `LicenseRef-CIDR-2027-CLS` (docstrip of acmart v1.78, LPPL 1.3 per its own notice, CTAN-verified; never hand-edited) | decided 2026-12-17 |
 | D48 | TPC-H query text: TPC's public pages state "Copyright © 1988-2026 TPC. All rights reserved" and the Terms of Service grant no license for the query text (checked 2026-12-17). **Resolved by removal:** the six query files are no longer tracked; `bench/tpch-sf1-quick/queries/README.md` tells users to obtain them from TPC under TPC's terms, `make bench-quick` fails early if missing, and tests use first-party SQL fixtures. Git history still contains the old files and must be scrubbed before the repository is made public | resolved 2026-12-17; history scrub pending |
+
 | D49 | Licensing tooling (Phase L, verified on Maven Central/repo1/reuse.software 2026-12-17): sbt-header `de.heikoseeberger:sbt-header:5.10.0` (latest published on Maven Central; maintained at `sbt/sbt-header`, whose README references an unpublished `com.github.sbt` 5.11.0 — re-checked at L1: still 404 on repo1). Dependency license report: `com.github.sbt:sbt-license-report:1.5.0` (maintained sbt-org fork; sbt ≥ 1.10.5) was pinned and tried at L1, but its `updateLicenses` Ivy re-resolution fails on `io.netty:netty-codec-native-quic:4.2.7.Final` (POM `<packaging>${packaging.type}</packaging>` → artifact URL `....${packaging.type}` → URISyntaxException; no exclusion hook before resolve) — plugin removed; replaced by the first-party sbt task `licenseReport` (`project/LicenseReport.scala` + `build.sbt`) reading POM license metadata from sbt's coursier update report (all 10 modules, transitives, evicted filtered; merged CSV `target/license-reports/dependency-licenses.csv`). Plugin pins are literals in `project/plugins.sbt` following the existing sbt-scalafmt precedent; `versions.env` remains the source for stack versions. Completeness via `REUSE.toml` (REUSE spec 3.2, last matching annotation wins) + first-party `scripts/license-check.sh` (the user declined installing the Python `reuse` CLI). Header constraints: `infra/trino/jvm.config` (each line is a JVM argument) and `modules/**/db/migration/*.sql` (D16 SHA-256 checksums of applied migrations) are annotation-only | decided 2026-12-17 |
 | D50 | Explainer video (Phase V, user decisions 2026-12-18): Manim Community 0.22.1 in `video/.venv` with Python 3.12, no LaTeX (`Text` only), Avenir Next/Menlo; Python allowed only inside `video/`; built-in macOS `say` Samantha voiceover (rate 140) generated from beat-tagged `narration.md`, with `LAKEINDEX_VOICE`/`LAKEINDEX_VOICE_RATE` overrides; scene 6 measured figures load from `paper/data/numbers.tex` via `load_numbers()`, and `RESULTS_PENDING` (or `LAKEINDEX_RESULTS_PENDING=1`) switches to a pending card and `s6_pending` beat; previews are `-ql`, final is 1920x1080 at 30 fps and is opt-in only | decided 2026-12-18 |
-
+| D51 | FloeScan-leaning, index-first architecture (2026-12-19; user-approved plan). LakeIndex separates data reduction from low-latency execution: it adopts snapshot-derived immutable sidecars, row/block-granular index data, xray byte maps, a lookup/synopsis service with coverage/fallback, and agentic probe annotations (arXiv:2509.00997v2: probes, phases, redundancy, satisficing, reuse, branch/multi-world reuse), and explicitly rejects a custom execution engine, NVMe/transcode path, native runtime, sub-10 ms/QPS claim and automatic rewrites. FloeScan/Floe public vendor/talk sources are in `paper/related-work-notes.md`; no third-party code is copied. `ARCHITECTURE.md` v0.4 records the target design | decided 2026-12-19 |
+| D52 | Sidecar artifact identity/lifecycle (Phase 8): identity = table UUID + data-file identity (path + size) + field ID + index type + format version + builder version. Derived artifacts live under the LakeIndex-owned prefix default `<scheme>://<authority>/_lakeindex/indices` (override `--index-prefix`), path `<base>/<tableUuid>/<indexType>/v<format>/<fileHash>-f<fieldId>-b<builder>.lix`, outside the Iceberg data/metadata namespace. Format v1 is a documented binary format (`LIXI` magic, version, identity header, payload, trailing CRC32C); Puffin is not used (fixed blob types only, no custom type claim). Registry rows are immutable, idempotent inserts (`index_artifacts`, no cascade from `iceberg_tables`) plus `index_ingest_state`. Sidecar reads/writes use a LakeIndex-owned S3 identity (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`; static-mode or local RustFS fallback; optional `LAKEINDEX_INDEX_PREFIX`), not table-vended Polaris credentials, which are table-location-scoped and failed with S3 403 on a live smoke. Ingest is read-once incremental, never commits/rewrites/deletes Iceberg data; metadata tier reads footers/page indexes, bloom tier reads one column's values. Missing/stale/corrupt/unsupported-version/incomplete/identity-mismatched artifacts are typed misses → normal-scan fallback; block lists must tile `[0,rowCount)` exactly; row blocks are pages when OffsetIndex/ColumnIndex tiles a row group, else row groups; xray spans are column-chunk granularity in v1 (page-offset refinement later). Sidecars referenced by any live snapshot/branch/tag are never deleted (orphan cleanup open) | decided 2026-12-19 |
+| D53 | Rewrites off by default (Phase 8; user choice): `recommend_rewrites: false` in `policy.default.yaml`; the advisor emits `build-sidecar-index` actions plus non-executable guidance (`writer-page-indexes`, `stock-reader-settings`, `multi-column-layout`) and recommends no data rewrites. Rewrites stay available as manual maintenance tools (`MaintenanceBackend`/`SparkMaintenanceBackend`, `SortedLayoutPrep`). `bench/tpch-sf1-quick/policy.yaml` is the sole explicit opt-in (`recommend_rewrites: true`, `sidecar_index_enabled: false`) so the completed Phase 7 30-minute contract and reference measurements remain valid; no bench budget/stage changed. `RewriteTargets` fails closed on any non-rewrite action. The CLAUDE/README `maintenance apply --plan <PLAN_ID> --confirm` line was an unimplemented Phase 0a CLI contract; docs now state the actual manual path and mark a manual CLI as open (no substitute command invented) | decided 2026-12-19 |
+| D54 | Lookup/synopsis protocol v1 (Phase 8): engine-neutral HTTP service (`lakeindex index serve`, JDK `HttpServer`, bounded body/threads/timeouts, literal-free logs). `POST /v1/lookup` accepts table + optional tableUuid cross-check + snapshotId + predicate (`and`/`or` comparisons/`in` with typed literals int/long/double/date/timestamp/string) + optional fields/maxBlocks/maxBytes/phase/intent; returns `protocolVersion=1`, tableUuid, snapshotId, `coverage{totalFiles,indexedFiles,fallbackFiles,prunedFiles,complete}`, `candidates[{file,fileSizeBytes,fallback,rowRanges,byteRanges,estimatedRows}]`, `truncated`. `GET /v1/synopsis` returns per-file column synopses; `GET /v1/status` returns registry coverage counts. Unknown snapshot (not in inventory) is a typed 404, not empty; missing/corrupt artifacts are silent fallback. Lookup answers are LRU-cached by table UUID + snapshot ID + canonical predicate + fields + limits + artifact coverage signature (bounded, snapshot-scoped). Satisficing limits set `truncated: true`; clients must not treat truncation/absence as proof. No engine adapter or engine-integration claim; stock Trino stays baseline | decided 2026-12-19 |
+| D55 | Agentic workload model (Phase 8; user choice): derive probe signals from existing redacted Trino SQL telemetry (fingerprint execution counts, operator classes, engine bytes) with no ML; accept optional bounded annotations `probe_phase` (`metadata_exploration` \| `solution_formulation`) and `probe_intent` (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`) in the workload descriptor (`<id>.probe_phase`, `<id>.probe_intent`) and as optional root-level event fields (`probePhase`, `probeIntent`). Invalid labels reject the descriptor/event; annotations are persisted as nullable `probe_phase`/`probe_intent` columns (V4 migration), never contain literals, and flow into advisor evidence. Index-type choice is deterministic from operators (equality/IN → range-blocks + bloom-blocks + xray + synopsis; range → range-blocks + xray + synopsis; other → range-blocks + synopsis). No free-text briefs or probe submission API in this MVP | decided 2026-12-19 |
+| D56 | Plan v2 and policy keys (Phase 8): `OptimizationPlan.PlanVersion = 2` with generic `PlanAction` (`build-sidecar-index` / legacy `sort-rewrite`), `PlanGuidance`, deterministic ordering and SHA-256 plan ID over the whole body. `OptimizationPolicy`/strict loader add required keys `recommend_rewrites`, `sidecar_index_enabled`, `index_byte_budget`, `index_wall_clock_budget`, `min_expected_index_prune_fraction`, `max_indexed_fields_per_table`; loader still rejects unknown/missing/duplicate keys. Index cost model: benefit = amortization windows × attributed engine bytes × expected index prune fraction (file-level locality estimate; block geometry read at build time); build cost = conservative read-once `tableBytes`; sidecar storage heuristic 2 % of data bytes (documented; measured page index overhead ~0.11 %); lookup memory not modeled in bytes; unknowns/assumptions recorded, confidence medium only when bounds/bytes complete; no sort-conflict/rewrite-amplification penalty; index budgets gate actions; `max_indexed_fields_per_table` caps fields per table | decided 2026-12-19 |
+| D57 | Benchmark separation (Phase 8): the 30-minute `make bench-quick` contract, stages and budget table (ARCHITECTURE §10.6, `PLAN.md` Evaluation contract) are unchanged; its policy keeps legacy rewrites via D53. A new out-of-band `make index-experiment` (`IndexExperimentMain`, no infrastructure, local fixture) measures sidecar build reads/bytes/latency, candidate sets and exact-row no-false-negatives. Measurements log records only executed fixture numbers and marks object-store latency `unavailable` (local filesystem has no RTT); it is not an SF1/SF10/taxi benchmark. Real-dataset, wide-table, equality-heavy, object-store sensitivity and QPS measurements remain open (8.8); no `bench-quick` run was executed for this change | decided 2026-12-19 |
 ## Measurements log
-
 Only measured values go here. Include date, git commit, container runtime and power/thermal state.
-
 | Metric | Value | Date | Commit |
 |---|---|---|---|
 | Container VM memory (Colima/vz configured / guest-visible) | 12.00 GiB / 11.65 GiB; ~354 MiB VM overhead | 2026-12-15 | b1200ae (working tree) |
@@ -944,3 +1041,6 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Phase L licensing verification (`sbt ci`, `make license-check`) | `sbt ci` exit 0: scalafmt, `headerCheckAll`, compile, 10 suites / 324 tests / 0 failed (matches the 2026-12-17 baseline); `make license-check` exit 0: 273 dependency rows, 265 accepted (3 via empty-metadata allowlist, 8 first-party modules skipped), 0 rejected; 305 tracked files at check time: 207 in-file SPDX, 91 via `REUSE.toml`, 7 legal texts; 3 `LicenseRef-*` texts resolved. The four new files are untracked at check time and are covered by in-file headers or `REUSE.toml` once added | 2026-12-17 | working tree |
 | Phase V explainer video preview (`./video/render.sh ql`, Manim 0.22.1, 480p15, AAC narration) | 554.9 s total (9:15): scene 1 54.9 s, scene 2 76.9 s, scene 3 76.3 s, scene 4 84.8 s, scene 5 107.7 s, scene 6 113.7 s (measured-results mode), scene 7 40.5 s; all seven scenes passed layout assertions; concatenated `video/out/ql/lakeindex-explainer-ql.mp4` has one h264 video stream and one AAC audio stream; pending-mode scene 6 rendered separately; final 1080p30 not run. This is a documentation preview, not a benchmark; power state not captured | 2026-12-18 | working tree |
 | Phase V explainer final render (`./video/render.sh final`, 1920x1080, 30 fps, AAC 48 kHz stereo) | exit 0; `video/out/final/lakeindex-explainer-final.mp4`, 18 MB, duration 554.8 s (9:15); all seven scenes rendered and concatenated; h264 + AAC streams verified with ffprobe; built-in narration, not human-recorded. Documentation artifact, not a benchmark | 2026-12-18 | working tree |
+| Phase 8 local sidecar experiment (`make index-experiment`, fixture only, local filesystem; not `bench-quick`) | 10,000 rows / 117,159 B fixture; metadata-tier read estimate 9,083 B; bloom-tier column read 23,174 B; metadata build 78 ms, bloom build 37 ms; sidecar total 26,378 B (range-blocks 2,458; xray 2,136; synopsis 818; bloom-blocks 20,966); exact row evaluation vs lookup candidates: no false negatives on all 6 predicates (eq-point-day 1 matched / 1,000 candidate rows; in-two-days 2 / 400; range-1pct-day 100 / 1,000; eq-uncorrelated-name 20 / 9,400; range-amount 721 / 10,000; or-day-amount 10,000 / 10,000); lookup-plan median 23.8–51.4 µs; object-store RTT unavailable (local filesystem); in-process JVM planner, not the HTTP service; fixture writer emitted pages only for part of the row groups (others fell back to row-group blocks); no `bench-quick` re-run | 2026-12-19 | 2232443 + working tree |
+| Phase 8 live-stack CLI smoke (`bench_base.lineitem`, snapshot 7979119684100524528, 15 Trino-written files with no page indexes; local Polaris/RustFS/PostgreSQL, AC power) | `index build --fields 11,7 --types range-blocks,xray,synopsis`: 15 files indexed, 0 failed, 90 artifacts (30 range-blocks 7,620 B; 30 synopsis 7,320 B; 30 xray 7,350 B; total 22,290 B), metadata-tier read estimate 30,910 B, command wall 1.65 s incl. JVM/catalog (not a benchmark); rerun skipped 15 files / 0 artifacts; snapshot 7979119684100524528 unchanged on follow-up `sync`; `index lookup` indexed field 11 eq 1995-06-15: coverage 15/15 complete, 15 file candidates, 0 pruned, no page-index pruning (each file one row group covering the full date range); unindexed field 5: fallback 15/15, complete=false; `index serve` HTTP lookup/synopsis/status 200, unknown snapshot 404; `advisor plan` default no-op (min_table_bytes), temporary index-first policy: 5 build-sidecar-index actions + 3 guidance kinds, benchmark policy: 2 sort-rewrite actions. Sidecar write with table-vended credentials failed S3 403; LakeIndex-owned sidecar credentials fixed it | 2026-12-19 | 2232443 + working tree |
+| Phase 8 verification gates (`sbt ci`, `sbt evicted`, `make license-check`) | `sbt ci` exit 0: fmtCheck + headerCheckAll + compile + all unit suites (362 tests across modules: advisor 49, benchmark 96, parquet 50, workload 34, metadata 28, index 21, control-plane 18, research 17, remaining 49); `sbt evicted` exit 0 (existing pins; hadoop-client-api 3.4.2 selected by Spark over the 3.3.0 request of the new index module; no pinned artifact displaced); `make license-check` run against a temporary git index that includes the new files and the three deleted research files: 275 dependency rows, 266 accepted (3 empty-metadata allowlist, 9 first-party modules skipped), 0 rejected; 360 tracked files: 261 in-file SPDX, 93 via `REUSE.toml`, 6 legal texts, 2 `LicenseRef-*` resolved; OK. Against the unstaged working tree the file-coverage step fails only because the three deleted research files remain in git's real index until staged | 2026-12-19 | 2232443 + working tree |

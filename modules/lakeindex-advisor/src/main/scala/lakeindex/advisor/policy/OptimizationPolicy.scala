@@ -22,7 +22,16 @@ final case class OptimizationPolicy(
     rewriteByteBudget: Long,
     rewriteWallClockBudget: FiniteDuration,
     maxTablesPerRun: Int,
-    benefitAmortizationWindows: Int
+    benefitAmortizationWindows: Int,
+    /** Index-first default: rewrites are manual maintenance tools unless this policy opts in (the
+      * TPC-H quick benchmark policy does, preserving the Phase 7 contract).
+      */
+    recommendRewrites: Boolean = false,
+    sidecarIndexEnabled: Boolean = true,
+    indexByteBudget: Long = 53687091200L,
+    indexWallClockBudget: FiniteDuration = FiniteDuration(30L * 60L * 1000L, MILLISECONDS),
+    minExpectedIndexPruneFraction: Double = 0.10,
+    maxIndexedFieldsPerTable: Int = 32
 )
 
 sealed trait PolicyError extends Product with Serializable
@@ -51,7 +60,13 @@ object PolicyLoader {
     "rewrite_byte_budget",
     "rewrite_wall_clock_budget",
     "max_tables_per_run",
-    "benefit_amortization_windows"
+    "benefit_amortization_windows",
+    "recommend_rewrites",
+    "sidecar_index_enabled",
+    "index_byte_budget",
+    "index_wall_clock_budget",
+    "min_expected_index_prune_fraction",
+    "max_indexed_fields_per_table"
   )
 
   def load(path: Path): Either[PolicyError, OptimizationPolicy] =
@@ -160,6 +175,12 @@ object PolicyLoader {
       wallClock <- durationValue(entries, "rewrite_wall_clock_budget")
       maxTables <- intValue(entries, "max_tables_per_run")
       amortization <- intValue(entries, "benefit_amortization_windows")
+      recommendRewrites <- booleanValue(entries, "recommend_rewrites")
+      sidecarEnabled <- booleanValue(entries, "sidecar_index_enabled")
+      indexByteBudget <- longValue(entries, "index_byte_budget")
+      indexWallClock <- durationValue(entries, "index_wall_clock_budget")
+      minIndexPrune <- doubleValue(entries, "min_expected_index_prune_fraction")
+      maxIndexedFields <- intValue(entries, "max_indexed_fields_per_table")
       _ <- validate(
         minTable,
         pruneFraction,
@@ -169,6 +190,12 @@ object PolicyLoader {
         maxTables,
         amortization
       )
+      _ <- validateIndex(
+        indexByteBudget,
+        indexWallClock,
+        minIndexPrune,
+        maxIndexedFields
+      )
     } yield OptimizationPolicy(
       minTableBytes = minTable,
       minExpectedFilePruneFraction = pruneFraction,
@@ -176,8 +203,48 @@ object PolicyLoader {
       rewriteByteBudget = byteBudget,
       rewriteWallClockBudget = wallClock,
       maxTablesPerRun = maxTables,
-      benefitAmortizationWindows = amortization
+      benefitAmortizationWindows = amortization,
+      recommendRewrites = recommendRewrites,
+      sidecarIndexEnabled = sidecarEnabled,
+      indexByteBudget = indexByteBudget,
+      indexWallClockBudget = indexWallClock,
+      minExpectedIndexPruneFraction = minIndexPrune,
+      maxIndexedFieldsPerTable = maxIndexedFields
     )
+
+  private def booleanValue(
+      entries: Map[String, String],
+      key: String
+  ): Either[PolicyError, Boolean] =
+    rawValue(entries, key).flatMap { raw =>
+      raw.trim.toLowerCase match {
+        case "true"  => Right(true)
+        case "false" => Right(false)
+        case _ =>
+          Left(PolicyError.InvalidValue(key, s"expected 'true' or 'false' but was '$raw'"))
+      }
+    }
+
+  private def validateIndex(
+      indexByteBudget: Long,
+      indexWallClockBudget: FiniteDuration,
+      minExpectedIndexPruneFraction: Double,
+      maxIndexedFieldsPerTable: Int
+  ): Either[PolicyError, Unit] =
+    if (indexByteBudget <= 0L)
+      Left(PolicyError.InvalidValue("index_byte_budget", "must be > 0"))
+    else if (indexWallClockBudget.toMillis <= 0L)
+      Left(PolicyError.InvalidValue("index_wall_clock_budget", "must be > 0"))
+    else if (!(minExpectedIndexPruneFraction >= 0.0 && minExpectedIndexPruneFraction <= 1.0))
+      Left(
+        PolicyError.InvalidValue(
+          "min_expected_index_prune_fraction",
+          "must be between 0.0 and 1.0"
+        )
+      )
+    else if (maxIndexedFieldsPerTable < 1)
+      Left(PolicyError.InvalidValue("max_indexed_fields_per_table", "must be >= 1"))
+    else Right(())
 
   private def rawValue(entries: Map[String, String], key: String): Either[PolicyError, String] =
     entries.get(key).toRight(PolicyError.MissingKey(key))

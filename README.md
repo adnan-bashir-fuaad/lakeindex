@@ -1,17 +1,23 @@
 # LakeIndex
 
-**Iceberg-native storage optimization for analytical lakehouses.**
+**Iceberg-native, index-first data skipping for analytical and agentic lakehouses.**
 
-LakeIndex joins three knowledge planes — Iceberg table state, Parquet physical layout, and the
-observed query workload — to recommend and safely apply storage-layout improvements (sorted and
-bin-packed rewrites). The point is that **stock** Iceberg/Parquet readers already exploit good
-physical layout: no custom reader, no forked engine, no new file format.
+LakeIndex joins four knowledge planes — Iceberg table state, Parquet physical layout, the
+observed query workload (with optional agent probe annotations), and a derived sidecar index
+plane — to reduce data scan volume without rewriting data. It builds immutable, rebuildable
+sidecar indexes incrementally from new/changed Iceberg files, serves conservative lookup and
+synopsis results over an engine-neutral HTTP protocol, and recommends index actions plus writer/
+reader guidance by default. Layout rewrites (sort / bin-pack) remain manual maintenance tools;
+they are recommended only when a policy explicitly opts in. The point is that **stock**
+Iceberg/Parquet readers remain the baseline and benefit from in-file page indexes, bloom
+filters and layout guidance: no custom reader, no forked engine, no new data-file format.
 
 > **Research prototype — not production-ready.** The evidence comes from single-laptop
 > benchmarks on small datasets. No support, SLA or production compatibility guarantee is offered.
 
 Status: research prototype. Product track through the Phase 7 exit gate (paired evaluation
-pipeline); paper track through Gate G5. See [Status](#status) below.
+pipeline); Phase 8 index-first sidecar layer implemented as a first MVP (2026-12-19); paper track
+through Gate G5. See [Status](#status) below.
 
 **License:** mixed by content type — Apache-2.0 for code, CC-BY-4.0 for documentation,
 the white paper and benchmark data, and all rights reserved for the `paper/` draft. See
@@ -41,19 +47,29 @@ is reached over JDBC/HTTP only. Exact dependency versions live only in `versions
 |---|---|---|
 | Logical table state | Iceberg + Polaris | Snapshots, schema/field IDs, partition specs, manifests, data/delete files, file metrics |
 | Physical layout | Parquet files + object store | Row groups, column chunks, encodings, min/max/null stats, page indexes when present, real sort locality |
-| Observed workload | Engine telemetry + SQL | Predicate/projection frequency, join keys, bytes read, CPU and elapsed time |
+| Observed workload | Engine telemetry + SQL (+ optional probe labels) | Predicate/projection frequency, join keys, bytes read, CPU and elapsed time, metadata-exploration vs solution-formulation phase |
+| Derived index plane | LakeIndex sidecars + registry (rebuildable) | Per-file row-block bounds (`range-blocks`), chunk byte spans (`xray`), equality filters (`bloom-blocks`), column `synopsis`, coverage/fallback |
 
-The pipeline (all steps driven by the `./lakeindex` CLI):
+The pipeline (steps driven by the `./lakeindex` CLI):
 
 1. **`sync`** — read-only inventory of snapshots, manifests and data files from the catalog.
 2. **`workload ingest`** — Trino query events, parsed best-effort and normalized into
-   predicate/projection observations.
-3. **`advisor plan`** — a deterministic, policy-driven cost model ranks candidate sort /
-   bin-pack rewrites into a versioned, immutable plan. Dry-run by default.
-4. **`maintenance apply`** — a Spark (local-mode) job rewrites data files through Iceberg's own
-   rewrite operations, behind explicit plan ID + confirmation.
-5. **`bench-quick`** — a paired baseline/optimized evaluation with result-equivalence gates and a
-   hard deadline, producing a JSON/CSV/Markdown report.
+   predicate/projection observations; optional bounded probe phase/intent labels are accepted.
+3. **`advisor plan`** — a deterministic, policy-driven cost model emits a versioned, immutable
+   plan (v2) with sidecar index actions (`build-sidecar-index`) and non-executable guidance
+   (writer page indexes/bloom filters, stock-reader settings, optional multi-column layout).
+   Data rewrites are off by default and only recommended under an explicit legacy policy opt-in
+   (the TPC-H quick benchmark profile); rewrites remain manual maintenance tools.
+4. **`index build`** — incrementally builds sidecars from new/changed data files (footer/page
+   index metadata tier, optional column-read bloom tier) and registers immutable rows. It never
+   commits, rewrites or deletes Iceberg data files.
+5. **`index lookup` / `index serve`** — conservative candidate row blocks/byte spans and
+   synopses with explicit `coverage`, `fallback` and `truncated` fields over the engine-neutral
+   protocol v1 (`POST /v1/lookup`, `GET /v1/synopsis`, `GET /v1/status`). No engine adapter is
+   claimed yet; stock Trino stays the baseline.
+6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation with
+   result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report; the
+   separate `make index-experiment` runs a local, no-infrastructure sidecar experiment.
 
 ### Iceberg correctness (non-negotiable)
 
@@ -63,7 +79,12 @@ The pipeline (all steps driven by the `./lakeindex` CLI):
   field and inspector/index version.
 - Every plan records its exact source snapshot ID and is re-verified before commit.
 - Pruning is conservative: unknown, null, NaN, truncated or unsupported stats are never proof of
-  irrelevance. Missing or corrupt index metadata means a normal scan, never missing rows.
+  irrelevance. Missing, stale, corrupt, incomplete, unsupported-version or identity-mismatched
+  sidecar index metadata means a normal-scan fallback, never missing rows. Lookup candidates are
+  a conservative superset; delete-file semantics still apply at read time.
+- Sidecars are derived, rebuildable metadata keyed by table UUID + file identity (path, size) +
+  field ID + index type + format/builder version, stored outside the table's data namespace;
+  they are never authoritative table state. Data files are never rewritten for indexing.
 - Delete-file semantics, partition specs, schema IDs and sort-order metadata are preserved; files
   referenced by any live snapshot/branch/tag are never deleted.
 
@@ -77,8 +98,17 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   0.611 / 0.612, latency ratio 0.953 / 1.028 — latency is a trend signal, no fixed speedup is
   promised. Measured numbers live in the `PLAN.md` Measurements log; reports under
   `bench/results/` are gitignored.
-- **Deferred:** the standard-compatible index registry (Phase 8) and engine integration roadmap
-  (Phase 9) wait for a benchmark-backed need.
+- **Index-first MVP (Phase 8, 2026-12-19):** derived sidecar index registry (`index_artifacts`,
+  `index_ingest_state`), incremental ingester (metadata tier + bloom tier), conservative
+  lookup/synopsis HTTP protocol v1, advisor plan v2 with index actions/guidance and rewrites off
+  by default, optional probe phase/intent annotations, and a local sidecar experiment
+  (`make index-experiment`). Limitations: no engine adapter/claim; xray byte spans are
+  row-group-chunk granularity in v1; a real-stack seeded Polaris/RustFS lookup IT and full
+  SF1/SF10/taxi/wide-table/equality/object-store-latency sensitivity measurements are open
+  items; `make bench-quick` was not re-run for this change.
+- **Later:** engine adapters (Trino plugin / DuckDB extension) and a manual maintenance CLI
+  (the previously documented `maintenance apply` command does not exist; manual rewrites use
+  the maintenance backend classes / `SortedLayoutPrep`).
 - **Research track — Phase R, all gates G1–G5 complete (2026-12-17).** See
   [Research paper](#research-paper-phase-r).
 
@@ -125,11 +155,39 @@ After `sbt controlPlane/stage` there is a `./lakeindex` launcher (prefer it over
 ./lakeindex workload ingest --source trino-events
 ./lakeindex advisor plan --workload bench/tpch-sf1-quick/workload.yaml \
                          --policy bench/tpch-sf1-quick/policy.yaml --dry-run
-./lakeindex maintenance apply --plan <PLAN_ID> --confirm
+./lakeindex index build --catalog polaris --namespace bench_base \
+                        [--fields 1,2] [--types range-blocks,xray,synopsis,bloom-blocks]
+./lakeindex index status --namespace bench_base
+./lakeindex index lookup --request request.json
+./lakeindex index serve --host 127.0.0.1 --port 8092
 ```
 
-Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default;
-`maintenance apply` needs a plan ID and explicit confirmation.
+Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
+sidecar index actions + guidance (data rewrites are off by default; the TPC-H benchmark policy
+opts into the legacy rewrite path); `index build` writes derived sidecars under the LakeIndex
+prefix and registry rows only and never commits, rewrites or deletes Iceberg data files;
+`index serve` exposes the lookup/synopsis protocol v1. There is no `maintenance apply` CLI yet;
+manual rewrites currently go through the maintenance backend classes / `SortedLayoutPrep`.
+
+A lookup request is a small JSON document, for example:
+
+```json
+{"table":"ns.tbl","snapshotId":123,
+ "predicate":{"and":[{"fieldId":1,"op":"ge","literal":{"type":"date","value":100}},
+                     {"fieldId":1,"op":"le","literal":{"type":"date","value":200}}]},
+ "fields":[1,2],"maxBlocks":10000,"phase":"metadata_exploration","intent":"filter_lookup"}
+```
+
+The response carries `coverage` (`totalFiles`, `indexedFiles`, `fallbackFiles`, `prunedFiles`,
+`complete`), `candidates` (file + `rowRanges` + `byteRanges` + `fallback`) and `truncated`.
+Exit/interoperability notes: `index lookup` needs PostgreSQL + Polaris/S3 configuration; the
+snapshot must be present in the LakeIndex inventory (`sync`); artifacts are read from the
+object-store prefix recorded in the registry. Sidecar reads/writes use LakeIndex-owned S3
+credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`, static-mode, or the local RustFS fallback
+when unset) because table-vended Polaris credentials are scoped to the table location and cannot
+access the separate `_lakeindex` prefix; `LAKEINDEX_INDEX_PREFIX` optionally overrides the prefix. `make index-experiment` runs the local
+no-infrastructure sidecar experiment (`--rows`, `--rows-per-group`, `--rows-per-page`,
+`--repeats`, `--out` via `ARGS`).
 
 ## Evaluation contract
 
@@ -147,7 +205,7 @@ Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default;
 
 | Path | Content |
 |---|---|
-| `modules/` | SBT modules: `lakeindex-model` (typed IDs, pure domain), `lakeindex-catalog-iceberg`, `lakeindex-parquet`, `lakeindex-workload`, `lakeindex-metadata`, `lakeindex-advisor`, `lakeindex-maintenance-spark`, `lakeindex-control-plane`, `lakeindex-benchmark`, `lakeindex-research` (measurement driver) |
+| `modules/` | SBT modules: `lakeindex-model` (typed IDs, pure domain), `lakeindex-catalog-iceberg`, `lakeindex-parquet`, `lakeindex-workload`, `lakeindex-index` (shared pruning types, sidecar codec/builder/lookup planner + cache), `lakeindex-metadata` (inventory, telemetry, index registry/ingester), `lakeindex-advisor`, `lakeindex-maintenance-spark`, `lakeindex-control-plane` (CLI + lookup server), `lakeindex-benchmark`, `lakeindex-research` (measurement driver + index experiment) |
 | `bench/` | TPC-H SF1 quick suite: SQL queries, `workload.yaml`, `policy.yaml` |
 | `infra/` | Container definitions and bootstrap configuration |
 | `scripts/` | Bench, paper-experiment and LaTeX build scripts |

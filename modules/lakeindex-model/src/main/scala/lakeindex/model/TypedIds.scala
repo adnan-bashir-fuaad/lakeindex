@@ -84,3 +84,21 @@ final case class PartitionSpecId(value: Int) extends AnyVal
 
 /** Iceberg sort-order ID. Zero means unsorted. */
 final case class SortOrderId(value: Int) extends AnyVal
+
+/** Version of a LakeIndex sidecar index artifact format.
+  *
+  * Sidecars are derived, rebuildable acceleration metadata (never Iceberg state). A reader that
+  * does not understand a format version treats the artifact as missing and falls back to a normal
+  * scan.
+  */
+final case class IndexFormatVersion(value: Int) extends AnyVal
+
+object IndexFormatVersion {
+  val Current: IndexFormatVersion = IndexFormatVersion(1)
+
+  def parse(value: String): Either[ModelError, IndexFormatVersion] =
+    value.toIntOption match {
+      case Some(parsed) if parsed > 0 => Right(IndexFormatVersion(parsed))
+      case _ => Left(ModelError.InvalidIdentifier("index format version", value))
+    }
+}

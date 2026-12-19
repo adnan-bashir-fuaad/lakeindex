@@ -139,4 +139,10 @@ trait CatalogAdapter extends AutoCloseable {
 
   /** Walk the current snapshot's manifests. `None` when the table has no snapshot yet. */
   def loadCurrentSnapshot(info: TableInfo): Either[CatalogError, Option[CurrentSnapshot]]
+
+  /** FileIO configured for the table's data location. Used by the sidecar index ingester to read
+    * data files and write LakeIndex-owned sidecar artifacts under a separate prefix. The adapter
+    * itself never commits, rewrites or deletes table files.
+    */
+  def tableIO(info: TableInfo): Either[CatalogError, org.apache.iceberg.io.FileIO]
 }

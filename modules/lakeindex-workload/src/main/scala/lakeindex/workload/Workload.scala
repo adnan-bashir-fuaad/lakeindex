@@ -10,12 +10,40 @@ import java.nio.file.{Files, Path}
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
+/** Optional agentic probe annotation (arXiv:2509.00997v2). Only built-in labels are accepted; no
+  * query literals or free text are stored.
+  */
+sealed trait ProbePhase extends Product with Serializable {
+  def label: String
+}
+
+object ProbePhase {
+  case object MetadataExploration extends ProbePhase {
+    val label: String = "metadata_exploration"
+  }
+  case object SolutionFormulation extends ProbePhase {
+    val label: String = "solution_formulation"
+  }
+
+  val all: Vector[ProbePhase] = Vector(MetadataExploration, SolutionFormulation)
+
+  def fromLabel(value: String): Option[ProbePhase] = all.find(_.label == value.trim.toLowerCase)
+}
+
+object ProbeAnnotation {
+  private val IntentPattern = "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$".r
+
+  def validIntent(value: String): Boolean = IntentPattern.pattern.matcher(value).matches()
+}
+
 final case class WorkloadQuerySpec(
     id: String,
     file: String,
     hasLimit: Boolean,
     orderIsTotal: Boolean,
-    note: Option[String]
+    note: Option[String],
+    probePhase: Option[ProbePhase] = None,
+    probeIntent: Option[String] = None
 )
 
 final case class Workload(name: String, queries: Vector[WorkloadQuerySpec])
@@ -40,7 +68,8 @@ object WorkloadError {
 object WorkloadLoader {
 
   private val TopLevelKeys = Set("name", "queries")
-  private val QueryFields = Set("file", "has_limit", "order_is_total", "note")
+  private val QueryFields =
+    Set("file", "has_limit", "order_is_total", "note", "probe_phase", "probe_intent")
 
   def load(path: Path): Either[WorkloadError, Workload] =
     try parse(Files.readString(path, StandardCharsets.UTF_8))
@@ -178,12 +207,16 @@ object WorkloadLoader {
           else Left(WorkloadError.InvalidValue(s"$id.file", "must be non-empty"))
         hasLimit <- boolean(entries, s"$id.has_limit")
         orderIsTotal <- boolean(entries, s"$id.order_is_total")
+        probePhase <- probePhase(entries, s"$id.probe_phase")
+        probeIntent <- probeIntent(entries, s"$id.probe_intent")
       } yield WorkloadQuerySpec(
         id = id,
         file = file,
         hasLimit = hasLimit,
         orderIsTotal = orderIsTotal,
-        note = entries.get(s"$id.note")
+        note = entries.get(s"$id.note"),
+        probePhase = probePhase,
+        probeIntent = probeIntent
       )
     }
 
@@ -193,6 +226,41 @@ object WorkloadLoader {
       case (Right(acc), Right(q)) => Right(acc :+ q)
     }
   }
+
+  private def probePhase(
+      entries: Map[String, String],
+      key: String
+  ): Either[WorkloadError, Option[ProbePhase]] =
+    entries.get(key) match {
+      case None => Right(None)
+      case Some(raw) =>
+        ProbePhase.fromLabel(raw) match {
+          case Some(phase) => Right(Some(phase))
+          case None =>
+            Left(
+              WorkloadError.InvalidValue(
+                key,
+                s"expected one of ${ProbePhase.all.map(_.label).mkString(", ")}"
+              )
+            )
+        }
+    }
+
+  private def probeIntent(
+      entries: Map[String, String],
+      key: String
+  ): Either[WorkloadError, Option[String]] =
+    entries.get(key) match {
+      case None                                          => Right(None)
+      case Some(raw) if ProbeAnnotation.validIntent(raw) => Right(Some(raw))
+      case Some(_) =>
+        Left(
+          WorkloadError.InvalidValue(
+            key,
+            "must be a bounded label ([A-Za-z0-9_-], at most 64 chars)"
+          )
+        )
+    }
 
   private def boolean(entries: Map[String, String], key: String): Either[WorkloadError, Boolean] =
     required(entries, key).flatMap { raw =>

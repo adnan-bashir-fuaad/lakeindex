@@ -76,6 +76,7 @@ object TrinoEventDecoder {
       text(root.path("failureInfo"), "failureType").map(sanitizeToken).filter(_.nonEmpty)
     val engineVersion = text(context, "serverVersion").getOrElse("unknown")
 
+    val probeAnnotation = decodeProbeAnnotation(root)
     eventEndTime(root, observedAt).flatMap { endTime =>
       SqlRedactor.normalize(rawQuery) match {
         case Left(error) => Left(TelemetryError.MalformedEvent(error.detail))
@@ -84,27 +85,55 @@ object TrinoEventDecoder {
             case Right(analysis) => QueryClassification.Classified(analysis)
             case Left(reason)    => QueryClassification.Unclassified(reason)
           }
-          Right(
-            DecodedEvent.Completed(
-              QueryObservation(
-                eventId = WorkloadEventId.completed(engine, queryId),
-                engine = engine,
-                engineVersion = engineVersion,
-                queryId = queryId,
-                fingerprint = normalized.fingerprint,
-                redactedSql = normalized.redactedSql,
-                queryState = queryState,
-                success = queryState.equalsIgnoreCase("FINISHED"),
-                failureType = failureType,
-                classification = classification,
-                stats = engineStats(statistics),
-                queryEndTime = endTime,
-                observedAt = observedAt
-              )
+          for {
+            annotation <- probeAnnotation
+            observation = QueryObservation(
+              eventId = WorkloadEventId.completed(engine, queryId),
+              engine = engine,
+              engineVersion = engineVersion,
+              queryId = queryId,
+              fingerprint = normalized.fingerprint,
+              redactedSql = normalized.redactedSql,
+              queryState = queryState,
+              success = queryState.equalsIgnoreCase("FINISHED"),
+              failureType = failureType,
+              classification = classification,
+              stats = engineStats(statistics),
+              queryEndTime = endTime,
+              observedAt = observedAt,
+              probePhase = annotation._1,
+              probeIntent = annotation._2
             )
-          )
+          } yield DecodedEvent.Completed(observation)
       }
     }
+  }
+
+  /** Optional root-level probe annotations (`probePhase`, `probeIntent`). Validated as bounded
+    * built-in labels; malformed annotations reject the event rather than being guessed.
+    */
+  private def decodeProbeAnnotation(
+      root: JsonNode
+  ): Either[TelemetryError, (Option[ProbePhase], Option[String])] = {
+    val phase = text(root, "probePhase") match {
+      case None => Right(None)
+      case Some(raw) =>
+        ProbePhase.fromLabel(raw) match {
+          case Some(value) => Right(Some(value))
+          case None =>
+            Left(TelemetryError.MalformedEvent("invalid probePhase"))
+        }
+    }
+    val intent = text(root, "probeIntent") match {
+      case None                                          => Right(None)
+      case Some(raw) if ProbeAnnotation.validIntent(raw) => Right(Some(raw))
+      case Some(_) =>
+        Left(TelemetryError.MalformedEvent("invalid probeIntent"))
+    }
+    for {
+      parsedPhase <- phase
+      parsedIntent <- intent
+    } yield (parsedPhase, parsedIntent)
   }
 
   private def eventEndTime(root: JsonNode, observedAt: Instant): Either[TelemetryError, Instant] =

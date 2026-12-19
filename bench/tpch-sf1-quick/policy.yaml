@@ -12,3 +12,11 @@ max_tables_per_run: 4
 # How many observed workload windows the rewrite is expected to amortize over.
 # Calibrated for the quick evaluation's repeated profiling/measured passes.
 benefit_amortization_windows: 10
+# Legacy benchmark opt-in (PLAN D53): the TPC-H quick benchmark keeps exercising the sort-rewrite
+# path to preserve the completed Phase 7 30-minute contract and its reference measurements.
+recommend_rewrites: true
+sidecar_index_enabled: false
+index_byte_budget: 4294967296           # 4 GiB
+index_wall_clock_budget: 6m
+min_expected_index_prune_fraction: 0.05
+max_indexed_fields_per_table: 16

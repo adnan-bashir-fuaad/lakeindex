@@ -9,15 +9,61 @@ import java.security.MessageDigest
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.{ArrayNode, ObjectNode}
 
-import lakeindex.advisor.cost.CandidateEstimate
+import lakeindex.advisor.cost.{CandidateEstimate, IndexCandidateEstimate}
 import lakeindex.advisor.evidence.WorkloadEvidence
 import lakeindex.advisor.policy.OptimizationPolicy
 import lakeindex.model.{FieldId, OptimizationPlanId, TableUuid}
 
-/** One accepted recommendation. */
-final case class PlanAction(
+/** One accepted recommendation (ARCHITECTURE §6, plan v2).
+  *
+  * Default policies emit only `IndexAction` (derived sidecar index builds plus plan guidance).
+  * `RewriteAction` is reachable only when a policy explicitly sets `recommend_rewrites: true` (the
+  * TPC-H quick benchmark profile).
+  */
+sealed trait PlanAction extends Product with Serializable {
+  def estimateTableUuid: TableUuid
+  def estimateTableName: String
+  def estimateFieldId: FieldId
+  def estimateFieldName: String
+  def netValue: Double
+  def safetyConstraints: Vector[String]
+  def actionType: String
+}
+
+final case class RewriteAction(
     estimate: CandidateEstimate,
     safetyConstraints: Vector[String]
+) extends PlanAction {
+  def estimateTableUuid: TableUuid = estimate.tableUuid
+  def estimateTableName: String = estimate.tableName
+  def estimateFieldId: FieldId = estimate.fieldId
+  def estimateFieldName: String = estimate.fieldName
+  def netValue: Double = estimate.netValue
+  def actionType: String = "sort-rewrite"
+}
+
+final case class IndexAction(
+    estimate: IndexCandidateEstimate,
+    safetyConstraints: Vector[String]
+) extends PlanAction {
+  def estimateTableUuid: TableUuid = estimate.tableUuid
+  def estimateTableName: String = estimate.tableName
+  def estimateFieldId: FieldId = estimate.fieldId
+  def estimateFieldName: String = estimate.fieldName
+  def netValue: Double = estimate.netValue
+  def actionType: String = "build-sidecar-index"
+}
+
+/** Non-executable advisory guidance emitted alongside actions (writer/page-index/bloom emission,
+  * stock-reader settings, multi-column layout suggestions). It never modifies a table or engine.
+  */
+final case class PlanGuidance(
+    tableUuid: Option[TableUuid],
+    tableName: Option[String],
+    kind: String,
+    fieldIds: Vector[FieldId],
+    message: String,
+    reason: String
 )
 
 /** One table/field (or table) that did not become an action, with the gate that stopped it. */
@@ -39,29 +85,55 @@ final case class OptimizationPlan(
     decision: String,
     noOpReason: Option[String],
     actions: Vector[PlanAction],
+    guidance: Vector[PlanGuidance],
     excluded: Vector[PlanExclusion]
 ) {
-  def totalRewriteBytes: Long = actions.iterator.map(_.estimate.rewriteBytes).sum
+  def totalRewriteBytes: Long = actions.collect { case action: RewriteAction =>
+    action.estimate.rewriteBytes
+  }.sum
+
+  def totalIndexBuildBytes: Long = actions.collect { case action: IndexAction =>
+    action.estimate.indexBuildBytes.toLong
+  }.sum
 }
 
 object OptimizationPlan {
 
-  val PlanVersion: Int = 1
+  val PlanVersion: Int = 2
 
   def create(
       policy: OptimizationPolicy,
       workload: WorkloadEvidence,
       actions: Vector[PlanAction],
       excluded: Vector[PlanExclusion],
-      noOpReason: Option[String]
+      noOpReason: Option[String],
+      guidance: Vector[PlanGuidance] = Vector.empty
   ): OptimizationPlan = {
     val orderedActions = actions.sortBy(action =>
       (
-        -action.estimate.netValue,
-        action.estimate.tableUuid.value.toString,
-        action.estimate.fieldId.value
+        -action.netValue,
+        action.estimateTableUuid.value.toString,
+        action.estimateFieldId.value,
+        action.actionType
       )
     )
+    val orderedGuidance = guidance
+      .distinctBy(guidance =>
+        (
+          guidance.tableUuid.map(_.value.toString).getOrElse(""),
+          guidance.kind,
+          guidance.fieldIds.map(_.value),
+          guidance.message
+        )
+      )
+      .sortBy(guidance =>
+        (
+          guidance.tableName.getOrElse(""),
+          guidance.tableUuid.map(_.value.toString).getOrElse(""),
+          guidance.kind,
+          guidance.message
+        )
+      )
     val orderedExcluded = excluded.sortBy(exclusion =>
       (
         exclusion.tableName.getOrElse(""),
@@ -79,6 +151,7 @@ object OptimizationPlan {
       decision = if (orderedActions.nonEmpty) "recommend" else "no-op",
       noOpReason = noOpReason,
       actions = orderedActions,
+      guidance = orderedGuidance,
       excluded = orderedExcluded
     )
     draft.copy(planId = OptimizationPlanId(sha256(OptimizationPlanJson.renderBody(draft))))
@@ -90,6 +163,7 @@ object OptimizationPlan {
       .digest(value.getBytes(StandardCharsets.UTF_8))
       .map(byte => f"${byte & 0xff}%02x")
       .mkString
+
 }
 
 /** Deterministic JSON rendering of an optimization plan.
@@ -128,6 +202,12 @@ object OptimizationPlanJson {
     policy.put("rewriteWallClockBudgetMillis", plan.policy.rewriteWallClockBudget.toMillis)
     policy.put("maxTablesPerRun", plan.policy.maxTablesPerRun)
     policy.put("benefitAmortizationWindows", plan.policy.benefitAmortizationWindows)
+    policy.put("recommendRewrites", plan.policy.recommendRewrites)
+    policy.put("sidecarIndexEnabled", plan.policy.sidecarIndexEnabled)
+    policy.put("indexByteBudget", plan.policy.indexByteBudget)
+    policy.put("indexWallClockBudgetMillis", plan.policy.indexWallClockBudget.toMillis)
+    policy.put("minExpectedIndexPruneFraction", plan.policy.minExpectedIndexPruneFraction)
+    policy.put("maxIndexedFieldsPerTable", plan.policy.maxIndexedFieldsPerTable)
     root.set[ObjectNode]("policy", policy)
 
     val workload = mapper.createObjectNode()
@@ -146,76 +226,182 @@ object OptimizationPlanJson {
     val budgets = mapper.createObjectNode()
     budgets.put("rewriteByteBudget", plan.policy.rewriteByteBudget)
     budgets.put("rewriteWallClockBudgetMillis", plan.policy.rewriteWallClockBudget.toMillis)
+    budgets.put("indexByteBudget", plan.policy.indexByteBudget)
+    budgets.put("indexWallClockBudgetMillis", plan.policy.indexWallClockBudget.toMillis)
     budgets.put("maxTablesPerRun", plan.policy.maxTablesPerRun)
     root.set[ObjectNode]("budgets", budgets)
 
     root.put("totalRewriteBytes", plan.totalRewriteBytes)
+    root.put("totalIndexBuildBytes", plan.totalIndexBuildBytes)
     root.set[ArrayNode]("actions", actions(plan.actions))
+    root.set[ArrayNode]("guidance", guidance(plan.guidance))
     root.set[ArrayNode]("excluded", exclusions(plan.excluded))
     root
   }
 
   private def actions(values: Vector[PlanAction]): ArrayNode = {
     val array = mapper.createArrayNode()
-    values.foreach { action =>
-      val estimate = action.estimate
+    values.foreach {
+      case RewriteAction(estimate, safetyConstraints) =>
+        array.add(rewriteAction(estimate, safetyConstraints))
+      case IndexAction(estimate, safetyConstraints) =>
+        array.add(indexAction(estimate, safetyConstraints))
+    }
+    array
+  }
+
+  private def rewriteAction(
+      estimate: CandidateEstimate,
+      safetyConstraints: Vector[String]
+  ): ObjectNode = {
+    val node = mapper.createObjectNode()
+    node.set[ObjectNode](
+      "table",
+      tableNode(
+        estimate.tableUuid,
+        estimate.namespace,
+        estimate.tableName,
+        estimate.sourceSnapshotId.value,
+        estimate.sourceSchemaId.value
+      )
+    )
+    val chosen = mapper.createObjectNode()
+    chosen.put("type", "sort-rewrite")
+    chosen.put("sortFieldId", estimate.fieldId.value)
+    chosen.put("sortFieldName", estimate.fieldName)
+    node.set[ObjectNode]("action", chosen)
+
+    val evidence = mapper.createObjectNode()
+    evidence.put("filterExecutions", estimate.filterExecutions)
+    evidence.put("joinExecutions", estimate.joinExecutions)
+    evidence.set[ArrayNode]("operators", strings(estimate.operators))
+    evidence.set[ArrayNode]("literalClasses", strings(estimate.literalClasses))
+    evidence.put("physicalInputBytesObserved", estimate.attributedPhysicalInputBytes)
+    evidence.put("fileCount", estimate.locality.fileCount)
+    evidence.put("filesWithUsableBounds", estimate.locality.filesWithUsableBounds)
+    evidence.put("boundsPresentFiles", estimate.locality.boundsPresentFiles)
+    putOptionalDouble(evidence, "overlapPairRatio", estimate.locality.overlapPairRatio)
+    node.set[ObjectNode]("evidence", evidence)
+
+    val estimates = mapper.createObjectNode()
+    estimates.put("rewriteBytes", estimate.rewriteBytes)
+    putOptionalDouble(
+      estimates,
+      "expectedFilePruneFraction",
+      estimate.locality.expectedFilePruneFraction
+    )
+    estimates.put("expectedBytesAvoided", estimate.benefit)
+    estimates.put("targetFileCount", estimate.targetFileCount)
+    estimates.put("estimatedRewriteSeconds", estimate.estimatedRewriteSeconds)
+    estimates.put("transientStorageAmplificationBytes", estimate.transientStorageAmplificationBytes)
+    node.set[ObjectNode]("estimates", estimates)
+
+    val costs = mapper.createObjectNode()
+    costs.put("rewriteIo", estimate.rewriteIoCost)
+    costs.put("maintenance", estimate.maintenanceCost)
+    costs.put("storage", estimate.storageCost)
+    costs.put("operationalRiskPenalty", estimate.operationalRiskPenalty)
+    costs.put("sortConflictPenalty", estimate.sortConflictPenalty)
+    node.set[ObjectNode]("costs", costs)
+
+    node.put("netValue", estimate.netValue)
+    node.put("confidence", estimate.confidence)
+    node.set[ArrayNode]("unknowns", strings(estimate.unknowns))
+    node.set[ArrayNode]("assumptions", strings(estimate.assumptions))
+    node.set[ArrayNode]("safetyConstraints", strings(safetyConstraints))
+    node
+  }
+
+  private def indexAction(
+      estimate: IndexCandidateEstimate,
+      safetyConstraints: Vector[String]
+  ): ObjectNode = {
+    val node = mapper.createObjectNode()
+    node.set[ObjectNode](
+      "table",
+      tableNode(
+        estimate.tableUuid,
+        estimate.namespace,
+        estimate.tableName,
+        estimate.sourceSnapshotId.value,
+        estimate.sourceSchemaId.value
+      )
+    )
+    val chosen = mapper.createObjectNode()
+    chosen.put("type", "build-sidecar-index")
+    chosen.put("fieldId", estimate.fieldId.value)
+    chosen.put("fieldName", estimate.fieldName)
+    chosen.set[ArrayNode]("indexTypes", strings(estimate.indexTypes))
+    node.set[ObjectNode]("action", chosen)
+
+    val evidence = mapper.createObjectNode()
+    evidence.put("filterExecutions", estimate.filterExecutions)
+    evidence.put("joinExecutions", estimate.joinExecutions)
+    evidence.set[ArrayNode]("operators", strings(estimate.operators))
+    evidence.set[ArrayNode]("literalClasses", strings(estimate.literalClasses))
+    evidence.set[ArrayNode]("probePhases", strings(estimate.probePhases))
+    evidence.put("physicalInputBytesObserved", estimate.attributedPhysicalInputBytes)
+    evidence.put("fileCount", estimate.locality.fileCount)
+    evidence.put("filesWithUsableBounds", estimate.locality.filesWithUsableBounds)
+    evidence.put("boundsPresentFiles", estimate.locality.boundsPresentFiles)
+    putOptionalDouble(evidence, "overlapPairRatio", estimate.locality.overlapPairRatio)
+    node.set[ObjectNode]("evidence", evidence)
+
+    val estimates = mapper.createObjectNode()
+    putOptionalDouble(
+      estimates,
+      "expectedIndexPruneFraction",
+      estimate.expectedIndexPruneFraction
+    )
+    estimates.put("expectedBytesAvoided", estimate.benefit)
+    estimates.put("indexBuildBytes", estimate.indexBuildBytes)
+    estimates.put("sidecarBytesEstimate", estimate.sidecarBytesEstimate)
+    estimates.put("lookupCost", estimate.lookupCost)
+    estimates.put("estimatedBuildSeconds", estimate.estimatedBuildSeconds)
+    node.set[ObjectNode]("estimates", estimates)
+
+    node.put("netValue", estimate.netValue)
+    node.put("confidence", estimate.confidence)
+    node.set[ArrayNode]("unknowns", strings(estimate.unknowns))
+    node.set[ArrayNode]("assumptions", strings(estimate.assumptions))
+    node.set[ArrayNode]("safetyConstraints", strings(safetyConstraints))
+    node
+  }
+
+  private def tableNode(
+      tableUuid: TableUuid,
+      namespace: String,
+      tableName: String,
+      sourceSnapshotId: Long,
+      sourceSchemaId: Int
+  ): ObjectNode = {
+    val table = mapper.createObjectNode()
+    table.put("uuid", tableUuid.value.toString)
+    table.put("namespace", namespace)
+    table.put("name", tableName)
+    table.put("sourceSnapshotId", sourceSnapshotId)
+    table.put("schemaId", sourceSchemaId)
+    table
+  }
+
+  private def guidance(values: Vector[PlanGuidance]): ArrayNode = {
+    val array = mapper.createArrayNode()
+    values.foreach { entry =>
       val node = mapper.createObjectNode()
-
-      val table = mapper.createObjectNode()
-      table.put("uuid", estimate.tableUuid.value.toString)
-      table.put("namespace", estimate.namespace)
-      table.put("name", estimate.tableName)
-      table.put("sourceSnapshotId", estimate.sourceSnapshotId.value)
-      table.put("schemaId", estimate.sourceSchemaId.value)
-      node.set[ObjectNode]("table", table)
-
-      val chosen = mapper.createObjectNode()
-      chosen.put("type", "sort-rewrite")
-      chosen.put("sortFieldId", estimate.fieldId.value)
-      chosen.put("sortFieldName", estimate.fieldName)
-      node.set[ObjectNode]("action", chosen)
-
-      val evidence = mapper.createObjectNode()
-      evidence.put("filterExecutions", estimate.filterExecutions)
-      evidence.put("joinExecutions", estimate.joinExecutions)
-      evidence.set[ArrayNode]("operators", strings(estimate.operators))
-      evidence.set[ArrayNode]("literalClasses", strings(estimate.literalClasses))
-      evidence.put("physicalInputBytesObserved", estimate.attributedPhysicalInputBytes)
-      evidence.put("fileCount", estimate.locality.fileCount)
-      evidence.put("filesWithUsableBounds", estimate.locality.filesWithUsableBounds)
-      evidence.put("boundsPresentFiles", estimate.locality.boundsPresentFiles)
-      putOptionalDouble(evidence, "overlapPairRatio", estimate.locality.overlapPairRatio)
-      node.set[ObjectNode]("evidence", evidence)
-
-      val estimates = mapper.createObjectNode()
-      estimates.put("rewriteBytes", estimate.rewriteBytes)
-      putOptionalDouble(
-        estimates,
-        "expectedFilePruneFraction",
-        estimate.locality.expectedFilePruneFraction
-      )
-      estimates.put("expectedBytesAvoided", estimate.benefit)
-      estimates.put("targetFileCount", estimate.targetFileCount)
-      estimates.put("estimatedRewriteSeconds", estimate.estimatedRewriteSeconds)
-      estimates.put(
-        "transientStorageAmplificationBytes",
-        estimate.transientStorageAmplificationBytes
-      )
-      node.set[ObjectNode]("estimates", estimates)
-
-      val costs = mapper.createObjectNode()
-      costs.put("rewriteIo", estimate.rewriteIoCost)
-      costs.put("maintenance", estimate.maintenanceCost)
-      costs.put("storage", estimate.storageCost)
-      costs.put("operationalRiskPenalty", estimate.operationalRiskPenalty)
-      costs.put("sortConflictPenalty", estimate.sortConflictPenalty)
-      node.set[ObjectNode]("costs", costs)
-
-      node.put("netValue", estimate.netValue)
-      node.put("confidence", estimate.confidence)
-      node.set[ArrayNode]("unknowns", strings(estimate.unknowns))
-      node.set[ArrayNode]("assumptions", strings(estimate.assumptions))
-      node.set[ArrayNode]("safetyConstraints", strings(action.safetyConstraints))
+      entry.tableUuid match {
+        case Some(uuid) => node.put("tableUuid", uuid.value.toString)
+        case None       => node.putNull("tableUuid")
+      }
+      entry.tableName match {
+        case Some(name) => node.put("tableName", name)
+        case None       => node.putNull("tableName")
+      }
+      node.put("kind", entry.kind)
+      val fields = mapper.createArrayNode()
+      entry.fieldIds.foreach(fieldId => fields.add(fieldId.value))
+      node.set[ArrayNode]("fieldIds", fields)
+      node.put("message", entry.message)
+      node.put("reason", entry.reason)
       array.add(node)
     }
     array

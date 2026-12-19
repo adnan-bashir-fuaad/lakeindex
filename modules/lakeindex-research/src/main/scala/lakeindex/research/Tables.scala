@@ -15,6 +15,7 @@ import org.apache.iceberg.rest.RESTCatalog
 import org.apache.iceberg.rest.auth.OAuth2Properties
 
 import lakeindex.catalog.{PolarisSettings, S3CredentialMode}
+import lakeindex.index._
 import lakeindex.model.FieldId
 
 /** Catalog access for the measurement driver.
@@ -93,6 +94,7 @@ object Tables {
         case Literal.DoubleLit(value)  => java.lang.Double.valueOf(value)
         case Literal.DateLit(day)      => Literal.isoDate(day)
         case Literal.TimestampLit(mib) => Literal.isoTimestamp(mib)
+        case Literal.BytesLit(value)   => java.nio.ByteBuffer.wrap(value.toArray)
       }
       val expression: Expression = comparison.op match {
         case ComparisonOp.Lt => Expressions.lessThan(name, literal)

@@ -5,7 +5,13 @@ package lakeindex.metadata.config
 
 import scala.concurrent.duration._
 
-import lakeindex.catalog.{PolarisSettings, RetryPolicy, S3CredentialMode, S3Settings}
+import lakeindex.catalog.{
+  IndexStorageSettings,
+  PolarisSettings,
+  RetryPolicy,
+  S3CredentialMode,
+  S3Settings
+}
 
 final case class PostgresSettings(
     host: String,
@@ -102,10 +108,11 @@ final case class SyncConfig(
     catalogName: String,
     polaris: PolarisSettings,
     postgres: PostgresSettings,
-    scan: ScanSettings
+    scan: ScanSettings,
+    index: IndexStorageSettings = IndexStorageSettings(None, None, None)
 ) {
   override def toString: String =
-    s"SyncConfig(catalogName=$catalogName, polaris=$polaris, postgres=$postgres, scan=$scan)"
+    s"SyncConfig(catalogName=$catalogName, polaris=$polaris, postgres=$postgres, scan=$scan, index=$index)"
 }
 
 object SyncConfig {
@@ -205,6 +212,30 @@ object SyncConfig {
     if (scanBackoffMax < scanBackoff)
       problems += "LAKEINDEX_SCAN_BACKOFF_MAX_MS must be at least LAKEINDEX_SCAN_BACKOFF_MS"
 
+    val indexPrefix = lookup("LAKEINDEX_INDEX_PREFIX").map(_.trim).filter(_.nonEmpty)
+    val indexAccess = lookup("LAKEINDEX_INDEX_S3_ACCESS_KEY").map(_.trim).filter(_.nonEmpty)
+    val indexSecret = lookup("LAKEINDEX_INDEX_S3_SECRET_KEY").map(_.trim).filter(_.nonEmpty)
+    val (indexCredentials: Option[(String, String)], localRustFsFallback: Boolean) =
+      (indexAccess, indexSecret) match {
+        case (Some(access), Some(secret)) => (Some(access -> secret), false)
+        case (Some(_), None) | (None, Some(_)) =>
+          problems +=
+            "LAKEINDEX_INDEX_S3_ACCESS_KEY and LAKEINDEX_INDEX_S3_SECRET_KEY must be set together"
+          (None, false)
+        case (None, None) =>
+          credentialMode match {
+            case S3CredentialMode.Static(access, secret) => (Some(access -> secret), false)
+            case S3CredentialMode.Vended =>
+              val fallback = for {
+                access <- lookup("RUSTFS_ACCESS_KEY").map(_.trim).filter(_.nonEmpty)
+                secret <- lookup("RUSTFS_SECRET_KEY").map(_.trim).filter(_.nonEmpty)
+              } yield (access, secret)
+              (fallback, fallback.isDefined)
+          }
+      }
+    val indexEndpoint =
+      s3.endpoint.orElse(if (localRustFsFallback) Some("http://localhost:9000") else None)
+
     val collected = problems.result()
     if (collected.nonEmpty) Left(ConfigurationError(collected))
     else
@@ -243,6 +274,12 @@ object SyncConfig {
               multiplier = 2.0,
               jitterFraction = 0.2
             )
+          ),
+          index = IndexStorageSettings(
+            prefix = indexPrefix,
+            accessKeyId = indexCredentials.map(_._1),
+            secretAccessKey = indexCredentials.map(_._2),
+            endpoint = indexEndpoint
           )
         )
       )
@@ -267,6 +304,9 @@ object SyncConfig {
       "postgres.user" -> config.postgres.user,
       "postgres.password" -> "***",
       "scan.parallelism" -> config.scan.parallelism.toString,
-      "scan.per-table-timeout" -> config.scan.perTableTimeout.toString
+      "scan.per-table-timeout" -> config.scan.perTableTimeout.toString,
+      "index.prefix" -> config.index.prefix.getOrElse("(derived per table)"),
+      "index.s3.credentials" -> (if (config.index.credentials.isDefined) "configured"
+                                 else "missing")
     )
 }

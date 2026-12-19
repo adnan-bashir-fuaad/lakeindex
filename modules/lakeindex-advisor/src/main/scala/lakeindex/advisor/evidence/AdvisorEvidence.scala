@@ -58,7 +58,12 @@ final case class AdvisorTable(
     )
 }
 
-/** Observed filter/join usage of one field, with the engine bytes attributed to its table. */
+/** Observed filter/join usage of one field, with the engine bytes attributed to its table.
+  *
+  * `probePhases` carries optional agentic probe annotations observed for this field's fingerprints
+  * (metadata exploration vs solution formulation). It is always a built-in label, never query text
+  * or a literal.
+  */
 final case class FieldUsage(
     tableUuid: TableUuid,
     fieldId: FieldId,
@@ -69,7 +74,8 @@ final case class FieldUsage(
     joinExecutions: Long,
     attributedPhysicalInputBytes: Long,
     fingerprintsWithBytes: Set[QueryFingerprint],
-    fingerprintsMissingBytes: Set[QueryFingerprint]
+    fingerprintsMissingBytes: Set[QueryFingerprint],
+    probePhases: Vector[String] = Vector.empty
 )
 
 final case class TableWorkloadEvidence(
@@ -111,7 +117,8 @@ object EvidenceAssembler {
   def assemble(
       inventory: Vector[TableInventoryRow],
       observations: Vector[QueryObservation],
-      workloadFingerprints: Option[Set[QueryFingerprint]] = None
+      workloadFingerprints: Option[Set[QueryFingerprint]] = None,
+      probeAnnotations: Map[QueryFingerprint, ProbePhase] = Map.empty
   ): AdvisorEvidence = {
     val tables = inventory.map(toAdvisorTable)
     val tableByUuid = tables.map(table => table.tableUuid -> table).toMap
@@ -124,7 +131,14 @@ object EvidenceAssembler {
         (matched, (expected -- seen).map(_.value).toVector.sorted)
     }
 
-    val workload = assembleWorkload(tables, tableByUuid, selected, unmatched, workloadFingerprints)
+    val workload = assembleWorkload(
+      tables,
+      tableByUuid,
+      selected,
+      unmatched,
+      workloadFingerprints,
+      probeAnnotations
+    )
     AdvisorEvidence(tables.sortBy(_.tableUuid.value.toString), workload)
   }
 
@@ -174,7 +188,8 @@ object EvidenceAssembler {
       tableByUuid: Map[TableUuid, AdvisorTable],
       observations: Vector[QueryObservation],
       unmatchedWorkloadFingerprints: Vector[String],
-      workloadFingerprints: Option[Set[QueryFingerprint]]
+      workloadFingerprints: Option[Set[QueryFingerprint]],
+      probeAnnotations: Map[QueryFingerprint, ProbePhase]
   ): WorkloadEvidence = {
     val globalUnknowns = Vector.newBuilder[String]
     val tableEvidence = scala.collection.mutable.LinkedHashMap.empty[
@@ -191,6 +206,12 @@ object EvidenceAssembler {
 
     grouped.toVector.sortBy(_._1.value).foreach { case (fingerprint, group) =>
       val executions = group.size.toLong
+      val phaseLabel: Option[String] = group
+        .collectFirst {
+          case observation if observation.probePhase.isDefined => observation.probePhase.get
+        }
+        .orElse(probeAnnotations.get(fingerprint))
+        .map(_.label)
       val classification = group.collectFirst {
         case observation
             if observation.classification.isInstanceOf[QueryClassification.Classified] =>
@@ -250,7 +271,8 @@ object EvidenceAssembler {
                   predicates.map(_.literalClass).distinct,
                   perTableAttribution.getOrElse(fieldKey._1, 0L),
                   fingerprint,
-                  completeBytes
+                  completeBytes,
+                  phaseLabel
                 )
               }
 
@@ -266,7 +288,7 @@ object EvidenceAssembler {
                   fieldKey._2,
                   new FieldUsageBuilder(fieldKey._1, fieldKey._2, fieldKey._3)
                 )
-                builder.addJoin(executions)
+                builder.addJoin(executions, phaseLabel)
               }
           }
       }
@@ -421,6 +443,7 @@ object EvidenceAssembler {
     private val literalClasses = scala.collection.mutable.LinkedHashSet.empty[String]
     private val withBytes = scala.collection.mutable.LinkedHashSet.empty[QueryFingerprint]
     private val missingBytes = scala.collection.mutable.LinkedHashSet.empty[QueryFingerprint]
+    private val probePhases = scala.collection.mutable.LinkedHashSet.empty[String]
 
     def addFilters(
         executions: Long,
@@ -428,16 +451,21 @@ object EvidenceAssembler {
         newLiteralClasses: Vector[String],
         bytes: Long,
         fingerprint: QueryFingerprint,
-        completeBytes: Boolean
+        completeBytes: Boolean,
+        phase: Option[String]
     ): Unit = {
       filterExecutions += executions
       attributedBytes += bytes
       operators ++= newOperators
       literalClasses ++= newLiteralClasses
       if (completeBytes) withBytes += fingerprint else missingBytes += fingerprint
+      phase.foreach(probePhases += _)
     }
 
-    def addJoin(executions: Long): Unit = joinExecutions += executions
+    def addJoin(executions: Long, phase: Option[String]): Unit = {
+      joinExecutions += executions
+      phase.foreach(probePhases += _)
+    }
 
     def result: FieldUsage =
       FieldUsage(
@@ -450,14 +478,9 @@ object EvidenceAssembler {
         joinExecutions = joinExecutions,
         attributedPhysicalInputBytes = attributedBytes,
         fingerprintsWithBytes = withBytes.toSet,
-        fingerprintsMissingBytes = missingBytes.toSet
+        fingerprintsMissingBytes = missingBytes.toSet,
+        probePhases = probePhases.toVector.sorted
       )
   }
 
-  private implicit final class DedupeByOps[A](private val values: Vector[A]) extends AnyVal {
-    def distinctBy[B](key: A => B): Vector[A] = {
-      val seen = scala.collection.mutable.LinkedHashSet.empty[B]
-      values.filter(value => seen.add(key(value)))
-    }
-  }
 }

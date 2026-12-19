@@ -8,6 +8,7 @@ import java.nio.file.{Files, Path, Paths}
 import java.time.{LocalDateTime, ZoneOffset}
 
 import lakeindex.metadata.config.SyncConfig
+import lakeindex.index._
 import lakeindex.model.FieldId
 import lakeindex.research._
 import lakeindex.research.pilot.SweepMain.{CsvHeader, Row}

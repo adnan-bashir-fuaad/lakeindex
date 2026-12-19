@@ -3,7 +3,7 @@
 
 package lakeindex.benchmark.bench
 
-import lakeindex.advisor.plan.OptimizationPlan
+import lakeindex.advisor.plan.{OptimizationPlan, RewriteAction}
 import lakeindex.catalog.SchemaInfo
 import lakeindex.model.FieldId
 
@@ -23,6 +23,11 @@ object RewriteTargetError {
   }
   final case class DuplicateTable(table: String) extends RewriteTargetError {
     override def detail: String = s"the plan has more than one action for table '$table'"
+  }
+  final case class NonRewriteAction(table: String, actionType: String) extends RewriteTargetError {
+    override def detail: String =
+      s"the plan contains a non-rewrite action '$actionType' for table '$table'; " +
+        "the quick benchmark expects the legacy rewrite policy profile"
   }
   final case class FieldNotFound(table: String, fieldName: String) extends RewriteTargetError {
     override def detail: String =
@@ -58,17 +63,26 @@ object RewriteTargets {
   def fromPlan(
       plan: OptimizationPlan,
       allowedTables: Vector[String]
-  ): Either[RewriteTargetError, Vector[RewriteTarget]] =
-    fromTargets(
-      plan.actions.map(action =>
-        RewriteTarget(
-          tableName = action.estimate.tableName,
-          fieldName = action.estimate.fieldName,
-          fieldId = action.estimate.fieldId
+  ): Either[RewriteTargetError, Vector[RewriteTarget]] = {
+    val nonRewrite = plan.actions.collectFirst {
+      case action if !action.isInstanceOf[RewriteAction] =>
+        RewriteTargetError.NonRewriteAction(action.estimateTableName, action.actionType)
+    }
+    nonRewrite match {
+      case Some(error) => Left(error)
+      case None =>
+        fromTargets(
+          plan.actions.collect { case action: RewriteAction =>
+            RewriteTarget(
+              tableName = action.estimate.tableName,
+              fieldName = action.estimate.fieldName,
+              fieldId = action.estimate.fieldId
+            )
+          },
+          allowedTables
         )
-      ),
-      allowedTables
-    )
+    }
+  }
 
   /** Scope check preserving the plan's action order. Fails on the first out-of-scope table or
     * duplicate action.

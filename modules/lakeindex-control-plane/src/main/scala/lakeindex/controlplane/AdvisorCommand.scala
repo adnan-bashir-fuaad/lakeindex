@@ -21,7 +21,7 @@ import lakeindex.metadata.persistence.{
   WorkloadTelemetryDao
 }
 import lakeindex.model.QueryFingerprint
-import lakeindex.workload.{QueryObservation, SqlRedactor, WorkloadLoader}
+import lakeindex.workload.{ProbePhase, QueryObservation, SqlRedactor, WorkloadLoader}
 
 /** `lakeindex advisor plan ...`.
   *
@@ -100,10 +100,17 @@ object AdvisorCommand {
   ): Either[(Int, String), OptimizationPlan] =
     for {
       policy <- loadPolicy(options.policy)
-      fingerprints <- loadWorkloadFingerprints(options.workload)
+      scope <- loadWorkloadScope(options.workload)
       plan <- withDatabase(env, options.namespace) { (inventory, observations) =>
         Right(
-          AdvisorPlanner.plan(policy, inventory, observations, fingerprints, options.namespace)
+          AdvisorPlanner.plan(
+            policy,
+            inventory,
+            observations,
+            scope._1,
+            options.namespace,
+            scope._2
+          )
         )
       }
     } yield plan
@@ -114,11 +121,14 @@ object AdvisorCommand {
       case Left(error)   => Left((2, s"policy ${path}: $error"))
     }
 
-  private def loadWorkloadFingerprints(
+  private def loadWorkloadScope(
       path: Option[Path]
-  ): Either[(Int, String), Option[Set[QueryFingerprint]]] =
+  ): Either[
+    (Int, String),
+    (Option[Set[QueryFingerprint]], Map[QueryFingerprint, ProbePhase])
+  ] =
     path match {
-      case None => Right(None)
+      case None => Right((None, Map.empty))
       case Some(workloadPath) =>
         WorkloadLoader.load(workloadPath) match {
           case Left(error) => Left((2, s"workload $workloadPath: $error"))
@@ -129,7 +139,8 @@ object AdvisorCommand {
               try {
                 val sql = Files.readString(file, StandardCharsets.UTF_8)
                 SqlRedactor.normalize(sql) match {
-                  case Right(normalized) => Right(normalized.fingerprint)
+                  case Right(normalized) =>
+                    Right((normalized.fingerprint, spec.probePhase))
                   case Left(error) =>
                     Left(s"query ${spec.id} in $file: ${error.detail}")
                 }
@@ -140,7 +151,12 @@ object AdvisorCommand {
             }
             fingerprints.collectFirst { case Left(message) => message } match {
               case Some(message) => Left((2, message))
-              case None          => Right(Some(fingerprints.flatMap(_.toOption).toSet))
+              case None =>
+                val parsed = fingerprints.collect { case Right(value) => value }
+                val annotations = parsed.collect { case (fingerprint, Some(phase)) =>
+                  fingerprint -> phase
+                }.toMap
+                Right((Some(parsed.map(_._1).toSet), annotations))
             }
         }
     }
@@ -202,13 +218,15 @@ object AdvisorPlanner {
       inventory: Vector[TableInventoryRow],
       observations: Vector[QueryObservation],
       workloadFingerprints: Option[Set[QueryFingerprint]],
-      namespace: Option[String]
+      namespace: Option[String],
+      probeAnnotations: Map[QueryFingerprint, ProbePhase] = Map.empty
   ): OptimizationPlan = {
     val scoped = namespace match {
       case None        => inventory
       case Some(value) => inventory.filter(_.namespace == value)
     }
-    val evidence = EvidenceAssembler.assemble(scoped, observations, workloadFingerprints)
+    val evidence =
+      EvidenceAssembler.assemble(scoped, observations, workloadFingerprints, probeAnnotations)
     AdvisorEngine.plan(policy, evidence)
   }
 }

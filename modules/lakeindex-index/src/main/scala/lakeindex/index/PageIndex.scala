@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Adnan Bashir
 // SPDX-License-Identifier: Apache-2.0
 
-package lakeindex.research
+package lakeindex.index
 
 import org.apache.parquet.hadoop.ParquetFileReader
 import org.apache.parquet.hadoop.metadata.ColumnChunkMetaData

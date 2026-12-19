@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Adnan Bashir
 // SPDX-License-Identifier: Apache-2.0
 
-package lakeindex.research
+package lakeindex.index
 
 import java.nio.{ByteBuffer, ByteOrder}
 
@@ -162,6 +162,10 @@ object ParquetFilter {
         case Literal.LongLit(value)    => longPredicate(name, comparison.op, value)
         case Literal.TimestampLit(mib) => longPredicate(name, comparison.op, mib)
         case Literal.DoubleLit(value)  => doublePredicate(name, comparison.op, value)
+        case _: Literal.BytesLit =>
+          throw new UnsupportedOperationException(
+            "binary literals are not translated to the parquet-mr filter API"
+          )
       }
     }
     predicates.reduceLeft((left, right) => FilterApi.and(left, right))

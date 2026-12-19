@@ -8,6 +8,7 @@ import java.nio.file.{Files, Path, Paths}
 import java.time.LocalDate
 
 import lakeindex.metadata.config.SyncConfig
+import lakeindex.index._
 import lakeindex.model.FieldId
 import lakeindex.research._
 

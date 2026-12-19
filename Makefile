@@ -6,7 +6,7 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment
 
 doctor:
 	@bash scripts/doctor.sh
@@ -96,3 +96,7 @@ paper-sf10:
 # Phase R gap: NYC TLC Yellow Taxi real-dataset sweep (downloads 2 monthly files; REPRODUCE.md).
 paper-taxi:
 	@bash scripts/paper-taxi.sh
+
+# Phase 8: local, no-infrastructure sidecar index experiment (not the 30-min bench contract).
+index-experiment:
+	@sbt -batch 'research/runMain lakeindex.research.pilot.IndexExperimentMain $(ARGS)'

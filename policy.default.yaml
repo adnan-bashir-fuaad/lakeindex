@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Adnan Bashir
 # SPDX-License-Identifier: Apache-2.0
 
-# Conservative production-like defaults (ARCHITECTURE §6.2).
+# Index-first production-like defaults (ARCHITECTURE §6, PLAN D51–D53).
 # On TPC-H SF1 these thresholds are expected to produce "no optimization".
 min_table_bytes: 10737418240            # 10 GiB
 min_expected_file_prune_fraction: 0.10
@@ -9,5 +9,13 @@ target_file_size_bytes: 536870912       # 512 MiB
 rewrite_byte_budget: 53687091200        # 50 GiB
 rewrite_wall_clock_budget: 30m
 max_tables_per_run: 2
-# How many observed workload windows the rewrite is expected to amortize over.
+# How many observed workload windows an action is expected to amortize over.
 benefit_amortization_windows: 50
+# Default: rewrites are manual maintenance tools, not advisor recommendations.
+recommend_rewrites: false
+# Index-first derived sidecar actions are recommended by default.
+sidecar_index_enabled: true
+index_byte_budget: 53687091200          # 50 GiB per run (read-once build budget)
+index_wall_clock_budget: 30m
+min_expected_index_prune_fraction: 0.10
+max_indexed_fields_per_table: 32

@@ -10,7 +10,7 @@ import scala.concurrent.duration._
 import org.scalatest.funsuite.AnyFunSuite
 
 import lakeindex.advisor.evidence.EvidenceAssembler
-import lakeindex.advisor.plan.OptimizationPlanJson
+import lakeindex.advisor.plan.{OptimizationPlanJson, RewriteAction}
 import lakeindex.advisor.policy.{OptimizationPolicy, PolicyLoader}
 import lakeindex.model.FieldId
 
@@ -30,6 +30,11 @@ final class AdvisorEngineSpec extends AnyFunSuite {
       case Right(policy) => policy
       case Left(error)   => fail(s"policy $path failed to load: $error")
     }
+
+  private def rewriteActions(
+      plan: lakeindex.advisor.plan.OptimizationPlan
+  ): Vector[RewriteAction] =
+    plan.actions.collect { case action: RewriteAction => action }
 
   private val alpha = AdvisorFixtures.uuid("00000000-0000-0000-0000-0000000000a1")
   private val beta = AdvisorFixtures.uuid("00000000-0000-0000-0000-0000000000b2")
@@ -118,13 +123,17 @@ final class AdvisorEngineSpec extends AnyFunSuite {
     assert(plan.decision == "recommend")
     assert(plan.actions.size == 2)
     assert(
-      plan.actions.map(action => (action.estimate.tableUuid, action.estimate.fieldId)).toSet ==
+      rewriteActions(plan)
+        .map(action => (action.estimate.tableUuid, action.estimate.fieldId))
+        .toSet ==
         Set((alpha, FieldId(11)), (beta, FieldId(5)))
     )
-    assert(plan.actions.head.estimate.tableUuid == alpha)
-    assert(plan.actions.forall(_.estimate.netValue > 0.0))
-    assert(plan.actions.forall(_.estimate.locality.filesWithUsableBounds == 3))
-    assert(plan.actions.forall(_.estimate.locality.expectedFilePruneFraction.contains(2.0 / 3.0)))
+    assert(rewriteActions(plan).head.estimate.tableUuid == alpha)
+    assert(rewriteActions(plan).forall(_.estimate.netValue > 0.0))
+    assert(rewriteActions(plan).forall(_.estimate.locality.filesWithUsableBounds == 3))
+    assert(
+      rewriteActions(plan).forall(_.estimate.locality.expectedFilePruneFraction.contains(2.0 / 3.0))
+    )
     assert(plan.actions.forall(_.safetyConstraints.exists(_.contains("source snapshot"))))
   }
 
@@ -179,7 +188,7 @@ final class AdvisorEngineSpec extends AnyFunSuite {
     )
     val plan = AdvisorEngine.plan(policy, evidence)
 
-    assert(plan.actions.map(_.estimate.tableUuid).toSet == Set(alpha, beta))
+    assert(rewriteActions(plan).map(_.estimate.tableUuid).toSet == Set(alpha, beta))
     assert(
       plan.excluded.exists(exclusion =>
         exclusion.tableUuid.contains(gamma) && exclusion.gate == "rewrite_byte_budget_exceeded"
@@ -194,7 +203,7 @@ final class AdvisorEngineSpec extends AnyFunSuite {
     val evidence = EvidenceAssembler.assemble(Vector(alphaTable(), betaTable), observations)
     val plan = AdvisorEngine.plan(policy, evidence)
 
-    assert(plan.actions.map(_.estimate.tableUuid) == Vector(alpha))
+    assert(rewriteActions(plan).map(_.estimate.tableUuid) == Vector(alpha))
     assert(plan.excluded.exists(_.gate == "max_tables_per_run_reached"))
   }
 
@@ -217,8 +226,8 @@ final class AdvisorEngineSpec extends AnyFunSuite {
     val plan = AdvisorEngine.plan(policy, evidence)
 
     assert(plan.actions.size == 1)
-    assert(plan.actions.head.estimate.sortConflictPenalty > 0.0)
-    assert(plan.actions.head.estimate.netValue > 0.0)
+    assert(rewriteActions(plan).head.estimate.sortConflictPenalty > 0.0)
+    assert(rewriteActions(plan).head.estimate.netValue > 0.0)
   }
 
   test("a single file has no comparable range pair and is excluded fail-closed") {

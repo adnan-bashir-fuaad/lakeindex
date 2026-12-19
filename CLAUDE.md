@@ -1,10 +1,14 @@
 # CLAUDE.md — LakeIndex
 
-LakeIndex is a Scala 2.13 / JVM, Iceberg-native storage optimization layer. It joins Iceberg
-metadata, Parquet physical layout and observed query workload to recommend and safely apply
-storage-layout improvements (sort / bin-pack rewrites).
+LakeIndex is a Scala 2.13 / JVM, Iceberg-native, index-first data-skipping layer for lakehouse
+workloads (including agentic probe workloads). It joins Iceberg metadata, Parquet physical layout
+and observed query workload to build derived, immutable sidecar indexes without rewriting data,
+serve conservative lookup/synopsis results, and (only when policy opts in) recommend safe
+Iceberg layout rewrites.
 
-It is **not** a database, SQL engine, catalog replacement or new data-file format.
+It is **not** a database, SQL engine, catalog replacement or new data-file format. Sidecars are
+derived, rebuildable LakeIndex metadata (never Iceberg table state); an engine adapter is not
+claimed until tested end to end.
 
 Read before architectural changes:
 
@@ -45,16 +49,34 @@ make bench-quick                      # full evaluation; hard deadline 27 min, c
 make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never customer data
 # bench-quick needs user-supplied TPC-H queries; see bench/tpch-sf1-quick/queries/README.md
 
+# --- local sidecar-index experiment (no infra; Phase 8, not the 30-min bench contract) ---
+make index-experiment
+
 # --- CLI (after `sbt controlPlane/stage` there is a ./lakeindex launcher; prefer it over sbt run) ---
 ./lakeindex sync --catalog polaris --namespace bench_base
 ./lakeindex workload ingest --source trino-events
 ./lakeindex advisor plan --workload bench/tpch-sf1-quick/workload.yaml \
                          --policy bench/tpch-sf1-quick/policy.yaml --dry-run
-./lakeindex maintenance apply --plan <PLAN_ID> --confirm
+./lakeindex index build --catalog polaris --namespace bench_base
+./lakeindex index status --namespace bench_base
+./lakeindex index lookup --request request.json
+./lakeindex index serve --host 127.0.0.1 --port 8092
 ```
 
-CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default; `maintenance apply`
-needs a plan ID and explicit confirmation; `bench clean` is explicit.
+CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
+sidecar index actions + guidance (no data rewrites unless a policy sets
+`recommend_rewrites: true`; the TPC-H benchmark profile opts in); `index build` writes only
+derived sidecar artifacts under the LakeIndex prefix plus registry rows and never commits,
+rewrites or deletes Iceberg data files; `index serve` exposes the engine-neutral lookup/synopsis
+protocol v1 over HTTP; `bench clean` is explicit. Sidecar storage needs LakeIndex-owned S3
+credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`; static-mode or local RustFS fallback);
+table-vended Polaris credentials are table-scoped and cannot access the `_lakeindex` prefix.
+
+Note on the pre-existing CLI contract: `maintenance apply --plan <PLAN_ID> --confirm` was listed
+from Phase 0a but was never wired into `lakeindex-control-plane` (no `MaintenanceCommand`
+exists). Do not document or claim that command as available. Manual rewrites currently go
+through `MaintenanceBackend` / `SparkMaintenanceBackend` and `SortedLayoutPrep` (programmatic /
+test paths); adding a manual CLI is an open Phase 8 item, not an implemented substitute.
 
 ```bash
 # --- research paper (Phase R; contract: paper/BRIEF.md) ---
@@ -103,7 +125,11 @@ make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloa
   on incompatible change, replan or fail safely. Never blindly retry non-idempotent commits.
 - Pruning is conservative: false positives fine, false negatives are correctness bugs. Unknown,
   null, NaN, truncated or unsupported stats are never proof that a file/page is irrelevant.
-- Missing, stale or corrupt index metadata means a normal scan, never missing rows.
+- Missing, stale, corrupt, incomplete, unsupported-version or identity-mismatched sidecar index
+  metadata means a normal-scan fallback, never missing rows. Sidecars are keyed by table UUID +
+  file identity (path, size) + field ID + index type + format/builder version, are never
+  authoritative table state, and never bypass Iceberg authorization. Never delete sidecars whose
+  data file is referenced by any live snapshot/branch/tag.
 - Preserve delete-file semantics, partition specs, schema IDs and sort-order metadata. Never
   delete files that any live snapshot/branch/tag may reference.
 

@@ -20,6 +20,12 @@ final class PolicySpec extends AnyFunSuite {
       |rewrite_wall_clock_budget: 90s
       |max_tables_per_run: 3
       |benefit_amortization_windows: 12
+      |recommend_rewrites: false
+      |sidecar_index_enabled: true
+      |index_byte_budget: 8192
+      |index_wall_clock_budget: 2m
+      |min_expected_index_prune_fraction: 0.3
+      |max_indexed_fields_per_table: 4
       |""".stripMargin
 
   private def repoRoot: Path = {
@@ -42,7 +48,13 @@ final class PolicySpec extends AnyFunSuite {
             rewriteByteBudget = 4096L,
             rewriteWallClockBudget = 90.seconds,
             maxTablesPerRun = 3,
-            benefitAmortizationWindows = 12
+            benefitAmortizationWindows = 12,
+            recommendRewrites = false,
+            sidecarIndexEnabled = true,
+            indexByteBudget = 8192L,
+            indexWallClockBudget = 2.minutes,
+            minExpectedIndexPruneFraction = 0.3,
+            maxIndexedFieldsPerTable = 4
           )
         )
     )
@@ -57,6 +69,12 @@ final class PolicySpec extends AnyFunSuite {
         |rewrite_wall_clock_budget: '2m'
         |max_tables_per_run: 3
         |benefit_amortization_windows: 4
+        |recommend_rewrites: false
+        |sidecar_index_enabled: true
+        |index_byte_budget: 8192
+        |index_wall_clock_budget: 2m
+        |min_expected_index_prune_fraction: 0.3
+        |max_indexed_fields_per_table: 4
         |""".stripMargin
 
     val policy = PolicyLoader.parse(yaml).toOption.get
@@ -182,6 +200,15 @@ final class PolicySpec extends AnyFunSuite {
     assert(policy.rewriteWallClockBudget == 6.minutes)
     assert(policy.maxTablesPerRun == 4)
     assert(policy.benefitAmortizationWindows == 10)
+    assert(policy.recommendRewrites)
+    assert(!policy.sidecarIndexEnabled)
+  }
+
+  test("the default policy recommends sidecar indexes, not rewrites") {
+    val policy = PolicyLoader.load(repoRoot.resolve("policy.default.yaml")).toOption.get
+    assert(!policy.recommendRewrites)
+    assert(policy.sidecarIndexEnabled)
+    assert(policy.minExpectedIndexPruneFraction == 0.10)
   }
 
   test("a missing file is reported as an IO error") {

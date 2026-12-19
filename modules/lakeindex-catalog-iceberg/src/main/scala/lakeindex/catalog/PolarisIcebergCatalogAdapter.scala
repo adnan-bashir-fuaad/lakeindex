@@ -245,6 +245,16 @@ final class PolarisIcebergCatalogAdapter(
     }
   }
 
+  override def tableIO(info: TableInfo): Either[CatalogError, FileIO] = {
+    val operation = s"tableIO ${info.ref.qualified}"
+    withDeadline(operation, callDeadline()) { _ =>
+      val table = catalog.loadTable(TableIdentifier.of(info.ref.namespace, info.ref.name))
+      val metadata = tableMetadata(table)
+      requireSameTable(operation, info, metadata)
+      table.io()
+    }
+  }
+
   // --- internals -------------------------------------------------------------
 
   /** Carries a typed error out of a `try` that would otherwise classify it as unexpected. */

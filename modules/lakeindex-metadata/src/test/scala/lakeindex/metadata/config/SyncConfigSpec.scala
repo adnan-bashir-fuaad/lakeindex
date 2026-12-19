@@ -78,6 +78,46 @@ final class SyncConfigSpec extends AnyFunSuite {
     assert(config.polaris.s3.credentialMode == S3CredentialMode.Static("key", "secret"))
   }
 
+  test("index credentials resolve separately and are never printed") {
+    val explicit = SyncConfig
+      .fromEnv(
+        env(
+          Map(
+            "LAKEINDEX_INDEX_S3_ACCESS_KEY" -> "index-access-value",
+            "LAKEINDEX_INDEX_S3_SECRET_KEY" -> "index-secret-value",
+            "LAKEINDEX_INDEX_PREFIX" -> "s3://lakeindex-indices/_lakeindex"
+          )
+        ),
+        "polaris"
+      )
+      .toOption
+      .get
+    assert(explicit.index.credentials.contains(("index-access-value", "index-secret-value")))
+    assert(explicit.index.prefix.contains("s3://lakeindex-indices/_lakeindex"))
+    assert(!explicit.toString.contains("index-access-value"))
+    assert(!explicit.toString.contains("index-secret-value"))
+
+    // Local dev fallback: vended mode has no index keys, so the RustFS keys are used and the
+    // local endpoint is filled in only for that fallback path.
+    val fallback = SyncConfig
+      .fromEnv(
+        env(Map("RUSTFS_ACCESS_KEY" -> "rustfs-ak", "RUSTFS_SECRET_KEY" -> "rustfs-sk")),
+        "polaris"
+      )
+      .toOption
+      .get
+    assert(fallback.index.credentials.contains(("rustfs-ak", "rustfs-sk")))
+
+    val mismatch = SyncConfig.fromEnv(
+      env(Map("LAKEINDEX_INDEX_S3_ACCESS_KEY" -> "only-access")),
+      "polaris"
+    )
+    assert(mismatch.isLeft)
+    assert(
+      mismatch.swap.toOption.get.problems.exists(_.contains("LAKEINDEX_INDEX_S3_SECRET_KEY"))
+    )
+  }
+
   test("invalid numbers are reported, not silently replaced") {
     val result = SyncConfig.fromEnv(
       env(Map("POSTGRES_PORT" -> "not-a-port", "LAKEINDEX_SCAN_PARALLELISM" -> "0")),
