@@ -13,6 +13,7 @@ project/project/
 .DS_Store
 /lakeindex
 /lakeindex-bench
+/lakeindex-adapter
 
 # Local-only infrastructure secrets and rendered configs.
 /.env*

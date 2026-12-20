@@ -36,7 +36,8 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   smoke (8.7) verified against seeded `bench_base.lineitem`: build/lookup/status/HTTP
   serve/advisor plan all behaved as designed, snapshot unchanged, rerun idempotent; sidecar
   S3 writes use a LakeIndex-owned identity because table-vended Polaris credentials are
-  table-scoped. Open items: engine adapter (8.10); the real-dataset, manual maintenance CLI and
+  table-scoped. Open items: Trino plugin / DuckDB extension / Velox native adapter (reference
+  scan adapter implemented below); the real-dataset, manual maintenance CLI and
   wide-table/object-store measurements are recorded below. `make bench-quick` and full `sbt itest` were
   not re-run for that MVP change; both passed in the 8.8b follow-up (see `## Phase 8`). **Agentic-workload extension (Phase 8
   extension, items 8.11–8.14; decisions D58–D62):** probe/session identifiers in workload
@@ -67,8 +68,12 @@ Scala 2.13 / JVM only for first-party code · Polaris · Iceberg v2 + Parquet ·
   129-column Iceberg table created via `SortedLayoutPrep` and schema-evolved with `RENAME COLUMN`
   also passed the real profile with zero false negatives. Full `sbt itest`, `make bench-quick`,
   and per-module `evicted` checks passed for this change (numbers in Measurements log). Remaining
-  open: engine adapter (8.10); real network RTT is still not available locally (controlled
-  injection and modeled rows are labeled as such).
+  open: in-engine Trino/DuckDB plugins and Velox native adapter; real network RTT is still not
+  available locally (controlled injection and modeled rows are labeled as such). **Reference
+  scan adapter (Phase 9, 2026-12-20):** optional `lakeindex-adapter` module consumes HTTP
+  protocol v1, reads only candidate files/row ranges via parquet-mr row-range filtering, and
+  verifies full-scan digests; live SF1/SF10/Taxi/wide-evolved queries all matched baseline
+  with 0.07 %–11.1 % of full-scan bytes (numbers in Measurements log).
 - White paper (Phase W, 2026-12-17): **G2 approved — Phase W complete**. Draft built at 8 pages
   (4,148 body words), visually checked; TeX Live build chosen because Tectonic is absent.
   `whitepaper/**` is annotated CC-BY-4.0 in `REUSE.toml`.
@@ -545,7 +550,16 @@ unchanged and its policy profile explicitly opts into legacy rewrite recommendat
   non-existent `maintenance apply --plan` command remains explicitly unclaimed. Verify:
   `controlPlane/testOnly *MaintenanceCommandSpec`, live dry-run preview and confirmed rewrites
   of copied SF1/SF10/Taxi tables (row counts unchanged; results in Measurements log).
-- [ ] 8.10 Engine adapter (separate from this MVP; see Phase 9).
+- [x] 8.10 Reference engine-neutral scan adapter (Phase 9, 2026-12-20): new optional
+  `lakeindex-adapter` module (`./lakeindex-adapter query --lookup-url URL --request req.json`)
+  consumes HTTP protocol v1, obtains snapshot membership/FileIO from the catalog, scans only
+  candidate files and row ranges via `ParquetFileReader.readFilteredRowGroup(RowRanges)`,
+  evaluates the predicate locally, and verifies row count + SHA-256 digest against a full scan.
+  Fails closed on truncated lookup responses (full-scan fallback), unknown candidate paths and
+  delete files. It is a first-party reference adapter, not a Trino plugin/DuckDB extension.
+  Verify: `adapter/test`, `adapter/stage`, live adapter runs on limited-rewrite SF1/SF10/Taxi
+  and `limited_rw.wide_fixture` all `equivalent=true` with Measurements log rows. Trino/DuckDB
+  in-engine adapters and Velox remain deferred.
 - [x] 8.15 Per-field bloom selection + compression: `IndexIngestConfig.bloomFields` / CLI
   `--bloom-fields` and real-dataset `bloomFields` restrict bloom sidecars to selected fields;
   per-artifact coverage means non-bloom fields skip without bloom; sidecar format v2 stores
@@ -591,14 +605,19 @@ unchanged and its policy profile explicitly opts into legacy rewrite recommendat
 
 ## Phase 9 — Engine integration roadmap (no commitments)
 
-Protocol v1 and the first-party lookup/synopsis service are implemented in Phase 8; no engine
-adapter is built or claimed.
+Protocol v1 and the first-party lookup/synopsis service are implemented in Phase 8. A first-party
+reference scan adapter (`lakeindex-adapter`) now consumes the protocol and is tested end to end;
+a Trino plugin, DuckDB extension or Velox native connector is not built or claimed.
 
 - [x] Define a language-neutral scan/index lookup protocol. Verify: `LookupJsonSpec` and
   `LookupHttpServerSpec` (`sbt "controlPlane/test"`).
 - [x] Keep stock-Trino support as the baseline (bench-quick unchanged; re-run 2026-12-20:
   status Completed, equivalence equivalent, all six queries 3/3; report in Measurements log).
-- [ ] Evaluate a Trino extension/DuckDB adapter only after the stock-reader gap is measured.
+- [x] First-party reference scan adapter (`lakeindex-adapter`): HTTP protocol v1 client,
+  catalog membership/FileIO, row-range filtered Parquet read, full-scan digest verification;
+  see 8.10 and Measurements log. Verify: `sbt "adapter/test"`, live adapter runs `equivalent=true`.
+- [ ] Evaluate a Trino plugin/DuckDB extension in-engine adapter separately after the stock
+  reader gap is measured; it must remain outside the LakeIndex JVM and not fork Trino.
 - [ ] Velox native adapter stays deferred (needs C++ glue).
 
 ---
@@ -1070,6 +1089,7 @@ REUSE annotations, never comment headers.
 | D66 | Limited rewrite mode + manual command (Phase 8, 2026-12-20): new required policy key `limited_rewrites` (default false; cannot combine with `recommend_rewrites`); `policy.limited.yaml` enables it with scaled thresholds. `AdvisorEngine.planLimited` emits sidecar index actions plus `RewriteAction`s only for tables not already sorted by the candidate field, with positive net value, non-empty schema/files, no delete files, under `rewrite_byte_budget`, `rewrite_wall_clock_budget`, `max_tables_per_run`; sorted candidates are excluded with gate `already_sorted_by_field` and safety constraints carry `limited rewrite mode`. `lakeindex maintenance rewrite --table --sort-column --policy [--target-file-size-bytes] [--dry-run|--confirm]` validates policy rewrite enablement, budgets, snapshot, sort field, delete files and `alreadySortedBy`, previews by default, and runs `SparkMaintenanceBackend` only with `--confirm` (staged launcher uses Spark JVM options). Live evaluation on copies (`limited_rw.sf1_lineitem`, `sf10_lineitem`, `taxi_yellow`): 18→9 files/160 MB, 118→100 files/1.68 GB, 7→6 files/95 MB rewritten with unchanged rows; all 27 gates true on re-run; stock Trino point/range rows 6.0M/59.99M → 20k/40k (SF1/SF10) and pickup-minute 140k → 20k (Taxi) | decided 2026-12-20 |
 | D67 | Wide-table and object-store sensitivity (Phase 8.8b, 2026-12-20): `make wide-sensitivity` runs `WideTableSensitivityMain` (first-party local Parquet fixture; 2,048 rows, sorted INT32 key + 128 payload columns, one row group with 64-row pages; metadata-tier range-blocks/xray/synopsis for all fields). It reports exact-row no-false-negative gates and candidate bytes for narrow (key-only), eight-payload, all-field point, and all-field range probes; page-level xray makes the 129-field point projection cost 105,256 B (3.0 % of the 3.54 MB file). `CountingFileIO` in the real-dataset profile counts sidecar FileIO `newInputFile`, `getLength`, stream-open and bytes-read calls per probe; the report adds an explicit `object_store_sensitivity` section using the first cold lookup's measured local latency plus modeled per-call RTTs (1/5/10/20/50 ms), with stream opens as a lower bound on object-store GETs and stream opens plus length checks as an upper bound. `--injected-rtt-ms N` delays each sidecar FileIO length/stream call by N ms as a controlled experiment and reports measured plus modeled rows; the model is never labeled or reported as measured network RTT; the local RustFS measurement stays `unavailable`. Wide-table re-run and limited-rewrite v2 plus the full six-dataset run all passed their gates (Measurements log) | decided 2026-12-20 |
 | D68 | Controlled object-store latency and live wide schema evolution (Phase 8.8b follow-up, 2026-12-20): `RealDatasetAgenticMain --injected-rtt-ms N` injects a fixed sleep into sidecar `CountingFileIO` length/stream calls and reports measured cold lookup latency; at 10 ms the limited-rewrite cold lookups were sf1 2,292 ms (63+63 calls), sf10 17,479 ms (500+500), taxi 1,025 ms (36+36) with cached p50 unchanged (14–18 ms) and all 27 gates true. `WideTableSensitivityMain --fixture-out` persists the Parquet fixture; `SortedLayoutPrep --source-parquet` created live Iceberg `limited_rw.wide_fixture` (1 file, 2,048 rows, 129 columns), `ALTER TABLE ... RENAME COLUMN payload_000 TO payload_renamed` evolved the schema, and `RealDatasetAgenticMain` built 388 artifacts and passed all gates with wide point candidate bytes 31,682 B (2.6 % of 1,200,003 B) and 0 false negatives. These are controlled/synthetic latency and local fixture results, not real object-store RTT or an engine adapter | decided 2026-12-20 |
+| D69 | Reference engine-neutral scan adapter (Phase 9, 2026-12-20): new optional module `modules/lakeindex-adapter` (`./lakeindex-adapter query --lookup-url URL --request req.json [--out report.json] [--skip-baseline]`). It parses protocol v1 requests/responses, calls `POST /v1/lookup` over HTTP, resolves snapshot membership and table FileIO through `CatalogAdapter`, scans only candidate files/row ranges with `ParquetFileReader.readFilteredRowGroup(RowRanges.Builder)` (page-level when Parquet page indexes exist), evaluates the predicate and projection locally, and compares row count + SHA-256 digest against a full scan of the same snapshot. It fails closed on truncated lookup responses (full-scan fallback), candidate paths outside snapshot membership, and tables with delete files. It is a first-party reference adapter, not a Trino plugin, DuckDB extension or Velox native connector; no Trino classes are loaded in the LakeIndex JVM. Unit tests `AdapterSpec`; live runs on limited-rewrite SF1/SF10/Taxi and live wide-evolved table all `equivalent=true` (Measurements log) | decided 2026-12-20 |
 ## Measurements log
 Only measured values go here. Include date, git commit, container runtime and power/thermal state.
 | Metric | Value | Date | Commit |
@@ -1167,3 +1187,8 @@ Only measured values go here. Include date, git commit, container runtime and po
 | Phase 8.8b controlled object-store latency (`make bench-agentic-real --injected-rtt-ms 10` over `limited_rw.*`; 27/27 gate rows true; 15 exact-verified probes; 0 FN; sbt wall 106 s incl. injected sleeps) | Measured cold first lookup with 10 ms injected per sidecar FileIO length/stream call: sf1 2,291.676 ms (63 length + 63 stream calls), sf10 17,479.306 ms (500+500), taxi 1,025.249 ms (36+36); no-injection v2 cold 447.0 / 1,506.2 / 49.1 ms; cached lookup p50 17.8 / 18.8 / 14.5 ms (unaffected); inferred base local 1,031.7 / 7,479.3 / 305.2 ms; controlled injected delay, not measured network RTT | 2026-12-20 | 2552926 + working tree |
 | Phase 8.8b live wide schema-evolution run (`limited_rw.wide_fixture`; 1 file / 2,048 rows / 1,200,003 B, 129 columns after `RENAME COLUMN payload_000 TO payload_renamed`; `make bench-agentic-real`; 9/9 gate rows true; 4 exact-verified probes; 0 FN) | 388 artifacts, metadata read estimate 223,380 B, build 2,813 ms, sidecar total 298,925 B (range 101,712; xray 170,280); point-narrow 64 rows / 196 B (exact 1); point-wide-all 64 rows / 31,682 B = 0.026 of file (exact 1); range-wide-all 192 rows / 92,498 B (exact 102); redundant-wide-point 6 cache hits / 0 misses; snapshot unchanged | 2026-12-20 | 2552926 + working tree |
 | Verification for Phase 8.8b follow-up (`sbt ci`, full `sbt itest`, `make bench-quick`, per-module `evicted`) | `sbt ci` fixed-point run passes fmt/header/compile/unit suites; full `sbt itest` passes all integration-tagged suites (incl. maintenanceSpark 24, controlPlane 5, benchmark 1; metadata/other suites passed); `make bench-quick` status Completed, equivalence equivalent (all 6 queries 3/3), bytes-read reduction 0.6069076400438869, latency ratio 0.9830315292357652, stages preflight 831 / profiling 4,121 / plan 116 / copy 7,490 / rewrite 19,871 / measure 13,689 / report 22 ms, AC power, no thermal warnings, report `bench/results/bench-quick-20261219T202721Z.*`; per-module `evicted` passed with existing expected version-conflict warnings; no dependency changes | 2026-12-20 | 2552926 + working tree |
+| Phase 9 reference scan adapter unit/stage verification (`sbt "adapter/test" "adapter/stage"`, `sbt ci`) | `AdapterSpec` 2 tests passed (protocol request/response parsing; row-range filtered scan reads only candidate pages and matches full-scan digest); `lakeindex-adapter` launcher staged; module added to root aggregate/licenseReport/itest; `sbt ci` passed fmtCheck/headerCheckAll/compile/unit suites across all modules | 2026-12-20 | 1ccb42a + working tree |
+| Phase 9 reference scan adapter live SF1 limited point (`limited_rw.sf1_lineitem`, snapshot 1776292148947352508, `l_shipdate = 1995-06-15`, projection fields 1/11/7) | lookup 47 ms (warm); accelerated: 1 file, 20,000 rows decoded, 2,550 matched, 68,638 B fetched, 1,349 stream read calls, 494 ms scan; baseline: 9 files, 6,001,215 rows decoded, 2,550 matched, 19,199,526 B, 525 calls, 1,212 ms; `equivalent=true`, same SHA-256 digest; bytes ratio 0.003575 (0.36 %); no delete files | 2026-12-20 | 1ccb42a + working tree |
+| Phase 9 reference scan adapter live SF10 limited point (`limited_rw.sf10_lineitem`, snapshot 7186103893445751119, `l_shipdate = 1995-06-15`, fields 1/11) | lookup 60 ms (warm; 2,710 ms cold earlier in same session); accelerated: 1 file, 40,000 rows decoded, 24,973 matched, 116,514 B fetched, 467 ms scan; baseline: 100 files, 59,986,052 rows decoded, 24,973 matched, 169,249,606 B, 6,947 ms; `equivalent=true`, same digest; bytes ratio 0.000688 (0.069 %) | 2026-12-20 | 1ccb42a + working tree |
+| Phase 9 reference scan adapter live Taxi limited pickup-hour range (`limited_rw.taxi_yellow`, snapshot 8599533589244840140, 2024-01-15T12:00Z–13:00Z, fields 2/3/11) | lookup 47 ms (warm); accelerated: 1 file, 20,000 rows decoded, 5,077 matched, 1,903,087 B fetched, 524 ms scan; baseline: 6 files, 5,972,150 rows decoded, 5,077 matched, 44,569,781 B, 1,463 ms; `equivalent=true`, same digest; bytes ratio 0.042699 (4.27 %) | 2026-12-20 | 1ccb42a + working tree |
+| Phase 9 reference scan adapter live wide schema-evolved point (`limited_rw.wide_fixture`, snapshot 3854060319432290567, key=1024, all 129 fields) | lookup 52 ms (warm; 1,618 ms cold earlier); accelerated: 1 file, 64 rows decoded, 1 matched, 111,825 B fetched, 486 ms scan; baseline: 1 file, 2,048 rows decoded, 1 matched, 1,008,364 B, 111 ms; `equivalent=true`, same digest; bytes ratio 0.110897 (11.1 %); reference adapter local scan overhead visible for tiny wide fixture, no Trino/DuckDB plugin claimed | 2026-12-20 | 1ccb42a + working tree |

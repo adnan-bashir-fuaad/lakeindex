@@ -191,6 +191,29 @@ lazy val metadata = (project in file("modules/lakeindex-metadata"))
     Test / parallelExecution := false
   )
 
+/** First-party engine-neutral scan adapter (Phase 9): consumes the HTTP lookup protocol, reads
+  * Iceberg table files through the catalog's FileIO, and applies candidate row ranges with
+  * parquet-mr's row-range filtered reader. It is a reference adapter, not a Trino/DuckDB plugin.
+  */
+lazy val adapter = (project in file("modules/lakeindex-adapter"))
+  .dependsOn(metadata)
+  .settings(
+    commonSettings,
+    name := "lakeindex-adapter",
+    libraryDependencies ++= Seq(
+      Deps.parquetHadoop,
+      Deps.hadoopClientApi,
+      Deps.hadoopClientRuntime,
+      Deps.jacksonDatabind
+    ),
+    stage := stageLauncher(
+      "lakeindex-adapter",
+      "adapter-stage",
+      "",
+      "lakeindex.adapter.AdapterMain"
+    ).value
+  )
+
 lazy val advisor = (project in file("modules/lakeindex-advisor"))
   .dependsOn(metadata)
   .settings(
@@ -320,6 +343,7 @@ lazy val root = (project in file("."))
     workload,
     index,
     metadata,
+    adapter,
     advisor,
     maintenanceSpark,
     controlPlane,
@@ -338,6 +362,7 @@ lazy val root = (project in file("."))
           (workload / licenseReportRows).value ++
           (index / licenseReportRows).value ++
           (metadata / licenseReportRows).value ++
+          (adapter / licenseReportRows).value ++
           (advisor / licenseReportRows).value ++
           (maintenanceSpark / licenseReportRows).value ++
           (controlPlane / licenseReportRows).value ++
@@ -361,6 +386,7 @@ addCommandAlias(
     workload,
     index,
     metadata,
+    adapter,
     advisor,
     maintenanceSpark,
     controlPlane,

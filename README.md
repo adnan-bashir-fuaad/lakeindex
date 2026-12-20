@@ -10,7 +10,9 @@ synopsis results over an engine-neutral HTTP protocol, and recommends index acti
 reader guidance by default. Layout rewrites (sort / bin-pack) remain manual maintenance tools;
 they are recommended only when a policy explicitly opts in. The point is that **stock**
 Iceberg/Parquet readers remain the baseline and benefit from in-file page indexes, bloom
-filters and layout guidance: no custom reader, no forked engine, no new data-file format.
+filters and layout guidance: no forked engine, no new data-file format. An optional first-party
+reference scan adapter consumes the HTTP lookup protocol and reads candidate Parquet row ranges;
+Trino/DuckDB plugins remain future work.
 
 > **Research prototype — not production-ready.** The evidence comes from single-laptop
 > benchmarks on small datasets. No support, SLA or production compatibility guarantee is offered.
@@ -65,8 +67,10 @@ The pipeline (steps driven by the `./lakeindex` CLI):
    commits, rewrites or deletes Iceberg data files.
 5. **`index lookup` / `index serve`** — conservative candidate row blocks/byte spans and
    synopses with explicit `coverage`, `fallback` and `truncated` fields over the engine-neutral
-   protocol v1 (`POST /v1/lookup`, `GET /v1/synopsis`, `GET /v1/status`). No engine adapter is
-   claimed yet; stock Trino stays the baseline.
+   protocol v1 (`POST /v1/lookup`, `GET /v1/synopsis`, `GET /v1/status`). The optional
+   `lakeindex-adapter query` reference adapter consumes protocol v1, scans only candidate
+   files/row ranges through parquet-mr's row-range filtered reader, and verifies against a
+   full-scan digest; stock Trino stays the baseline and no Trino/DuckDB plugin is claimed.
 6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation with
    result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report; the
    separate `make index-experiment` runs a local, no-infrastructure sidecar experiment,
@@ -145,8 +149,15 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   `--injected-rtt-ms` experiment, and `make wide-sensitivity` measures wide-projection candidate
   bytes. The same profile was also run on a live 129-column Iceberg table created from the wide
   fixture and evolved with `RENAME COLUMN` (field IDs preserved), passing all gates with 0 false
-  negatives. Engine adapter remains open. Measurements are in `PLAN.md`; run output is under the
-  gitignored `bench/results/`.
+  negatives. Measurements are in `PLAN.md`; run output is under the gitignored `bench/results/`.
+- **Reference scan adapter (Phase 9, 2026-12-20):** new optional `lakeindex-adapter` module;
+  `./lakeindex-adapter query --lookup-url ... --request lookup-request.json` consumes HTTP
+  protocol v1, reads only candidate files/row ranges with `ParquetFileReader.readFilteredRowGroup`
+  and the catalog FileIO, evaluates the predicate locally, and compares row count + SHA-256
+  digest against a full scan. It fails closed on truncated responses, unknown candidate files
+  and delete files. Verified live on limited-rewrite SF1/SF10/Taxi and the live wide-evolved
+  table (all `equivalent=true`); this is a first-party reference adapter, not a Trino plugin or
+  DuckDB extension.
 - **Limited rewrite mode (Phase 8, 2026-12-20):** `policy.limited.yaml` sets
   `limited_rewrites: true`; the advisor keeps sidecar index actions and adds bounded sort-rewrite
   recommendations only for unsorted tables with positive net value under rewrite budgets (never
@@ -156,8 +167,9 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   (SF1, 160 MB), 118→100 files (SF10, 1.68 GB) and 7→6 files (Taxi, 95 MB) with unchanged row
   counts; the subsequent agentic run passed all gates and reduced date point/range candidate
   rows from full-table scans to 20k/80k (SF1), 40k/628k (SF10), 20k/20k (Taxi pickup windows).
-- **Later:** engine adapters (Trino plugin / DuckDB extension); `maintenance apply --plan`
-  remains unimplemented (manual limited rewrites use `maintenance rewrite`).
+- **Later:** in-engine adapters (Trino plugin / DuckDB extension) and Velox native adapter;
+  `maintenance apply --plan` remains unimplemented (manual limited rewrites use
+  `maintenance rewrite`).
 - **Research track — Phase R, all gates G1–G5 complete (2026-12-17).** See
   [Research paper](#research-paper-phase-r).
 
@@ -215,6 +227,13 @@ After `sbt controlPlane/stage` there is a `./lakeindex` launcher (prefer it over
                                 --policy policy.limited.yaml [--dry-run | --confirm]
 ```
 
+After `sbt adapter/stage` there is a separate `./lakeindex-adapter` launcher:
+
+```bash
+./lakeindex-adapter query --lookup-url http://127.0.0.1:8092 \
+  --request request.json --out report.json
+```
+
 `index serve` reads an optional bearer token from `LAKEINDEX_LOOKUP_TOKEN`; `index status` and
 `GET /v1/status` include ingest freshness (last snapshot/time, counts, bytes read).
 `make bench-agentic` runs the separate local agentic evaluation profile; `make wide-sensitivity`
@@ -231,7 +250,10 @@ rows only and never commits, rewrites or deletes Iceberg data files; `index serv
 lookup/synopsis protocol v1; `maintenance rewrite` is dry-run by default (validates policy
 budgets, snapshot, sort field and row count) and only `--confirm` runs the Spark rewrite.
 `maintenance apply --plan` does not exist; manual rewrite execution uses `maintenance rewrite`
-or the maintenance backend classes / `SortedLayoutPrep` (programmatic/test paths).
+or the maintenance backend classes / `SortedLayoutPrep` (programmatic/test paths). The
+`lakeindex-adapter` is read-only against table data and the lookup service: it never commits,
+rewrites or deletes files; missing/truncated lookup answers trigger full-scan fallback or fail
+closed.
 
 A lookup request is a small JSON document, for example:
 

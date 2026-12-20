@@ -77,6 +77,7 @@ identity + field ID and can always be discarded and rebuilt.
 | Index ingester | Incrementally build immutable sidecar artifacts for new/changed data files; read-once, never commits Iceberg | Scala (`lakeindex-index` + `lakeindex-metadata`) |
 | Sidecar store | Versioned `.lix` artifacts under the LakeIndex-owned object-store prefix + registry rows | Object store + PostgreSQL `index_artifacts` |
 | Lookup/synopsis service | Conservative candidate row blocks/byte spans with explicit coverage/fallback; HTTP protocol v1 | Scala (`lakeindex-control-plane`, JDK `HttpServer`) |
+| Reference scan adapter | Consume protocol v1, read candidate files/row ranges, verify full-scan digest | Scala (`lakeindex-adapter`) |
 | Maintenance worker | Manual rewrite data files via Iceberg-supported operations | Spark + Iceberg runtime, behind `MaintenanceBackend` |
 | Benchmark runner | Paired baseline/optimized evaluation under a hard deadline | Scala + Trino JDBC |
 | Reporter | Equivalence checks and JSON/CSV/Markdown report | Scala |
@@ -96,14 +97,15 @@ advisor
   ↑
 maintenance-spark · control-plane
   ↑
-benchmark / CLI
+benchmark / CLI / adapter
 ```
 
 `lakeindex-model` has no dependency on Spark, PostgreSQL or a specific catalog. Shared types
 move into the model module rather than creating reverse dependencies. `lakeindex-index` is a
 pure library (shared conservative pruning/page-index types, artifact model + codec, builder,
-lookup planner/cache); `lakeindex-metadata` depends on it for registry DAO and ingestion, and
-`lakeindex-research` reuses its shared pruning types instead of duplicating them.
+lookup planner/cache); `lakeindex-metadata` depends on it for registry DAO and ingestion;
+`lakeindex-adapter` is an optional reference protocol consumer built on metadata/catalog/parquet;
+`lakeindex-research` reuses the shared pruning types instead of duplicating them.
 
 ## 4. Infrastructure decisions
 
@@ -390,8 +392,10 @@ and must verify the recorded snapshot and schema first.
 
 A sidecar helps only when a consumer consults it. The stock Trino baseline is preserved through
 in-file page indexes/bloom filters and writer/read-setting guidance; the lookup service and
-protocol v1 serve probes and future adapters. No engine-integration claim is made until an
-adapter is tested end to end.
+protocol v1 serve probes and adapters. The first-party reference scan adapter (`lakeindex-adapter`)
+is tested end to end over HTTP protocol v1, reads only candidate files/row ranges with parquet-mr
+row-range filtered reads, and verifies results against a full scan; a Trino/DuckDB plugin or
+Velox native connector is not claimed.
 
 ### 6.7 Sidecar index layer (FloeScan-leaning)
 
@@ -445,8 +449,9 @@ adapter is tested end to end.
   request timeouts; the token is never logged. `GET /v1/status` includes registry coverage and
   ingest freshness (last snapshot/time, indexed/failed counts, bytes read).
 - **Explicit non-goals of the index layer.** No own SQL engine, NVMe driver, transcoding,
-  native runtime, sub-10 ms/QPS claim, or engine adapter in this release. Rewrites are not
-  triggered automatically.
+  native runtime, sub-10 ms/QPS claim, or Trino/DuckDB plugin/engine adapter in this release.
+  The optional first-party reference scan adapter consumes the HTTP lookup protocol and reads
+  candidate Parquet row ranges; it is not a SQL engine. Rewrites are not triggered automatically.
 
 ### 6.5 Later candidate: multi-column clustering
 Recent Iceberg releases add Hilbert clustering for Spark 4.1 alongside sort and z-order. It is a
@@ -560,11 +565,19 @@ is the committed current snapshot (which may include a follow-up dangling-delete
   benchmark queries; the Trino HTTP event listener supplies telemetry. Stock readers are advised
   (guidance only) to keep `parquet_use_column_index` and `parquet_use_bloom_filter` enabled.
 - **Protocol v1 (Phase 8):** the engine-neutral lookup/synopsis protocol is served by
-  `lakeindex index serve` over HTTP (`/v1/lookup`, `/v1/synopsis`, `/v1/status`). No engine
-  adapter claims are made; the first-party CLI/service and tests exercise it.
-- **Later:** adapters (for example a Trino plugin or DuckDB extension) only after the
+  `lakeindex index serve` over HTTP (`/v1/lookup`, `/v1/synopsis`, `/v1/status`).
+- **Reference scan adapter (Phase 9, 2026-12-20):** `modules/lakeindex-adapter`
+  (`./lakeindex-adapter query --lookup-url URL --request lookup-request.json`) consumes protocol
+  v1 over HTTP, obtains snapshot membership and data-file FileIO from the catalog, reads only
+  candidate files and row ranges through parquet-mr's `readFilteredRowGroup(RowRanges)` (page
+  filtering when a Parquet page index exists), evaluates the predicate locally, and compares
+  row count + SHA-256 digest against a full scan of the same snapshot. It fails closed on
+  truncated lookup responses (full-scan fallback), unknown candidate paths and delete files.
+  It is a first-party reference adapter, not a Trino plugin or DuckDB extension.
+- **Later:** a Trino plugin or DuckDB extension may add in-engine execution after the
   stock-reader gap is measured; a native Velox adapter needs C++ glue and is out of the
-  Scala-only MVP. Never claim an engine consumes sidecars without a tested adapter.
+  Scala-only MVP. Never claim Trino/DuckDB consumes sidecars without a tested plugin. The
+  reference adapter's end-to-end results are recorded in `PLAN.md` Measurements.
 
 ## 10. Benchmark architecture
 
@@ -739,7 +752,8 @@ zero lookup false negatives against exact fixture-row evaluation (non-truncated 
 unindexed-field fallback, expected truncation, snapshot-scoped cache isolation and concurrency
 HTTP success. Reported metrics: fixture build reads/bytes/time, sidecar bytes by type,
 per-probe cache hits/misses, latency p50/p95/p99, candidate rows/bytes and coverage, and
-concurrency QPS. It is explicitly planner/HTTP-level evidence: no engine adapter exists, the
+concurrency QPS. It is explicitly planner/HTTP-level evidence: no Trino/DuckDB engine
+integration exists (the separate reference scan adapter is measured in Phase 9), the
 fixture filesystem has no object-store RTT, and the run is not part of the 30-minute budget or
 by itself a paper-grade performance benchmark.
 
@@ -755,7 +769,8 @@ probes (cache hits), unindexed-field fallback, satisficing truncation and a boun
 burst. Every non-truncated, non-fallback probe is checked against exact row-level evaluation
 over the real Parquet data (no-false-negative gate); truncation, fallback, auth, HTTP and
 concurrency gates are recorded per dataset. Object-store latency is reported as
-`unavailable` (local RustFS has no injected RTT) and no engine adapter exists, so results are
+`unavailable` (local RustFS has no injected RTT) and no Trino/DuckDB engine integration exists
+(the separate reference scan adapter measures candidate-range reads in Phase 9), so results are
 planner/HTTP-level evidence, not query-time engine measurements or a paper-grade benchmark.
 The profile also wraps the sidecar FileIO in an evaluation-only counter and reports an explicit
 object-store latency sensitivity model per dataset: measured first-cold-lookup local latency,
@@ -851,7 +866,8 @@ seeded dataset present.
 
 Proprietary replacement for Parquet or Iceberg (sidecars are derived LakeIndex metadata, never
 table state or a new data-file format); custom SQL engine, query scheduler, NVMe/transcode
-read path or native runtime; direct Velox native connector or any engine adapter claim;
+read path or native runtime; direct Velox native connector or Trino/DuckDB plugin claim in this
+release (the optional reference scan adapter is protocol-level, not a SQL engine);
 aggregate/index-aware query rewrite; automatic partition evolution or automatic rewrites;
 ML-based recommendation; sub-10 ms/QPS claim; production multi-cloud credential broker;
 guaranteed sub-30-minute bootstrap on arbitrary hardware.

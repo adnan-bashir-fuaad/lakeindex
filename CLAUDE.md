@@ -7,8 +7,9 @@ serve conservative lookup/synopsis results, and (only when policy opts in) recom
 Iceberg layout rewrites.
 
 It is **not** a database, SQL engine, catalog replacement or new data-file format. Sidecars are
-derived, rebuildable LakeIndex metadata (never Iceberg table state); an engine adapter is not
-claimed until tested end to end.
+derived, rebuildable LakeIndex metadata (never Iceberg table state). A first-party reference scan
+adapter (`lakeindex-adapter`, HTTP protocol consumer reading candidate Parquet row ranges) exists
+and is tested end to end; a Trino/DuckDB plugin or Velox native connector is not claimed.
 
 Read before architectural changes:
 
@@ -67,6 +68,8 @@ make bench-agentic-real               # real-dataset agentic profile (needs live
 ./lakeindex index serve --host 127.0.0.1 --port 8092 [--max-concurrent-requests 8]
 ./lakeindex maintenance rewrite --table ns.name --sort-column col \
                                 --policy policy.limited.yaml [--dry-run | --confirm]
+./lakeindex-adapter query --lookup-url http://127.0.0.1:8092 \
+                          --request request.json [--out report.json] [--skip-baseline]
 ```
 
 CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
