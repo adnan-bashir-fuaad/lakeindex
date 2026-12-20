@@ -158,6 +158,14 @@ Full invariants: `ARCHITECTURE.md` §7–8.
   and delete files. Verified live on limited-rewrite SF1/SF10/Taxi and the live wide-evolved
   table (all `equivalent=true`); this is a first-party reference adapter, not a Trino plugin or
   DuckDB extension.
+- **Adapter vs stock Trino (Phase 9, 2026-12-20):** direct head-to-head over 14 `limited_rw.*`
+  queries with identical predicates and projections (local RustFS, warm page cache, 1 warm-up +
+  3 reps). All adapter full-scan digest checks passed and Trino result rows matched on all 14;
+  the adapter read 1.1–46.2× fewer data bytes and scanned 1.0–47.7× fewer rows (up to 47.7× on
+  uncorrelated equality predicates), but stock Trino 484 was 3.7–18.6× faster end-to-end
+  (adapter query path 0.47–1.98 s vs Trino 0.026–0.429 s). Fewer bytes did not translate into
+  lower latency in the single-JVM row-at-a-time reference scanner. Numbers in `PLAN.md`
+  Measurements log.
 - **Limited rewrite mode (Phase 8, 2026-12-20):** `policy.limited.yaml` sets
   `limited_rewrites: true`; the advisor keeps sidecar index actions and adds bounded sort-rewrite
   recommendations only for unsorted tables with positive net value under rewrite budgets (never
