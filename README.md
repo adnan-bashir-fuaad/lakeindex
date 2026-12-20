@@ -113,8 +113,8 @@ Full invariants: `ARCHITECTURE.md` §7–8.
 - **Product track — Phase 7 exit gate passed (2026-12-16).** The full `make bench-quick`
   evaluation completed twice on AC power on the target machine (MacBook Air M5, 24 GB): 63 s and
   56 s wall (budget ≤ 30 min), 6/6 TPC-H SF1 queries result-equivalent, bytes-read reduction
-  0.611 / 0.612, latency ratio 0.953 / 1.028 — latency is a trend signal, no fixed speedup is
-  promised. Measured numbers live in the `PLAN.md` Measurements log; reports under
+  fraction 0.611 / 0.612 (≈61 % fewer physical bytes), latency ratio 0.953 / 1.028 — latency
+  is a trend signal, no fixed speedup is promised. Measured numbers live in the `PLAN.md` Measurements log; reports under
   `bench/results/` are gitignored.
 - **Index-first MVP (Phase 8, 2026-12-19):** derived sidecar index registry (`index_artifacts`,
   `index_ingest_state`), incremental ingester (metadata tier + bloom tier), conservative
