@@ -215,6 +215,26 @@ With `make infra-up` running: `sbt itest` (tests tagged `lakeindex.tags.Integrat
 benchmark above. `make bench-clean CONFIRM=yes` removes benchmark tables/volumes only — never
 point this pipeline at customer data.
 
+## Try it in 10 minutes
+
+Prerequisites: Apple-silicon Mac (or another linux/arm64 host) with Docker/Colima and at least 16 GB RAM; JDK 21 and `sbt` only for seeding the benchmark tables. The local stack uses the arm64-native images and memory caps from `ARCHITECTURE.md` §11 (12 GiB container VM; Trino 5.5 GiB, Polaris 2 GiB, PostgreSQL/RustFS 0.5 GiB each). The `.env.example` credentials are local-only and unsafe for production — never point this profile at real data.
+
+```bash
+cp .env.example .env              # local-only credentials; never commit .env
+make infra-up                     # Trino, Polaris, PostgreSQL, RustFS
+make bootstrap                    # Polaris catalog + object-store bucket (idempotent)
+make bench-seed                   # one-time TPC-H SF1 seed into bench_base
+set -a; . ./versions.env; set +a  # loads image pins needed by docker compose
+export LAKEINDEX_IMAGE="lakeindex:$LAKEINDEX_VERSION"
+make docker                       # build the local arm64 image (multi-stage)
+docker compose --profile lakeindex run --rm lakeindex sync --catalog polaris --namespace bench_base
+docker compose --profile lakeindex run --rm lakeindex advisor plan \
+  --workload /bench/workload.yaml --policy /bench/policy.yaml --dry-run
+make infra-down                   # stop containers; keep seeded volumes
+```
+
+Cleanup including volumes: `docker compose down -v`. The image contains only the Spark-free CLI/control plane (no Trino or Spark runtime); `maintenance rewrite` is not available in the container — use the Spark assembly JAR described in `docs/COMPATIBILITY.md`. `make docker` builds only the host architecture (linux/amd64 is built in CI). Status: the local arm64 image (non-root user, no Spark/Trino runtime jars, `--version` and `--help` working), the container `sync` (8 `bench_base` tables unchanged), and the dry-run `advisor plan` were verified on 2026-12-20; see `docs/COMPATIBILITY.md`. The stack commands (`make infra-up`, `make bootstrap`, `make bench-seed`) were not re-run in that verification — the existing local stack was used.
+
 ## CLI
 
 After `sbt controlPlane/stage` there is a `./lakeindex` launcher (prefer it over `sbt run`):

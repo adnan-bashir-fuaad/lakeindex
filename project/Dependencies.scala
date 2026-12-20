@@ -35,7 +35,10 @@ object Dependencies {
     versions.getOrElse(key, sys.error(s"Missing $key in versions.env"))
 
   object Versions {
-    val lakeIndex: String = version("LAKEINDEX_VERSION")
+    val lakeIndex: String =
+      sys.env.get("LAKEINDEX_VERSION").map(_.trim).filter(_.nonEmpty).getOrElse {
+        version("LAKEINDEX_VERSION")
+      }
     val scala: String = version("SCALA_VERSION")
     val scalaTest: String = version("SCALATEST_VERSION")
     val jdkRelease: String = version("JDK_RELEASE")

@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+
+permissions: {}
+
+jobs:
+  ci:
+    name: sbt ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install sbt
+        run: |
+          version="$(sed -n 's/^sbt.version=//p' project/build.properties)"
+          curl -fsSL "https://github.com/sbt/sbt/releases/download/v${version}/sbt-${version}.tgz" -o /tmp/sbt.tgz
+          sudo tar -xzf /tmp/sbt.tgz -C /opt
+          sudo ln -sf /opt/sbt/bin/sbt /usr/local/bin/sbt
+      - name: sbt ci
+        run: sbt -batch ci
+
+  assembly:
+    name: Spark assembly JAR
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install sbt
+        run: |
+          version="$(sed -n 's/^sbt.version=//p' project/build.properties)"
+          curl -fsSL "https://github.com/sbt/sbt/releases/download/v${version}/sbt-${version}.tgz" -o /tmp/sbt.tgz
+          sudo tar -xzf /tmp/sbt.tgz -C /opt
+          sudo ln -sf /opt/sbt/bin/sbt /usr/local/bin/sbt
+      - name: Build assembly JAR and checksums
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          LAKEINDEX_VERSION="$version" sbt -batch maintenanceSpark/assembly
+          jar="$(find modules/lakeindex-maintenance-spark/target -name '*assembly.jar' -type f | head -n 1)"
+          test -n "$jar"
+          cp "$jar" "$(basename "$jar")"
+          sha256sum "$(basename "$jar")" > SHA256SUMS
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            ./*-assembly.jar SHA256SUMS
+
+  image:
+    name: Multi-arch image
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Derive version and base image pins
+        id: meta
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "jdk_base_image=$(sed -n 's/^JDK_BASE_IMAGE=//p' versions.env)" >> "$GITHUB_OUTPUT"
+          echo "jre_base_image=$(sed -n 's/^JRE_BASE_IMAGE=//p' versions.env)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4.4.0
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/adnan-bashir-fuaad/lakeindex:${{ steps.meta.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+            JDK_BASE_IMAGE=${{ steps.meta.outputs.jdk_base_image }}
+            JRE_BASE_IMAGE=${{ steps.meta.outputs.jre_base_image }}
+          provenance: true
+          sbom: true

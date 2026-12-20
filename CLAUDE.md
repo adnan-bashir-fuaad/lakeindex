@@ -108,6 +108,8 @@ make paper-sf10                       # SF10 metadata-only pruning analysis (lon
 make paper-taxi                       # NYC TLC taxi real-dataset sweep (downloads 2 files)
 ```
 
+Packaging (Phase P): `make package` builds the Spark assembly JAR and Spark-free CLI staging; `make docker` builds the local image; `.github/workflows/release.yml` is the tag-only release pipeline.
+
 ## 2. Hard constraints
 
 - First-party code is Scala 2.13 on JDK 21 (LakeIndex service and Spark job). No Rust, C++,

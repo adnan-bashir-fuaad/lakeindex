@@ -17,6 +17,7 @@ lazy val IntegrationTagName = "lakeindex.tags.Integration"
 
 lazy val itestOnly = taskKey[Unit]("Run only tests tagged lakeindex.tags.Integration")
 lazy val stage = taskKey[File]("Stage the ./lakeindex launcher")
+lazy val imageStage = taskKey[File]("Stage a Spark-free CLI distribution for the Docker image")
 lazy val licenseReportRows =
   taskKey[Vector[LicenseReport.Row]]("Dependency license rows from the update report (Phase L)")
 lazy val licenseReport =
@@ -107,6 +108,20 @@ def stageLauncher(
 /** Host profile for the benchmark runner JVM (ARCHITECTURE §11.1): 3 GiB heap and the JDK module
   * opens Spark 4.1 needs in local mode, matching the maintenance test JVM.
   */
+def imageExcludedJar(name: String): Boolean =
+  name.startsWith("spark-") ||
+    name.startsWith("iceberg-spark-") ||
+    name.startsWith("trino-")
+
+def assemblyExcludedJar(name: String): Boolean =
+  name.startsWith("spark-") ||
+    name.startsWith("iceberg-") ||
+    name.startsWith("scala-library-") ||
+    name.startsWith("scala-reflect-") ||
+    name.startsWith("scala-compiler-") ||
+    name.startsWith("hadoop-") ||
+    name.startsWith("trino-")
+
 val BenchJvmOptions: String =
   Seq(
     "-Xmx3g",
@@ -266,7 +281,29 @@ lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spar
     Test / javaOptions ++= SparkHostJvmOptions,
     // Paper layout prep (Phase R) runs the same Spark action from `main`; fork it the same way.
     Compile / run / fork := true,
-    Compile / run / javaOptions ++= SparkHostJvmOptions
+    Compile / run / javaOptions ++= SparkHostJvmOptions,
+    // Phase P: assembly JAR; Spark/Iceberg runtime classes are supplied by the user's Spark.
+    assembly / test := {},
+    assembly / mainClass := Some("lakeindex.maintenance.SortedLayoutPrep"),
+    assembly / assemblyJarName :=
+      s"lakeindex-maintenance-spark_${scalaBinaryVersion.value}-${version.value}-assembly.jar",
+    assembly / assemblyOption := (assembly / assemblyOption).value.withIncludeScala(false),
+    assembly / assemblyExcludedJars :=
+      (Compile / fullClasspath).value.filter(entry => assemblyExcludedJar(entry.data.getName)),
+    assembly / assemblyMergeStrategy := {
+      case PathList("META-INF", "services", _*) => MergeStrategy.concat
+      case PathList("META-INF", xs @ _*)
+          if xs.lastOption
+            .exists(x => x.endsWith(".SF") || x.endsWith(".DSA") || x.endsWith(".RSA")) =>
+        MergeStrategy.discard
+      case PathList("META-INF", "versions", xs @ _*)
+          if xs.lastOption.contains("module-info.class") =>
+        MergeStrategy.discard
+      case "module-info.class"            => MergeStrategy.discard
+      case PathList("META-INF", _*)       => MergeStrategy.discard
+      case x if x.startsWith("META-INF/") => MergeStrategy.discard
+      case x                              => MergeStrategy.first
+    }
   )
 
 lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
@@ -299,7 +336,23 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
       "stage",
       SparkHostJvmOptions.mkString(" ") + " ",
       "lakeindex.controlplane.Main"
-    ).value
+    ).value,
+    // Phase P: Spark-free image staging (Spark and iceberg-spark jars are not copied).
+    imageStage := {
+      val root = (ThisBuild / baseDirectory).value
+      stage.value
+      val imageRoot = root / "target" / "image-stage"
+      IO.delete(imageRoot)
+      val libDir = imageRoot / "target" / "stage" / "lib"
+      IO.createDirectory(libDir)
+      IO.listFiles(root / "target" / "stage" / "lib")
+        .filter(file => file.isFile && !imageExcludedJar(file.getName))
+        .foreach(file => IO.copyFile(file, libDir / file.getName))
+      val launcher = imageRoot / "lakeindex"
+      IO.copyFile(root / "lakeindex", launcher)
+      launcher.setExecutable(true)
+      imageRoot
+    }
   )
 
 lazy val benchmark = (project in file("modules/lakeindex-benchmark"))

@@ -6,10 +6,11 @@ SHELL := /bin/bash
 include versions.env
 export
 
-.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment wide-sensitivity bench-agentic bench-agentic-real
+.PHONY: doctor infra-up infra-down wait-for-services bootstrap bench-seed bench-quick bench-clean package docker paper whitepaper slides slides-short slides-handout slides-notes slides-lint slides-script paper-smoke paper-clean paper-experiments paper-sf10 paper-taxi figures-check license-check index-experiment wide-sensitivity bench-agentic bench-agentic-real
 
 AGENTIC_WORKLOAD ?= bench/agentic/agentic-workload.json
 REAL_AGENTIC_WORKLOAD ?= bench/agentic/real-datasets.json
+LAKEINDEX_IMAGE ?= lakeindex:$(LAKEINDEX_VERSION)
 
 doctor:
 	@bash scripts/doctor.sh
@@ -115,3 +116,17 @@ bench-agentic:
 # Real-dataset agentic evaluation profile (Phase 8.8; needs live infra + restored/registered tables).
 bench-agentic-real:
 	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; sbt -batch 'benchmark/runMain lakeindex.benchmark.agentic.RealDatasetAgenticMain --workload $(REAL_AGENTIC_WORKLOAD) $(ARGS)'
+
+# Phase P packaging: Spark assembly JAR + Spark-free CLI image staging.
+package:
+	@sbt -batch maintenanceSpark/assembly controlPlane/imageStage
+	@echo "assembly: modules/lakeindex-maintenance-spark/target/scala-2.13/lakeindex-maintenance-spark_2.13-$(LAKEINDEX_VERSION)-assembly.jar"
+
+# Phase P: local image build (multi-stage; host architecture only).
+docker:
+	@docker build --build-arg VERSION=$(LAKEINDEX_VERSION) \
+		--build-arg REVISION=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+		--build-arg JDK_BASE_IMAGE=$(JDK_BASE_IMAGE) \
+		--build-arg JRE_BASE_IMAGE=$(JRE_BASE_IMAGE) \
+		-t $(LAKEINDEX_IMAGE) .
+	@echo "image: $(LAKEINDEX_IMAGE)"

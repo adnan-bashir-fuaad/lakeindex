@@ -120,6 +120,29 @@ services:
       - source: trino-event-listener
         target: /etc/trino/event-listener.properties
 
+  # One-shot LakeIndex CLI/control-plane container (README "Try it in 10 minutes").
+  lakeindex:
+    <<: *arm64
+    image: ${LAKEINDEX_IMAGE:?set LAKEINDEX_IMAGE to the built or published LakeIndex image}
+    profiles: ["lakeindex"]
+    mem_limit: 4g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      polaris:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      LAKEINDEX_POLARIS_REST_URI: http://polaris:8181/api/catalog
+      S3_HOST_ENDPOINT: http://rustfs:9000
+    volumes:
+      - ./bench/tpch-sf1-quick:/bench:ro
+
   # One-shot helper for idempotent bucket creation. Only run via
   # `docker compose --profile tools run --rm --no-deps bootstrap-bucket ...`.
   bootstrap-bucket:
