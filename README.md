@@ -181,59 +181,211 @@ Full invariants: `ARCHITECTURE.md` §7–8.
 - **Research track — Phase R, all gates G1–G5 complete (2026-12-17).** See
   [Research paper](#research-paper-phase-r).
 
-## Quick start
+## Quickstart
 
-Prerequisites: macOS arm64, JDK 21, `sbt`, and a Docker/Colima VM. `make doctor` checks the
-profile (JDK, arch, VM memory, power source, free disk); the full machine profile and memory
-caps are in `ARCHITECTURE.md` §11. All containers are arm64-native (no emulation) and
-memory-capped.
+Prerequisites: Apple-silicon Mac (or another linux/arm64 host) with Docker/Colima and at least
+16 GB RAM; JDK 21 and `sbt` for seeding and for the host launchers used in the tutorial. The
+local stack uses arm64-native images and the memory caps in `ARCHITECTURE.md` §11 (12 GiB
+container VM; Trino 5.5 GiB, Polaris 2 GiB, PostgreSQL/RustFS 0.5 GiB each). The credentials in
+`.env.example` are deliberately local-only and unsafe for production — never point this profile
+at real data. `make doctor` checks the host profile (JDK, arch, VM memory, power source, disk).
 
-```bash
-cp .env.example .env   # local Polaris / PostgreSQL / RustFS settings
-make doctor            # run this first
-make infra-up          # Trino, Polaris, PostgreSQL, RustFS
-make bootstrap         # Polaris catalog + object-store bucket (idempotent)
-make bench-seed        # TPC-H SF1 -> Iceberg v2/Parquet in bench_base (one-time, outside the eval budget)
-make bench-quick       # full evaluation: profile -> plan -> rewrite -> paired runs -> report
-```
-
-`make bench-quick` also needs the six TPC-H query files. They are not distributed with this
-repository because TPC's public terms grant no license for the query text; obtain them from TPC
-under TPC's terms and place them as described in `bench/tpch-sf1-quick/queries/README.md`.
-
-Build and test without infrastructure:
-
-```bash
-sbt compile
-sbt test        # unit tests only
-sbt fmtCheck    # scalafmtCheckAll + scalafmtSbtCheck
-sbt ci          # fmtCheck; compile; test
-sbt evicted     # run after ANY dependency change
-```
-
-With `make infra-up` running: `sbt itest` (tests tagged `lakeindex.tags.Integration`), and the
-benchmark above. `make bench-clean CONFIRM=yes` removes benchmark tables/volumes only — never
-point this pipeline at customer data.
-
-## Try it in 10 minutes
-
-Prerequisites: Apple-silicon Mac (or another linux/arm64 host) with Docker/Colima and at least 16 GB RAM; JDK 21 and `sbt` only for seeding the benchmark tables. The local stack uses the arm64-native images and memory caps from `ARCHITECTURE.md` §11 (12 GiB container VM; Trino 5.5 GiB, Polaris 2 GiB, PostgreSQL/RustFS 0.5 GiB each). The `.env.example` credentials are local-only and unsafe for production — never point this profile at real data.
+### Run the stack and the control-plane image (about 10 minutes)
 
 ```bash
 cp .env.example .env              # local-only credentials; never commit .env
+make doctor                       # optional host/environment check
 make infra-up                     # Trino, Polaris, PostgreSQL, RustFS
 make bootstrap                    # Polaris catalog + object-store bucket (idempotent)
 make bench-seed                   # one-time TPC-H SF1 seed into bench_base
-set -a; . ./versions.env; set +a  # loads image pins needed by docker compose
+set -a; . ./versions.env; set +a  # pins needed by docker compose interpolation
 export LAKEINDEX_IMAGE="lakeindex:$LAKEINDEX_VERSION"
 make docker                       # build the local arm64 image (multi-stage)
-docker compose --profile lakeindex run --rm lakeindex sync --catalog polaris --namespace bench_base
+docker compose --profile lakeindex run --rm lakeindex sync \
+  --catalog polaris --namespace bench_base
 docker compose --profile lakeindex run --rm lakeindex advisor plan \
   --workload /bench/workload.yaml --policy /bench/policy.yaml --dry-run
-make infra-down                   # stop containers; keep seeded volumes
 ```
 
-Cleanup including volumes: `docker compose down -v`. The image contains only the Spark-free CLI/control plane (no Trino or Spark runtime); `maintenance rewrite` is not available in the container — use the Spark assembly JAR described in `docs/COMPATIBILITY.md`. `make docker` builds only the host architecture (linux/amd64 is built in CI). Status: the local arm64 image (non-root user, no Spark/Trino runtime jars, `--version` and `--help` working), the container `sync` (8 `bench_base` tables unchanged), and the dry-run `advisor plan` were verified on 2026-12-20; see `docs/COMPATIBILITY.md`. The stack commands (`make infra-up`, `make bootstrap`, `make bench-seed`) were not re-run in that verification — the existing local stack was used.
+`make infra-down` stops the containers and keeps seeded volumes; `docker compose down -v`
+removes the local stack data (including seeded tables and sidecars). The image contains only
+the Spark-free CLI/control plane (no Trino or Spark runtime); `maintenance rewrite` is not
+available in the container — use the Spark assembly JAR described in `docs/COMPATIBILITY.md`.
+`make docker` builds only the host architecture (linux/amd64 is built in CI).
+
+Status (2026-12-20): the local arm64 image (non-root user, no Spark/Trino jars, `--version`
+and `--help` working), the container `sync` (8 `bench_base` tables unchanged), and the dry-run
+`advisor plan` were verified. `make infra-up`, `make bootstrap`, and `make bench-seed` were not
+re-run in that verification because the local stack was already running. See
+`docs/COMPATIBILITY.md` for the tested version matrix.
+
+### Build, test, and run the full benchmark
+
+```bash
+sbt compile
+sbt test        # unit tests only (excludes lakeindex.tags.Integration)
+sbt fmtCheck    # scalafmtCheckAll + scalafmtSbtCheck
+sbt ci          # fmtCheck; headerCheckAll; compile; test
+sbt evicted     # run after any dependency change
+```
+
+With the stack running, `sbt itest` runs the integration suite, and `make bench-quick` runs the
+paired evaluation (profile -> plan -> rewrite -> paired Trino runs -> report). `make bench-quick`
+needs six TPC-H query files, which are not distributed with this repository because TPC's
+public terms grant no license for the query text; obtain them from TPC under TPC's terms and
+place them as described in `bench/tpch-sf1-quick/queries/README.md`. The hard 30-minute budget,
+stage allocation, and evaluation contract are in `ARCHITECTURE.md` §10 and `PLAN.md`.
+`make bench-clean CONFIRM=yes` is currently a placeholder that exits without deleting data.
+
+## Tutorial: index and query TPC-H SF1 `lineitem`
+
+This walkthrough uses the small evaluation dataset: TPC-H SF1, seeded into `bench_base` by
+`make bench-seed`. The focus is `bench_base.lineitem` — 15 Parquet data files, 6,001,215 rows,
+about 150 MB — and the equality predicate `l_orderkey = 1234567`, which matches 6 rows. All
+steps are read-only with respect to Iceberg table data; sidecars are derived artifacts.
+
+Prerequisites: the local stack from Quickstart is running with `bench_base` seeded, and the
+host launchers are staged from this checkout:
+
+```bash
+sbt controlPlane/stage adapter/stage   # creates ./lakeindex and ./lakeindex-adapter
+```
+
+`./lakeindex` and `./lakeindex-adapter` load local connection settings from `.env` and use
+JDK 21 (`JAVA_HOME` or `java` on `PATH`). If you only built the image, the same `lakeindex`
+subcommands can be run with `docker compose --profile lakeindex run --rm lakeindex` after the
+Quickstart environment setup; the adapter is a host launcher.
+
+### 1. Inventory the tables
+
+```bash
+./lakeindex sync --catalog polaris --namespace bench_base
+```
+
+`sync` reads Iceberg metadata from Polaris and records current snapshot IDs in the LakeIndex
+inventory; it never mutates the tables. The verified local run printed 8 tables, with
+`bench_base.lineitem` at snapshot `7979119684100524528` and 15 data files. Use the snapshot ID
+printed by your `sync` in step 3 (a fresh reseed can assign a different ID).
+
+### 2. Build sidecar indexes
+
+```bash
+./lakeindex index build --catalog polaris --table bench_base.lineitem \
+  --fields 11,1,7 --bloom-fields 1
+```
+
+The field IDs come from the Iceberg schema: `1 = l_orderkey`, `11 = l_shipdate`,
+`7 = l_discount`. `--fields` builds the metadata tier (`range-blocks`, `xray`, `synopsis`) for
+those columns; `--bloom-fields 1` adds `bloom-blocks` for the equality column. The first run
+indexes the 15 data files; re-running is incremental and idempotent (`indexed=0 skipped=15` in
+the verified run). Sidecars are written under the LakeIndex prefix (`_lakeindex`) and registry
+rows in PostgreSQL — no Iceberg files are committed, rewritten, or deleted. Inspect the
+registry coverage:
+
+```bash
+./lakeindex index status --namespace bench_base
+```
+
+`index status` prints JSON per table/index type (artifact count and bytes) and ingest freshness
+(`lastSnapshotId`, `lastIngestedAt`, counts, `bytesRead`).
+
+### 3. Look up candidate files and row ranges
+
+Write a protocol v1 request for the snapshot from step 1 (replace the snapshot ID if yours
+differs):
+
+```bash
+cat > /tmp/lakeindex-tutorial-request.json <<'JSON'
+{
+  "table": "bench_base.lineitem",
+  "snapshotId": 7979119684100524528,
+  "predicate": {
+    "fieldId": 1,
+    "op": "eq",
+    "literal": { "type": "long", "value": 1234567 }
+  },
+  "fields": [1, 11, 7],
+  "phase": "solution_formulation",
+  "intent": "equality_lookup"
+}
+JSON
+
+./lakeindex index lookup --request /tmp/lakeindex-tutorial-request.json
+```
+
+The lookup response is conservative: it lists only candidate files and row ranges to read.
+The verified response had `protocolVersion=1`, `coverage.totalFiles=15`,
+`coverage.indexedFiles=15`, `coverage.fallbackFiles=0`, `coverage.prunedFiles=14`,
+`coverage.complete=true`, one candidate file with a row range of `631,422` rows
+(`estimatedRows=631422`), and `truncated=false`. The 14 pruned files cannot contain the key;
+the remaining candidate is scanned and filtered exactly (the bloom tier may return false
+positives).
+
+### 4. Serve the lookup over HTTP and verify with the reference adapter
+
+Start the lookup service:
+
+```bash
+./lakeindex index serve --host 127.0.0.1 --port 8092 &
+SERVE_PID=$!
+```
+
+The engine-neutral endpoint is `POST /v1/lookup`:
+
+```bash
+curl -s -X POST http://127.0.0.1:8092/v1/lookup \
+  -H 'Content-Type: application/json' \
+  --data-binary @/tmp/lakeindex-tutorial-request.json
+```
+
+Run the reference scan adapter against the same request. It calls the lookup service, reads
+only candidate files/row ranges through the catalog's FileIO, evaluates the predicate and
+projection locally, and verifies row count + SHA-256 digest against a full scan of the same
+snapshot:
+
+```bash
+./lakeindex-adapter query --lookup-url http://127.0.0.1:8092 \
+  --request /tmp/lakeindex-tutorial-request.json \
+  --out /tmp/lakeindex-tutorial-report.json
+cat /tmp/lakeindex-tutorial-report.json
+```
+
+Verified local run (warm lookup; timings vary by machine, and local RustFS has no object-store
+round-trip):
+
+| metric | accelerated | full-scan baseline |
+|---|---:|---:|
+| files opened | 1 | 15 |
+| rows decoded | 631,422 | 6,001,215 |
+| rows matched | 6 | 6 |
+| bytes fetched | 2,027,713 | 19,414,002 |
+| scan elapsed | 877 ms | 1,135 ms |
+
+`lookupLatencyMs` was 45 ms, `equivalent` was `true`, and both paths produced the same
+SHA-256 digest (`f7914e...`); `bytesRatio` was about 0.104 (10.4 %). `--skip-baseline` skips
+the full-scan comparison when only accelerated metrics are needed; a truncated or missing
+lookup answer falls back to a full scan by design.
+
+Stop the service and remove the temporary files:
+
+```bash
+kill "$SERVE_PID"   # or press Ctrl-C in the terminal running `index serve`
+rm -f /tmp/lakeindex-tutorial-request.json /tmp/lakeindex-tutorial-report.json
+```
+
+### 5. What next?
+
+- Ask the advisor for recommendations without modifying any table:
+  `./lakeindex advisor plan --workload bench/tpch-sf1-quick/workload.yaml --policy bench/tpch-sf1-quick/policy.yaml --dry-run`
+- Run the no-infrastructure agentic evaluation fixture (`make bench-agentic`), the
+  real-dataset profile (`make bench-agentic-real`, needs registered tables), or the full
+  paired benchmark (`make bench-quick`, needs TPC-H query files).
+- Read the measured results and caveats in `PLAN.md` (Measurements log), `REPRODUCE.md`, and
+  `docs/COMPATIBILITY.md`. This reference adapter is not a Trino plugin; stock Trino remains
+  the baseline.
+
+Local cleanup: `make infra-down` stops the containers and keeps seeded volumes;
+`docker compose down -v` removes all local data, including `bench_base` and the sidecar prefix.
 
 ## CLI
 
@@ -368,6 +520,7 @@ Exact reproduction steps, runtimes, disk use and enforced gates: `REPRODUCE.md`.
 | `PLAN.md` | Phases, checkboxes, decision log, measurements log — start at "Current focus" |
 | `REPRODUCE.md` | Reproducing the paper experiments |
 | `CLAUDE.md` | Working contract for Claude Code sessions on this repo |
+| `docs/COMPATIBILITY.md` | Tested component versions and packaging/compatibility notes |
 | `PROMPTS.md` | Step-by-step Claude Code prompts that execute `PLAN.md` |
 | `paper/BRIEF.md` | Research paper contract (gates G1–G5) |
 

@@ -47,7 +47,7 @@ make infra-up
 make infra-down                       # keeps seeded volumes
 make bench-seed                       # ONE-TIME SF1 materialization; outside the 30-min budget
 make bench-quick                      # full evaluation; hard deadline 27 min, ceiling 30 min
-make bench-clean CONFIRM=yes          # benchmark-only tables/volumes; never customer data
+make bench-clean CONFIRM=yes          # placeholder only: exits "not implemented" (deletes nothing)
 # bench-quick needs user-supplied TPC-H queries; see bench/tpch-sf1-quick/queries/README.md
 
 # --- sidecar/agentic evaluation profiles (not the 30-min bench contract) ---
