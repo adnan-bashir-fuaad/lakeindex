@@ -93,6 +93,12 @@ path = "evidence/numbers.json"
 SPDX-FileCopyrightText = "2026 Adnan Bashir"
 SPDX-License-Identifier = "CC-BY-4.0"
 
+# Published explainer render; binary media cannot carry an in-file header.
+[[annotations]]
+path = "video/out/final/*.mp4"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # TPC-H query text is user-supplied and not distributed; this README explains how to add it.
 [[annotations]]
 path = "bench/tpch-sf1-quick/queries/README.md"
