@@ -47,10 +47,15 @@ presentation/figures/audit/
 
 # Explainer video (Phase V): local environment, generated audio, renders and caches.
 video/.venv/
-video/out/
+video/out/*
+!video/out/final/
+video/out/final/*
+!video/out/final/lakeindex-explainer-final.mp4
 video/media/
 video/**/__pycache__/
 video/**/*.pyc
 
 # Manim text cache if a scene is run directly from the repository root.
 /media/
+
+contexts/
