@@ -1,60 +1,51 @@
-% Section 6 — What we built: LakeIndex in plain words (slides 39-43).
+% Section 6 — What LakeIndex is now: derived indexes and a conservative lookup.
 
 \ifshort\else
 \begin{frame}{Where we are: what \newterm{LakeIndex} is}
   \progress{6}
   \small
-  \newterm{LakeIndex} is a storage optimization layer for Iceberg tables: it reads table
-  metadata and observed query workload, recommends layout improvements, and applies them
-  safely. It is \textbf{not} a database, SQL engine, catalog replacement or new file format.
-
-  It has five parts: metadata sync, workload ingest, an \newterm{advisor}, a maintenance
-  worker, and a \newterm{benchmark} pipeline.
+  \newterm{LakeIndex} sits beside an Iceberg table. It joins four knowledge planes and adds a
+  \newterm{sidecar index} plane: immutable, rebuildable metadata that is never table state.
+  An \newterm{advisor} turns this into a plan; a \newterm{policy} gates optional rewrites.
+  The default action is a \textbf{lookup}, not a rewrite. It is not a database, SQL engine,
+  catalog replacement or new data-file format.
 
   \begin{center}
   \begin{tikzpicture}[liDiagram, node distance=5mm and 5mm]
-    \node[liIceberg, text width=2.2cm, minimum width=2.4cm, minimum height=0.95cm] (sync)
-      {metadata sync};
-    \node[liIceberg, text width=2.2cm, minimum width=2.4cm, minimum height=0.95cm,
-          right=of sync] (wl) {workload ingest};
-    \node[liParquet, text width=2.2cm, minimum width=2.4cm, minimum height=0.95cm,
-          right=of wl] (adv) {advisor\\plan};
-    \node[liPruned, text width=2.2cm, minimum width=2.4cm, minimum height=0.95cm,
-          right=of adv] (maint) {maintenance\\apply plan};
-    \node[liNeutral, text width=2.2cm, minimum width=2.4cm, minimum height=0.95cm,
-          right=of maint] (bench) {benchmark\\before / after};
-    \draw[liArrow] (sync) -- (wl);
-    \draw[liArrow] (wl) -- (adv);
-    \draw[liArrow] (adv) -- (maint);
-    \draw[liArrow] (maint) -- (bench);
+    \node[liIceberg, text width=2.1cm, minimum width=2.3cm, minimum height=0.9cm] (meta)
+      {Iceberg state};
+    \node[liParquet, text width=2.1cm, minimum width=2.3cm, minimum height=0.9cm, right=of meta]
+      (phys) {Parquet layout};
+    \node[liNeutral, text width=2.1cm, minimum width=2.3cm, minimum height=0.9cm, right=of phys]
+      (wl) {workload};
+    \node[liPruned, text width=2.1cm, minimum width=2.3cm, minimum height=0.9cm, right=of wl]
+      (idx) {sidecar registry};
+    \draw[liArrow] (meta) -- (phys);
+    \draw[liArrow] (phys) -- (wl);
+    \draw[liArrow] (wl) -- (idx);
   \end{tikzpicture}
   \par\smallskip
-  {\centering\scriptsize\color{liNeutral}Schematic of the system --- design, not a measurement\par}
+  {\centering\scriptsize\color{liNeutral}Schematic: four inputs; the derived plane is rebuildable\par}
   \end{center}
 
-  \analogy{A linter or optimizer for table layout: it analyzes, proposes changes and leaves
-  execution to you.}{LakeIndex does not execute queries, does not replace the catalog, and
-  changes only storage layout (sort / pack), never the data model.}
+  \analogy{A cache with a contract: useful when current, and ignored when missing.}
+  {sidecars are derived metadata, never a replacement for Iceberg or table authorization.}
 
-  \note{Section 6 is the engineering context, kept short. LakeIndex is the project the paper
-  came from: it joins Iceberg metadata, Parquet physical layout and observed query workload to
-  recommend and safely apply sort or bin-pack rewrites. It is explicitly not a database, SQL
-  engine, catalog replacement or new file format. The diagram shows metadata sync, workload
-  ingest, advisor, maintenance worker, benchmark. PostgreSQL stores only LakeIndex operational
-  state; Iceberg metadata stays the authority. Analogy: a linter/optimizer; limit: it does not
-  run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's measurement driver
-  and findings are about Iceberg/Parquet engines in general; LakeIndex is the system context
-  and the safe-rewrite story. Timing: 1.0 min.}
+  \note{Section 6 describes the current system. It is index-first: Iceberg metadata, Parquet
+  layout, workload and a derived sidecar plane. Sidecars are immutable and rebuildable, keyed
+  by table UUID, file identity, field ID, index type and builder version. They are never table
+  state. The default path is a lookup. A layout rewrite is a separate manual tool under policy
+  opt-in. Likely question: "Did the paper's page-index study change?" No; that study motivates
+  why an in-file index is conditional and why a derived layer is useful. Timing: 1.0 min.}
 \end{frame}
 \fi
 
 \ifshort\else
-\begin{frame}{The advisor: which sort order is worth it?}
+\begin{frame}{The advisor: recommend an index before a rewrite}
   \small
-  The advisor combines three inputs --- Iceberg metadata, Parquet physical layout and observed
-  query workload --- in an explainable cost model. Thresholds come from \newterm{policy} files;
-  there is no machine learning. Its output is a plan with the exact source snapshot it was
-  computed from.
+  The advisor combines table state, physical layout and observed workload in a deterministic,
+  policy-driven cost model. Its default plan emits sidecar actions and guidance. A sort or
+  bin-pack rewrite appears only when a policy explicitly opts in.
 
   \begin{center}
   \begin{tikzpicture}[liDiagram]
@@ -64,10 +55,10 @@
       {Parquet layout\\groups, pages, sizes};
     \node[liNeutral, text width=2.8cm, minimum width=3.0cm, below=4mm of par] (wl)
       {observed workload\\filters, frequencies};
-    \node[liParquet, text width=3.0cm, minimum width=3.2cm, right=14mm of par] (adv)
-      {\textbf{advisor}\\explainable cost model\\policy thresholds};
-    \node[liIceberg, text width=2.8cm, minimum width=3.0cm, right=14mm of adv] (plan)
-      {\textbf{plan}\\action + reason\\source snapshot};
+    \node[liParquet, text width=3.1cm, minimum width=3.3cm, right=14mm of par] (adv)
+      {\textbf{advisor}\\policy + cost model\\no machine learning};
+    \node[liIceberg, text width=2.9cm, minimum width=3.1cm, right=14mm of adv] (plan)
+      {\textbf{plan}\\source snapshot\\index actions};
     \draw[liArrow] (meta.east) -- (adv.north west);
     \draw[liArrow] (par.east) -- (adv.west);
     \draw[liArrow] (wl.east) -- (adv.south west);
@@ -76,138 +67,145 @@
   \toylabel
   \end{center}
 
-  A plan is a proposal: which table, which sort order, why, and how confident.
+  A plan is immutable and records its source snapshot and field IDs. Guidance can tell the
+  writer to emit page indexes or the reader to use them; a rewrite is one possible action, not
+  the only one.
 
-  \note{Explain the advisor in one breath: inputs are Iceberg metadata, Parquet layout and the
-  observed workload; the cost model is explainable and policy-driven; no ML. The plan records
-  the source snapshot and the reason so a human can review it; `advisor plan` is dry-run by
-  default. Toy diagram. Likely question: "Why no ML?" Because the domain is constrained and an
-  explainable plan can be verified and safely rejected; the paper's advice is similarly
-  measurement-driven. Timing: 0.75 min.}
+  \note{The advisor is deterministic and explainable; it reads Iceberg state, Parquet layout
+  and observed workload. Policy supplies thresholds and budgets. By default it recommends
+  sidecar indexes and writer/reader guidance, and can legitimately say no action. Layout
+  rewrites require policy opt-in and manual execution. Toy diagram. Likely question: "Why no
+  ML?" The domain is constrained and a plan should be reviewable. Timing: 0.75 min.}
 \end{frame}
 \fi
 
 \ifshort\else
-\begin{frame}{Safe rewrite: invariants software engineers recognize}
+\begin{frame}{A lookup is a candidate set, not an answer}
   \small
-  LakeIndex applies layout changes as a two-phase plan and apply. The invariants are the part
-  of the system aimed squarely at engineers:
+  A request names a table, snapshot and predicate. The result names candidate files and row
+  ranges, plus the fields that make it safe to use:
 
   \begin{itemize}
-    \item \textbf{Plan then apply:} the plan records the exact source snapshot; before commit
-      the table must still match it, otherwise replan or fail safely.
-    \item \textbf{Never change results:} same rows and delete semantics; \newterm{partition}
-      specs, schema IDs and sort-order metadata are preserved.
-    \item \textbf{Never delete live files:} files referenced by any live snapshot, branch or
-      tag stay.
-    \item \textbf{No blind retry:} an incompatible change fails safely; commits are not
-      retried blindly.
+    \item \textbf{coverage}: which requested fields and files have usable artifacts;
+    \item \textbf{fallback}: the scan must use the normal path for the uncovered part;
+    \item \textbf{truncated}: the candidate list hit a bound and is a prefix, not a complete set.
   \end{itemize}
 
   \begin{center}
   \begin{tikzpicture}[liDiagram]
-    \node[liIceberg, text width=2.4cm, minimum width=2.6cm] (plan)
-      {plan\\(snapshot S)};
-    \node[liIceberg, text width=2.8cm, minimum width=3.0cm, right=12mm of plan] (check)
-      {verify table\\still matches S};
-    \node[liPruned, text width=2.0cm, minimum width=2.2cm, right=12mm of check] (apply)
-      {apply\\commit};
-    \draw[liArrow] (plan) -- (check);
-    \draw[liArrow] (check) -- (apply);
-    \node[liCost, text width=3.2cm, minimum width=3.4cm, below=4mm of check] (fail)
-      {replan / fail safely};
-    \draw[liArrow] (check.south) --
-      node[right, liEdgeLabel, font=\footnotesize, inner sep=1pt, text width=1.4cm]
-      {changed} (fail.north);
+    \node[liNeutral, text width=2.2cm, minimum width=2.4cm] (req) {request\\table + snapshot};
+    \node[liParquet, text width=2.4cm, minimum width=2.6cm, right=10mm of req] (planner)
+      {lookup planner};
+    \node[liPruned, text width=2.6cm, minimum width=2.8cm, right=10mm of planner] (res)
+      {candidates\\+ coverage};
+    \draw[liArrow] (req) -- (planner);
+    \draw[liArrow] (planner) -- (res);
+    \node[liCost, text width=4.4cm, minimum width=4.6cm, below=6mm of planner] (fallback)
+      {missing index / truncation / unknown snapshot $\rightarrow$ normal scan};
+    \draw[liArrow] (planner.south) -- (fallback.north);
   \end{tikzpicture}
   \toylabel
   \end{center}
 
-  \analogy{Immutable snapshots plus compare-and-swap, idempotence and referential integrity.}
-  {enforced by code and tests, not automatic database properties.}
+  Delete files still apply at read time. A sidecar never authorizes skipping them.
 
-  \note{This is where software engineers should nod: plan then apply, record the source
-  snapshot, verify before commit, fail safely on concurrent change, never delete files that
-  any live snapshot/branch/tag may reference, preserve delete semantics and partition/schema/
-  sort-order metadata. Compare to CAS and referential integrity; limit: it is code-enforced
-  with tests, and rewriting is a job with real I/O. Likely question: "What if someone else
-  commits between plan and apply?" The snapshot check catches it; we replan or fail, never
-  silently overwrite. Timing: 1.0 min.}
+  \note{Walk the contract: a lookup is a conservative superset with coverage, fallback and
+  truncation. A missing, stale or incompatible artifact is not proof that data cannot match.
+  An unindexed field marks the answer incomplete. A truncated result is a prefix and the
+  consumer must fall back. Unknown snapshots are not empty. Branch and tag membership can be
+  resolved read-only from the catalog. Delete semantics remain the reader's job. Likely
+  question: "What if the sidecar is wrong?" It cannot be more authoritative than its coverage;
+  outside coverage we scan normally. Timing: 1.0 min.}
 \end{frame}
 \fi
 
 \ifshort\else
-\begin{frame}{Benchmark pipeline: proving it end to end}
+\begin{frame}{The reference adapter closes the loop}
   \small
-  The project also has a staged benchmark pipeline: profile a baseline table, let the advisor
-  propose an action, copy and rewrite into an optimized table, run paired queries against both
-  variants, check result equivalence, and write a report under a hard deadline.
+  \texttt{lakeindex-adapter} consumes the protocol, reads only candidate files and row ranges
+  through Parquet's filtered reader, and compares its result with a full-scan digest.
 
   \begin{center}
-  \begin{tikzpicture}[liDiagram, node distance=4mm and 4mm]
-    \node[liNeutral, text width=1.95cm, minimum width=2.1cm] (s1) {profile\\baseline};
-    \node[liIceberg, text width=1.95cm, minimum width=2.1cm, right=of s1] (s2)
-      {sync +\\advisor plan};
-    \node[liParquet, text width=1.95cm, minimum width=2.1cm, right=of s2] (s3)
-      {copy + safe\\rewrite};
-    \node[liPruned, text width=1.95cm, minimum width=2.1cm, right=of s3] (s4)
-      {paired\\query runs};
-    \node[liIceberg, text width=1.95cm, minimum width=2.1cm, right=of s4] (s5)
-      {equivalence\\check};
-    \node[liNeutral, text width=1.95cm, minimum width=2.1cm, right=of s5] (s6)
-      {report\\under deadline};
-    \draw[liArrow] (s1) -- (s2);
-    \draw[liArrow] (s2) -- (s3);
-    \draw[liArrow] (s3) -- (s4);
-    \draw[liArrow] (s4) -- (s5);
-    \draw[liArrow] (s5) -- (s6);
-    \path (s3) -- (s4) coordinate[midway] (mid);
-    \path (mid) ++(0,-5mm) coordinate (notepos);
-    \node[liNote, text width=7.6cm, anchor=north] at (notepos)
-      {Correctness is a gate: if results differ, the run fails and no speedup is reported.};
+  \begin{tikzpicture}[liDiagram]
+    \node[liIceberg, text width=2.3cm, minimum width=2.5cm] (catalog)
+      {catalog\\snapshot + IO};
+    \node[liNeutral, text width=2.2cm, minimum width=2.4cm, right=9mm of catalog] (adapter)
+      {reference adapter};
+    \node[liParquet, text width=2.4cm, minimum width=2.6cm, right=9mm of adapter] (scan)
+      {candidate ranges\\local predicate};
+    \node[liPruned, text width=2.2cm, minimum width=2.4cm, right=9mm of scan] (check)
+      {digest vs\\full scan};
+    \draw[liArrow] (catalog) -- (adapter);
+    \draw[liArrow] (adapter) -- (scan);
+    \draw[liArrow] (scan) -- (check);
+    \node[liCost, text width=5.2cm, minimum width=5.4cm, below=5mm of scan] (fail)
+      {truncated result / unknown path / delete file $\rightarrow$ full scan};
+    \draw[liArrow] (scan.south) -- (fail.north);
   \end{tikzpicture}
-  \par\smallskip
-  {\centering\scriptsize\color{liNeutral}Schematic of the pipeline --- design, not a measurement\par}
+  \toylabel
   \end{center}
 
-  \analogy{A staging pipeline with a regression test: if the optimized variant returns
-  different results, the change is rejected regardless of how fast it was.}{this is a
-  maintenance-job benchmark, not a full database benchmark; it measures a bounded workload on
-  one machine.}
+  It proves the protocol can be consumed correctly. It is \textbf{not} a Trino plugin, DuckDB
+  extension or Velox connector; no stock engine consumes LakeIndex lookups yet.
 
-  \note{Close the engineering section with the benchmark pipeline. It proves the whole idea
-  end to end: profile baseline, sync and advisor plan, make a physical copy, rewrite sorted
-  with Spark, run paired queries on both variants, check result equivalence, write a report
-  under a hard deadline. Correctness is a gate; a speedup without equal results is not a
-  result. The schematic is not a measurement. Likely question: "Is this the same as the paper's
-  measurement driver?" No: the measurement driver counts I/O deterministically to answer a research question;
-  the project benchmark is an end-to-end maintenance evaluation. Timing: 0.75 min.}
+  \note{The adapter is a first-party reference consumer. It gets snapshot membership and file
+  IO from the catalog, scans candidate files and row ranges, evaluates the predicate, and
+  checks row count and SHA-256 digest against a full scan. It fails closed on truncation,
+  unknown paths and delete files. It is a protocol test and a way to measure the mechanism, not
+  an engine integration. No stock Trino or Spark speedup is claimed. Likely question: "Can
+  Trino use this today?" Not without an adapter. The stock-engine evidence in this talk is the
+  page-index study. Timing: 1.0 min.}
+\end{frame}
+\fi
+
+\ifshort\else
+\begin{frame}{Rewrites remain, but behind a policy gate}
+  \small
+  \texttt{maintenance rewrite} is manual and dry-run by default. When a policy opts in, the
+  same safety invariants still apply: plan against a snapshot, verify before commit and never
+  delete live files.
+
+  \begin{itemize}
+    \item \textbf{Plan then execute:} verify the table still matches the source snapshot.
+    \item \textbf{Never change results:} preserve rows, delete semantics, partition specs,
+      schema IDs and sort-order metadata.
+    \item \textbf{Never delete live files:} a live snapshot, branch or tag may still reference
+      them.
+    \item \textbf{No blind retry:} an incompatible change fails safely.
+  \end{itemize}
+
+  \note{This frame keeps the engineering invariants but changes the default. A rewrite is no
+  longer the product's output; it is a manual maintenance action, recommended only when a
+  policy sets recommend_rewrites or limited_rewrites. The plan is still snapshot-bound, verified
+  before commit, and never removes files that live references need. Compare to compare-and-swap
+  and referential integrity. Likely question: "Why keep rewrites at all?" Layout still matters
+  for stock readers; if the measurement shows sorting helps and the policy allows it, a manual
+  rewrite is an available tool. Timing: 0.75 min.}
 \end{frame}
 \fi
 
 \ifshort\else
 \begin{frame}{Recap: Section 6}
-  \recapbox{LakeIndex turns metadata and workload into a reviewed layout plan and applies it
-  safely, with correctness and live-file invariants treated as non-negotiable.}
+  \recapbox{LakeIndex derives an index, serves a conservative candidate set and leaves the
+  normal scan as the fallback. A rewrite is optional maintenance, not the default.}
 
   \begin{center}
   \begin{tikzpicture}[liDiagram, node distance=6mm and 6mm]
     \node[liIceberg, text width=1.2cm, minimum width=1.4cm] (a) {sync};
-    \node[liIceberg, text width=1.8cm, minimum width=2.0cm, right=of a] (b) {workload};
+    \node[liNeutral, text width=1.8cm, minimum width=2.0cm, right=of a] (b) {workload};
     \node[liParquet, text width=1.5cm, minimum width=1.7cm, right=of b] (c) {advisor};
-    \node[liPruned, text width=2.1cm, minimum width=2.3cm, right=of c] (d)
-      {apply safely};
+    \node[liPruned, text width=2.0cm, minimum width=2.2cm, right=of c] (d)
+      {build sidecars};
     \node[liNeutral, text width=1.8cm, minimum width=2.0cm, right=of d] (e)
-      {benchmark};
+      {lookup + fallback};
     \draw[liArrow] (a) -- (b);
     \draw[liArrow] (b) -- (c);
     \draw[liArrow] (c) -- (d);
     \draw[liArrow] (d) -- (e);
   \end{tikzpicture}
   \end{center}
-  \note{One sentence recap of the system. The point of this section is context for the paper:
-  the research question is about a real maintenance decision, and safe application is an
-  engineering problem with invariants. Next section gives the measured results. Timing:
-  0.5 min.}
+  \note{One-sentence recap: derived indexes, conservative lookup, normal-scan fallback, optional
+  policy-gated rewrite. The next section gives the measured page-index results and then the
+  system checks. Timing: 0.25 min.}
 \end{frame}
 \fi

@@ -1,0 +1,67 @@
+\section{Evaluating the Derived Layer}
+\label{sec:system-evaluation}
+
+The page-index study answers what an in-file structure can do when the writer emits it and the
+reader consumes it. We now ask a different question: can a derived layer produce useful
+candidates without rewriting data, and can a consumer use them without losing rows? The
+evidence here comes from the product ingester, the lookup planner and the reference adapter.
+It is not a comparison with Trino or Spark: no stock engine consumes the protocol. A comparison
+against the same adapter's full scan isolates the mechanism and its overhead.
+
+\paragraph{Build and incrementality.}
+On the 129-column wide fixture, the ingester produced \WideArtifacts{} sidecar artifacts in
+\WideBuildMs{}~ms. The sidecars total \WideSidecarBytes{}~B against a \WideFileBytes{}~B
+Parquet file (local filesystem, metadata and synopsis tiers). On sorted SF1 against local
+RustFS the build produced \BuildSfOneArtifacts{} artifacts totalling
+\BuildSfOneSidecarBytes{}~B with the metadata and bloom tiers; an unchanged rerun indexed
+\BuildSfOneRerunFiles{} files. These are build costs, not query costs, and the local store
+removes network latency.
+
+\paragraph{End-to-end at the reference adapter.}
+Table~\ref{tab:adapter} compares the lookup-driven adapter scan with its own full scan on the
+same table for a point predicate. Every pair returned the same row count and SHA-256 digest.
+The candidate scan reads fewer bytes and decodes fewer rows on all four tables. The wide
+fixture is the important negative case: it saves bytes but takes longer, because the fixed
+lookup overhead dominates a small file. Timings are local and have no network component.
+
+\begin{table}[t]
+  \centering
+  \caption{Reference-adapter point lookup versus the same adapter's full scan. Bytes and rows
+  are measured by the adapter; times are local elapsed milliseconds. This is not a stock-engine
+  comparison.}
+  \label{tab:adapter}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Table & Lookup B & Full B & Lookup rows & Full rows & Lookup/full ms \\
+    \midrule
+    SF1 point & \AdapterSfOneCandidateBytes & \AdapterSfOneBaselineBytes & \AdapterSfOneRows & \AdapterSfOneBaselineRows & \AdapterSfOneElapsedMs/\AdapterSfOneBaselineElapsedMs \\
+    SF10 point & \AdapterSfTenCandidateBytes & \AdapterSfTenBaselineBytes & \AdapterSfTenRows & \AdapterSfTenBaselineRows & \AdapterSfTenElapsedMs/\AdapterSfTenBaselineElapsedMs \\
+    Taxi pickup & \AdapterTaxiCandidateBytes & \AdapterTaxiBaselineBytes & \AdapterTaxiRows & \AdapterTaxiBaselineRows & \AdapterTaxiElapsedMs/\AdapterTaxiBaselineElapsedMs \\
+    Wide fixture & \AdapterWideCandidateBytes & \AdapterWideBaselineBytes & \AdapterWideRows & \AdapterWideBaselineRows & \AdapterWideElapsedMs/\AdapterWideBaselineElapsedMs \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Conservative behaviour.}
+The agentic profile exercises point, equality, range, conjunction, \texttt{IN}, unindexed
+fallback, truncation and another snapshot. Across the \AgenticRealDatasets{} real-dataset
+layouts (SF1, SF10 and taxi, sorted and unsorted) every probe passed its no-false-negative gate
+and the workload gates passed. The wide fixture was also checked after a column rename and
+schema evolution. The important part is not the gate count: unindexed fields, truncated results
+and unknown snapshots produce a fallback or an explicit incomplete answer rather than a claim of
+completeness.
+
+\paragraph{Agentic timing and its limit.}
+The local trace measures service latency, cache hits and concurrency on a fixture, and the real
+profile adds a sensitivity model built from measured sidecar read calls. Those sensitivity rows
+are \emph{modeled} from an assumed RTT; injected-delay runs are measured under an artificial
+delay. Object-store network RTT itself is unavailable on local RustFS. No latency claim in this
+paper should be read as a production object-store result.
+
+\paragraph{What this does and does not establish.}
+The evidence establishes that the sidecar representation, registry, lookup semantics and
+reference adapter work together, remain conservative under the tested failures, and can reduce
+bytes and decoded rows in the reference consumer. It does not establish a speedup in Trino or
+Spark, because neither consumes the protocol. The page-index measurements in
+Section~\ref{sec:results} remain the only engine-level evidence, and they too show that bytes
+do not simply translate into latency.

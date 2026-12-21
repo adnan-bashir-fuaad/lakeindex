@@ -23,13 +23,13 @@
 % typeset in the bibliography; the ACM bst only defines \shownote when it is undefined.
 \providecommand{\shownote}[1]{}
 
-% Generated numeric macros (paper/data/numbers.tex, written by the Scala numbers tool from the
+% Generated numeric macros (evidence/numbers.tex, written by the Scala numbers tool from the
 % committed CSV summaries). Never type a measured number by hand; use these macros.
 \providecommand{\datadir}{data}
-\input{data/numbers}
+\input{../evidence/numbers}
 
-\title{When Do Page Indexes Help Apache Iceberg?\\
-A Measurement Study of Parquet Page-Level Pruning}
+\title{LakeIndex: Conservative Derived Indexes for Apache Iceberg\\
+Without Rewriting Data}
 
 \author{Shekh Ahammed Adnan Bashir}
 \affiliation{%
@@ -41,31 +41,35 @@ A Measurement Study of Parquet Page-Level Pruning}
 \begin{document}
 
 \begin{abstract}
-Parquet files can carry optional per-page bounds (ColumnIndex/\-OffsetIndex), and several
-engines now use them to skip pages. Apache Iceberg's scan planning, in contrast, prunes only at file
-granularity. We measure when page-level pruning pays on Iceberg tables with an I/O-accounting
-measurement driver that toggles three pruning levels---Iceberg file planning, Parquet row-group
-statistics, and the page index. Each run is gated on result equality and on byte accounting
-against footer-declared chunk sizes. Across TPC-H SF1/SF10 and NYC TLC taxi data, page pruning
-cuts rows decoded by up to \SweepSortedPointRowsReducedPct\% and bytes by
-\SweepSortedPointSavedPct--\SweepReceiptSavedPct\% for selective predicates on sorted or
-time-ordered files. Its byte-level net benefit, however, turns negative at 10\% or higher
-selectivity on SF1, for uncorrelated columns, and whenever writers omit page indexes: Trino 484 emits
-none, while Spark/Iceberg emits both on every chunk at
-\WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\% of data bytes. Stock Trino 484 page-prunes
-Spark-written files but not its own, which carry no page index. Page indexes are a conditional
-optimization governed by selectivity, layout and writer support.
+Skipping data in an Apache Iceberg table normally stops at file planning, at Parquet row-group
+statistics, or at page indexes that a writer happened to emit and a reader happens to consume.
+We ask whether a separate, derived index layer can offer finer-grained skipping without
+rewriting table data or changing the query engine. We present LakeIndex, which joins Iceberg
+metadata, Parquet layout, observed workload and immutable sidecar indexes. A conservative lookup
+service returns candidate files and row ranges with explicit coverage, fallback and truncation;
+an optional reference adapter consumes that protocol and verifies its result against a full
+scan. We also measure the in-file page index directly. On sorted TPC-H SF1 and NYC taxi files it
+cuts decoded rows sharply, but its byte benefit is conditional on selectivity, layout and writer
+support: Trino 484 writes no page indexes and Spark/Iceberg writes them on every sampled chunk.
+For sidecars, the reference adapter reads fewer bytes and decodes fewer rows on the tested
+tables, while a small wide-table fixture shows that lookup overhead can outweigh the saving. The
+adapter is a protocol consumer, not a Trino or DuckDB integration, and object-store network
+latency remains unmeasured. The result is an index-first architecture with a deliberately narrow
+claim: derived indexes are useful where they remain conservative and cheap, and layout is still
+part of the answer.
 \end{abstract}
 
-\keywords{Apache Iceberg, Apache Parquet, page index, column index, data skipping, storage layout}
+\keywords{Apache Iceberg, Apache Parquet, page index, data skipping, sidecar index, storage layout}
 
 \maketitle
 
 \input{sections/intro}
 \input{sections/background}
+\input{sections/design}
 \input{sections/approach}
 \input{sections/methodology}
 \input{sections/results}
+\input{sections/system-evaluation}
 \input{sections/discussion}
 \input{sections/related}
 \input{sections/conclusion}

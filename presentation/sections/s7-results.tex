@@ -265,6 +265,56 @@
   file pruning; on Spark files Trino also page-prunes. Timing: 1.0 min.}
 \end{frame}
 
+\begin{frame}{Beyond the file: the reference adapter}
+  \small
+  A lookup-driven scan versus the same adapter's full scan, point predicate. Every pair
+  returned the same digest. This is \textbf{not} a Trino comparison.
+
+  \begin{center}
+  \begin{tabular}{lrrr}
+    \hline
+    Table & Lookup B & Full-scan B & Rows (lookup / full) \\
+    \hline
+    SF1 & \AdapterSfOneCandidateBytes & \AdapterSfOneBaselineBytes & \AdapterSfOneRows{} / \AdapterSfOneBaselineRows \\
+    SF10 & \AdapterSfTenCandidateBytes & \AdapterSfTenBaselineBytes & \AdapterSfTenRows{} / \AdapterSfTenBaselineRows \\
+    Taxi & \AdapterTaxiCandidateBytes & \AdapterTaxiBaselineBytes & \AdapterTaxiRows{} / \AdapterTaxiBaselineRows \\
+    Wide & \AdapterWideCandidateBytes & \AdapterWideBaselineBytes & \AdapterWideRows{} / \AdapterWideBaselineRows \\
+    \hline
+  \end{tabular}
+  \end{center}
+
+  The wide fixture is the negative case: fewer bytes, but \AdapterWideElapsedMs~ms versus
+  \AdapterWideBaselineElapsedMs~ms for the full scan. Lookup overhead can dominate on a small
+  table.
+
+  \note{These are product outcomes, separate from the page-index study. The reference adapter
+  consumes the lookup protocol and scans only candidate ranges. Compare it with its own full
+  scan, not with Trino. Bytes and decoded rows fall on all four tables; the wide fixture is
+  slower despite fewer bytes, because fixed lookup work dominates. This is why bytes are not a
+  latency claim and why no stock-engine speedup is asserted. Timing: 1.0 min.}
+\end{frame}
+
+\begin{frame}{Build cost, fallbacks and the limits of the evidence}
+  \small
+  \begin{itemize}
+    \item Building sidecars costs space and time: the wide fixture produced \WideArtifacts{}
+      artifacts totalling \WideSidecarBytes~B against \WideFileBytes~B of data; an unchanged
+      SF1 rerun indexed \BuildSfOneRerunFiles{} files.
+    \item All \AgenticRealDatasets{} real-dataset layouts passed their no-false-negative and
+      workload gates. Unindexed fields, truncation and unknown snapshots mark incomplete
+      answers; the consumer falls back.
+    \item Object-store RTT is \textbf{unavailable} on local RustFS. Sensitivity rows are
+      modeled; injected-delay runs use an artificial delay.
+    \item No stock engine consumes the protocol. The reference adapter is not a plugin.
+  \end{itemize}
+
+  \note{Present the costs and the correctness boundary, not just reductions. Builds consume
+  space and time; unchanged reruns skip files. Every tested real-dataset layout passed its
+  gates, but the contract is what matters: a missing sidecar or truncated result falls back.
+  Network RTT is not measured; be explicit about modeled versus measured. No Trino, DuckDB or
+  Velox adapter exists. Timing: 0.75 min.}
+\end{frame}
+
 \begin{frame}{Threats to validity and what we did not test}
   \small
   \begin{columns}[T,onlytextwidth]

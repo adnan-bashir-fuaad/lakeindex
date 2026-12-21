@@ -77,6 +77,22 @@ path = "infra/trino/jvm.config"
 SPDX-FileCopyrightText = "2026 Adnan Bashir"
 SPDX-License-Identifier = "Apache-2.0"
 
+# Generated evidence data and macros cannot carry comment headers.
+[[annotations]]
+path = "evidence/measurements.csv"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "evidence/numbers.tex"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "evidence/numbers.json"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # TPC-H query text is user-supplied and not distributed; this README explains how to add it.
 [[annotations]]
 path = "bench/tpch-sf1-quick/queries/README.md"

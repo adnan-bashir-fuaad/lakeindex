@@ -34,7 +34,7 @@ class Scene6Evaluation(Scene):
         ).arrange(RIGHT, buff=0.30).next_to(head, DOWN, buff=0.34)
 
         footnote = VGroup(
-            S.txt("Source: paper/data/numbers.tex", "small", S.MUTED),
+            S.txt("Source: evidence/numbers.json", "small", S.MUTED),
             S.txt(
                 "Limits: local object store; read calls are not HTTP requests; "
                 "planning I/O excluded.",

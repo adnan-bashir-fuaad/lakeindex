@@ -29,8 +29,8 @@ class Scene7Takeaways(Scene):
                 width=3.95, height=2.1,
             ),
             S.card(
-                "3. Change with proof",
-                "pin a snapshot, rewrite, verify results",
+                "3. Index with proof",
+                "derive an index; fall back safely",
                 width=3.95, height=2.1,
             ),
         ).arrange(RIGHT, buff=0.32).next_to(head, DOWN, buff=0.65)
@@ -38,7 +38,7 @@ class Scene7Takeaways(Scene):
         next_steps = VGroup(
             S.txt("Read next", "small", S.MUTED, font=S.MONO),
             S.pill("ARCHITECTURE.md", size="small", font=S.MONO),
-            S.pill("paper/CLAIMS.md", size="small", font=S.MONO),
+            S.pill("evidence/CLAIMS.md", size="small", font=S.MONO),
         ).arrange(RIGHT, buff=0.35).to_edge(DOWN, buff=0.45)
 
         S.speak(

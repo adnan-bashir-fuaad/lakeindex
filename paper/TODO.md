@@ -52,7 +52,7 @@ listed here. Resolved items are struck through, not deleted.
 - ~~Motivation context (user note, 2026-12-16)~~ — FloeScan/Firebolt notes are in
   `paper/related-work-notes.md`; only the verified Firebolt vendor blog posts are cited in the
   paper body, with an explicit "vendor systems" qualifier.
-- ~~Experiments, numbers (`paper/data/numbers.tex`), and figures~~ — Gates G3–G4 complete.
+- ~~Experiments, numbers (`evidence/numbers.tex`), and figures~~ — Gates G3–G4 complete.
 - ~~Paper body: only after G4 approval~~ — done.
 - ~~Hand-typed numbers in abstract/intro/results~~ — post-G5 writing pass macro-ized all
   measured numbers (149 generated macros); see `CLAIMS.md`.

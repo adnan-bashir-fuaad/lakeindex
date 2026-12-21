@@ -1,0 +1,88 @@
+\section{Design: Derived Indexes and a Conservative Lookup}
+\label{sec:design}
+
+LakeIndex is not a database, catalog or execution engine. It sits beside a customer-owned
+Iceberg lakehouse and adds a derived plane. Figure~\ref{fig:lakeindex-design} shows the flow:
+inventory, workload and Parquet inspection feed an advisor; the advisor emits immutable actions
+and guidance; an ingester builds sidecar artifacts; a lookup service answers a consumer. A
+rewrite is a separate, policy-gated maintenance action.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      every node/.style={draw, rounded corners, align=center, font=\small, inner sep=4pt},
+      every path/.style={->}]
+    \node (meta) at (0,0) {Iceberg metadata};
+    \node (phys) at (2.7,0) {Parquet layout};
+    \node (work) at (5.4,0) {Workload};
+    \node[text width=6.4cm] (adv) at (2.7,-1.2) {Advisor: deterministic policy and cost model};
+    \node[text width=6.4cm] (plan) at (2.7,-2.4) {Plan: source snapshot + field IDs + actions};
+    \node[text width=6.4cm] (idx) at (2.7,-3.6) {Sidecar registry and immutable artifacts};
+    \node[text width=6.4cm] (lookup) at (2.7,-4.8) {Lookup service: candidates + coverage + fallback};
+    \node[text width=6.4cm] (cons) at (2.7,-6.0) {Consumer or reference adapter: normal scan on fallback};
+    \draw (meta.south) -- (adv.north);
+    \draw (phys.south) -- (adv.north);
+    \draw (work.south) -- (adv.north);
+    \draw (adv) -- (plan);
+    \draw (plan) -- (idx);
+    \draw (idx) -- (lookup);
+    \draw (lookup) -- (cons);
+  \end{tikzpicture}
+  \caption{LakeIndex's derived index path. A lookup is advisory: its candidates are combined
+  with Iceberg planning and delete-file semantics by the consumer, and any incomplete result
+  falls back to a normal scan. Layout rewrites are optional maintenance actions, not this path.}
+  \label{fig:lakeindex-design}
+\end{figure}
+
+\paragraph{Identity and immutability.}
+A sidecar is identified by table UUID, data-file identity (path and size), field ID, index type
+and format/builder version. Names are never the identity, so a column rename does not change the
+meaning of existing metadata. An index artifact is immutable; a changed file produces a new
+identity rather than an in-place mutation. The registry records which file an artifact covers,
+which snapshot coverage exists, and whether an ingest is current. Sidecars live outside the
+table's data namespace and are not listed as Iceberg data files.
+
+\paragraph{Index kinds.}
+The metadata tier contains per-file row-block bounds (\texttt{range-blocks}), chunk byte spans
+(\texttt{xray}), equality filters (\texttt{bloom-blocks}) and column summaries
+(\texttt{synopsis}). A range block records a conservative lower and upper bound for a row
+range. An xray span records byte offsets for a column chunk or page span. A bloom block may
+exclude values that are definitely absent, but a positive result proves nothing. A synopsis is
+a bounded summary, not a result set. The binary format carries a version and checksum. Missing,
+corrupt, unknown-version or identity-mismatched content is not a proof of irrelevance.
+
+\paragraph{Planning and ingestion.}
+The advisor is deterministic and contains no machine learning. Its default plan recommends
+sidecar indexes and writer/reader guidance. A policy sets budgets and thresholds; rewrites are
+enabled only by an explicit policy flag. The ingester walks new or changed Iceberg files,
+bounded in parallelism and time, and writes only LakeIndex-prefixed artifacts plus registry
+rows. It never commits, rewrites or deletes Iceberg data files. Unchanged files are skipped on a
+rerun. Failure on one file is isolated and leaves that file without coverage, which is a
+fallback condition rather than an error that removes rows.
+
+\paragraph{Lookup semantics.}
+A lookup request names a table, snapshot and predicate over field IDs. The planner combines
+available artifacts conservatively. Conjunctions narrow candidates; disjunctions take the union
+of candidates; an \texttt{IN} list is handled as a union. If a needed field is unindexed, an
+artifact is absent or a result would be truncated, the response marks the affected coverage as
+incomplete and records a fallback. A truncated result is a \emph{prefix}, not a safe complete
+candidate set: a consumer must fall back rather than treat it as authoritative. A default
+maximum candidate count bounds response size. Branch and tag snapshots resolve membership
+read-only from the catalog when inventory has not walked them. Unknown snapshots are not treated
+as empty.
+
+\paragraph{Protocol and reference adapter.}
+The engine-neutral protocol exposes a lookup request, a synopsis request and a status request.
+The optional HTTP service bounds request size, threads and timeouts, supports an optional bearer
+token, and logs predicate shape and a hash rather than literals. Probe and session identifiers
+are bounded labels. The reference adapter reads snapshot membership and file IO from the
+catalog, scans only candidate files and row ranges through Parquet's filtered reader, evaluates
+the predicate, and compares row count and a SHA-256 digest with a full scan. On truncation,
+unknown paths or delete files it fails closed to a full scan. This proves the protocol can be
+consumed correctly; it does not make the adapter a stock query engine.
+
+\paragraph{What is not claimed.}
+No Trino plugin, DuckDB extension or Velox native connector is implemented. Sidecars are not
+consumed by stock Trino merely because the lookup service exists. The lookup service does not
+replace Iceberg authorization or delete-file handling. A candidate reduction is not a
+query-latency claim, and a local object store does not measure network RTT.

@@ -29,8 +29,8 @@ if ! "$PY" "$VIDEO_DIR/style.py" voice > "$LOG_DIR/voice.log" 2>&1; then
   echo "narration generation failed"; tail -15 "$LOG_DIR/voice.log"; exit 1
 fi
 
-files=(s1_hook s2_parquet s3_iceberg s4_funnel s5_lakeindex s6_evaluation s7_takeaways)
-classes=(Scene1Hook Scene2Parquet Scene3Iceberg Scene4Funnel Scene5LakeIndex Scene6Evaluation Scene7Takeaways)
+files=(s1_hook s2_parquet s3_iceberg s4_funnel s5_lakeindex s6_lookup s6_evaluation s7_takeaways)
+classes=(Scene1Hook Scene2Parquet Scene3Iceberg Scene4Funnel Scene5LakeIndex Scene6Lookup Scene6Evaluation Scene7Takeaways)
 if [[ "$mode" == "ql" ]]; then
   quality=(-ql)
 else

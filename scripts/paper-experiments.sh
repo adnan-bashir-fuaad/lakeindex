@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Phase R paper experiments (PLAN R3-R4): layout preparation, SF1 pilot scans, G4 factor sweep,
-# writer study, and the generated paper/data/numbers.tex.
+# writer study, and the generated evidence/numbers.tex.
 #
 # Preconditions: infra up (`make infra-up`), Polaris bootstrapped (`make bootstrap`),
 # SF1 seeded (`make bench-seed`). Spark (layout prep) and the measurement driver never run at the
@@ -14,7 +14,7 @@
 #   paper/data/pilot-summary.csv      (pilot scans: 2 layouts x 3 predicates x L0-L3)
 #   paper/data/sweep-summary.csv      (factor sweep: layouts x 7 predicates x L1-L3)
 #   paper/data/writer-study.csv       (Trino vs Spark writer page-index presence/size)
-#   paper/data/numbers.tex            (generated \newcommand macros from the CSVs)
+#   evidence/numbers.tex            (generated \newcommand macros from the CSVs)
 set -euo pipefail
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -105,9 +105,9 @@ TRINO_RAW_DIR="$RAW_DIR/trino"
   --out $TRINO_RAW_DIR --reps 5 --tag trino-reference-$STAMP"
 cp "$TRINO_RAW_DIR/trino-reference.csv" paper/data/trino-reference.csv
 
-echo "== [7/7] generate paper/data/numbers.tex"
-"$SBT" -batch "research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data"
+echo "== [7/7] generate evidence/numbers.tex"
+"$SBT" -batch "research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data --evidence evidence"
 
 echo "== done"
 echo "raw:     $RAW_DIR"
-echo "summary: $SUMMARY_CSV, $SWEEP_CSV, $WRITER_CSV, paper/data/trino-reference.csv, paper/data/numbers.tex"
+echo "summary: $SUMMARY_CSV, $SWEEP_CSV, $WRITER_CSV, paper/data/trino-reference.csv, evidence/numbers.tex"

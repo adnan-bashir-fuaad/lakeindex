@@ -213,7 +213,7 @@ Packaging (Phase P): `make package` builds the Spark assembly JAR and Spark-free
   checklist in `PLAN.md` Phase R-slides (D42: TeX Live, not the brief's Tectonic assumption).
   Theme in `presentation/preamble/theme.tex`, shared TikZ styles in
   `presentation/preamble/tikz-styles.tex`; speaker notes on every frame; numbers only via
-  `paper/data/numbers.tex`; `make slides-lint` must stay green.
+  `evidence/numbers.tex`; `make slides-lint` must stay green.
 - Slide diagrams (Phase F): all rules for arrows/nodes/spacing/fonts/labels/scaling/overlays,
   the shared vocabulary styles and `\debugdiagramstrue` mode are in
   `presentation/README.md` "Diagram rules"; the single style source is

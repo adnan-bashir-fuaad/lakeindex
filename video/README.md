@@ -10,11 +10,11 @@ needed because every label uses `Text`/`Paragraph` only.
 
 ## Files
 
-- `storyboard.md` — seven scenes, messages, visuals, target seconds and claim support.
+- `storyboard.md` — eight scenes, messages, visuals, target seconds and claim support.
 - `narration.md` — beat-tagged spoken text with target and measured durations.
 - `style.py` — shared palette, fonts, type scale, fixed arrows, layout assertions, narration
-  generation, and `load_numbers()` (reads `paper/data/numbers.tex`).
-- `scenes/` — one Manim scene per file (`Scene1Hook` … `Scene7Takeaways`).
+  generation, and `load_numbers()` (reads `evidence/numbers.json`).
+- `scenes/` — one Manim scene per file (`Scene1Hook` … `Scene8Takeaways`; the lookup scene is `s6_lookup.py`).
 - `render.sh` — render and concatenate either the low-quality preview or the 1080p30 final.
 
 ## Setup
@@ -44,10 +44,10 @@ key moments, so overlapping labels or off-frame groups stop the render.
 
 ## Content rules
 
-- Measured figures appear only in scene 6 and are loaded from `paper/data/numbers.tex`; the
+- Measured figures appear in the evaluation scene and are loaded from `evidence/numbers.json`; the
   claims ledger is `paper/CLAIMS.md`. Teaching diagrams are labelled "Toy example".
 - Set `RESULTS_PENDING = True` in `style.py` (or run with `LAKEINDEX_RESULTS_PENDING=1`) to
-  replace scene 6's measured panels with a "RESULTS PENDING" card and use the pending narration
+  replace the evaluation scene's measured panels with a "RESULTS PENDING" card and use the pending narration
   beat. No measured numbers are shown.
 - Render outputs, generated audio, logs, virtual environments and caches are ignored by git.
 - Python is allowed only inside `video/`; this directory is outside the sbt build.

@@ -28,7 +28,17 @@ Trino documents \texttt{parquet.use-column-index} and wires it into its Iceberg 
 \cite{iceberg-parquet-1120-src}. Iceberg's Spark procedures support sort, z-order and Hilbert
 clustering~\cite{iceberg-spark-procedures}.
 
+\emph{Derived and sidecar indexes.} Lakehouse systems also place skipping metadata outside the
+data file. FloeScan is described in vendor and talk material as a service that indexes newly
+ingested files for fine-grained skipping~\cite{floescan-cmu-talk,floescan-talk-notes,floe-dev-update-q2-2026};
+we treat those descriptions as design motivation, not as a public specification or measured
+comparison. Puffin provides a container for auxiliary Iceberg metadata but does not by itself
+define a reader contract for custom index types~\cite{iceberg-puffin}. The gap is not the idea
+of a sidecar; it is a conservative, protocol-level contract whose incomplete answers cannot
+remove rows, evaluated separately from stock engines.
+
 \paragraph{Gap.} No public measurement establishes how much additional data page-level pruning
 skips beyond Iceberg file-level plus Parquet row-group pruning on Iceberg tables---as a
-function of layout, sizing and selectivity---nor its net cost after index bytes; our gated
-measurement study closes that gap.
+function of layout, sizing and selectivity---nor its net cost after index bytes. We measure that
+baseline and then evaluate a derived layer that does not depend on the writer or a modified
+reader, while keeping the two evidence claims separate.

@@ -6,7 +6,7 @@ or data lakes). Format: Beamer 16:9, ~45–50 minutes, 55 main content slides pl
 Running example throughout: a small `orders` table with columns `order_id`, `order_date`,
 `amount`, and the query `WHERE order_date BETWEEN '2026-01-04' AND '2026-01-06'`. All toy
 examples are labeled **"Toy example — not a measurement"**; every measured number comes from
-`paper/data/numbers.tex` macros generated from `paper/data/*.csv`.
+`evidence/numbers.tex` macros generated from `paper/data/*.csv`.
 
 ## Tooling check (S1)
 
@@ -30,8 +30,8 @@ examples are labeled **"Toy example — not a measurement"**; every measured num
 | Section 3 — Files vs Iceberg | 16–23 (8) | 7.25 |
 | Section 4 — The pruning ladder | 24–31 (8) | 7.75 |
 | Section 5 — Question and approach | 32–38 (7) | 6.75 |
-| Section 6 — LakeIndex in plain words | 39–43 (5) | 4.0 |
-| Section 7 — Results | 44–52 (9) | 7.75 |
+| Section 6 — LakeIndex is index-first | 39–44 (6) | 5.5 |
+| Section 7 — Results and system evidence | 45–55 (11) | 9.5 |
 | Section 8 — Takeaways | 53–56 (4) | 2.5 |
 | **Total main deck** | **56 frames (55 content + title)** | **49.5 min** |
 
@@ -86,9 +86,9 @@ pgfplots reading a committed `paper/data/*.csv`.
 | 38 | 5 | Recap: Section 5 | Page indexes can skip pages, but cost index bytes and need correctness/accounting gates to trust the numbers | Mini page-index diagram | none | 0.5 | no |
 | 39 | 6 | Where we are: what LakeIndex is | LakeIndex is a storage optimization layer: join metadata, layout and workload, recommend changes, apply safely; not a database, SQL engine, catalog or file format | Architecture diagram (sync, workload, advisor, maintenance, benchmark) | Analogy: a linter/optimizer for table layout; limit: it does not execute queries and does not replace engines | 1.0 | no |
 | 40 | 6 | The advisor: which sort order is worth it? | The advisor combines Iceberg metadata, Parquet layout and workload evidence in an explainable cost model with policy thresholds; no ML | Inputs → advisor → plan diagram | none | 0.75 | no |
-| 41 | 6 | Safe rewrite: invariants software engineers recognize | Never change query results; never delete live files; plan then apply; record and verify the source snapshot; preserve deletes, partitions, schema and sort order | Plan/apply state machine with CAS commit | Analogy: immutable snapshots + compare-and-swap + idempotence + referential integrity; limit: these are guarantees the code enforces with tests, not automatic database properties | 1.0 | no |
+| 41 | 6 | Rewrites remain behind a policy gate | Manual and dry-run by default; plan against a snapshot, verify before commit, never delete live files, preserve deletes, partitions, schema and sort order | Rewrite invariants list | Analogy: immutable snapshots + compare-and-swap + idempotence + referential integrity; limit: these are guarantees the code enforces with tests, not automatic database properties | 1.0 | no |
 | 42 | 6 | Benchmark pipeline: proving it end to end | A staged evaluation measures before/after with paired queries and a result-equivalence gate within a bounded deadline | Staged pipeline timeline | none | 0.75 | no |
-| 43 | 6 | Recap: Section 6 | LakeIndex turns analysis into a reviewed plan and applies it safely, guarded by engineering invariants | Mini architecture diagram | none | 0.5 | no |
+| 43 | 6 | Recap: Section 6 | LakeIndex derives an index, serves a conservative candidate set and leaves the normal scan as fallback | Mini architecture diagram | none | 0.5 | no |
 | 44 | 7 | Where we are: what we measured | TPC-H SF1 lineitem (\SweepTableRows{} rows), SF10 metadata-only, and NYC TLC taxi (\TaxiRows{} rows), across layouts and predicates | Dataset/method overview table | none | 0.75 | no |
 | 45 | 7 | RQ1a: a point lookup on sorted SF1 | Page pruning drops pages 36→1, rows decoded 701,235→20,000 and bytes 6,806→5,172 (−24.0%); index bytes 916 | Paper F3 funnel (`paper/figures/f3_funnel.tex`) | none | 1.0 | yes |
 | 46 | 7 | RQ1b: selectivity decides the sign of the bytes | At 1% bytes fall (6,806→5,390); at 10% L3 costs more (6,806→7,529); at 50% more still (39,752→41,915); rows still fall | CSV chart from `paper/data/fig-sweep-sorted.csv` (F4 style) | none | 1.0 | yes |
@@ -143,7 +143,7 @@ compiling and linking correctly; its glossary is excluded from first-use lint ch
 
 ## Source and verification notes
 
-- Measured numbers are macros only: `paper/data/numbers.tex` (regenerated from committed CSV
+- Measured numbers are macros only: `evidence/numbers.tex` (regenerated from committed CSV
   summaries). No hand-typed measured digits on slides or in notes.
 - Technical statements about Parquet/Iceberg/Trino/Spark/Polaris trace to `paper/CLAIMS.md`
   rows, `paper/refs.bib` verified entries or official docs; slide-specific claims and analogies

@@ -1,10 +1,14 @@
 # Results summary — Gate G4 (2026-12-16)
 
+> Scope update (2026-12-21): these page-index results are retained as baseline evidence in the
+> expanded system paper. The system design and evaluation are in `paper/sections/design.tex`,
+> `system-evaluation.tex` and `evidence/CLAIMS.md`.
+
 **Data**: TPC-H SF1 `lineitem` (6,001,215 rows, ~145 MiB). Unsorted layout: `bench_base.lineitem`
 (15 files, Trino-written). Sorted/clustered layouts: Spark/Iceberg 1.12.0 rewrites in the `paper`
 namespace (9 files unless noted). Machine: MacBook Air M5, AC power, no thermal warnings; local
 RustFS (no object-store network latency). Every number below is a value in
-`paper/data/{pilot-summary,sweep-summary,writer-study}.csv`; `paper/data/numbers.tex` (74
+`paper/data/{pilot-summary,sweep-summary,writer-study}.csv`; `evidence/numbers.tex` (74
 generated macros) carries them into LaTeX. Gates: `correctness_ok` and `accounting_ok` are true
 on all 24 pilot rows and all 147 sweep rows.
 
@@ -143,4 +147,5 @@ This is an Experiment/Analysis/Benchmark-style paper, not a "material net gains 
 regular paper: the honest core is the measured boundary between where page indexes pay and where
 they cost.
 
-**Awaiting user approval of the thesis before any paper body (PLAN R4.3).**
+The expanded system-paper thesis (D71) is proposed and awaiting user approval; this page-index
+summary remains the baseline-evidence half of that paper.

@@ -9,7 +9,7 @@
         \node[liPruned, text width=0.92\linewidth, align=left]
           {\textbf{Do}\\[1mm]
            \textbullet\ Emit page indexes by default (writers).\\
-           \textbullet\ Sort frequently filtered columns.\\
+           \textbullet\ Build derived indexes before rewriting; rewrite only when policy and evidence justify it.\\
            \textbullet\ Keep default page geometry unless you measure otherwise.\\
            \textbullet\ Expect decode savings even when bytes do not fall.};
       \end{tikzpicture}
@@ -21,7 +21,8 @@
            \textbullet\ Byte wins at 10\%+ selectivity on SF1-sized files.\\
            \textbullet\ Byte wins on uncorrelated columns.\\
            \textbullet\ Any page pruning where the writer omits the page index.\\
-           \textbullet\ Free savings: index bytes are paid on every opened file.};
+           \textbullet\ A stock engine to consume sidecars: the reference adapter is not a plugin.\\
+           \textbullet\ Free savings: sidecars and index bytes both cost.};
       \end{tikzpicture}
     \end{column}
   \end{columns}
@@ -48,11 +49,10 @@
     \begin{column}{0.48\textwidth}
       \textbf{Open gaps}\\[1mm]
       \begin{itemize}
-        \item Writer support: emit ColumnIndex/OffsetIndex by default.
-        \item Reader support: Iceberg's own Parquet reader is row-group-only.
-        \item Iceberg-side page summaries (RQ5 design; Puffin documents two blob types and no
-          custom-type rule).
-        \item More real datasets, versions and object stores.
+        \item A stock-engine adapter: Trino, DuckDB and Velox do not consume the protocol.
+        \item Object-store network latency: local RustFS is not a network measurement.
+        \item Production-scale tables and more writer versions.
+        \item In-file writer and reader support still decides the page-index baseline.
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
@@ -61,27 +61,25 @@
         \item Six-query TPC-H end-to-end suite.
         \item Measurement driver latency/CPU repetitions.
         \item Hilbert clustering vs z-order.
-        \item Object-store latency/bandwidth model.
-        \item Page bounds in planning metadata with a tested adapter.
+        \item Measured object-store latency and bandwidth.
+        \item An in-engine adapter and production-scale evaluation.
       \end{itemize}
     \end{column}
   \end{columns}
 
-  \note{Be explicit about what remains. Writer support is the first practical gap; reader
-  support is the second. RQ5 asks whether page bounds could be surfaced through Iceberg-side
-  metadata so planning can prune into byte ranges; Puffin documents two blob types and no
-  custom-type rule, so we present it only as design and do not claim an engine consumes it.
-  The next experiments are the declared gaps: full six-query TPC-H end-to-end, measurement driver latency
-  repetitions, Hilbert clustering, and an object-store latency model. Likely question: "Would
-  more page-level metadata in Iceberg help?" Potentially, but it needs a format rule and an
-  engine adapter before we can claim benefit. Timing: 0.5 min.}
+  \note{Be explicit about what remains. The derived layer exists and a reference adapter
+  consumes it, but no stock engine does. Object-store network latency is not measured, and
+  production-scale evidence is missing. Writer and reader support still decides the in-file
+  page-index baseline. The next experiments follow those gaps. Likely question: "Can Trino use
+  the sidecars?" Not yet: that needs an in-engine adapter, which is deliberately not claimed.
+  Timing: 0.5 min.}
 \end{frame}
 \fi
 
 \begin{frame}{Recap: Section 8}
-  \recapbox{Page indexes pay under stated conditions, and supporting them is mostly a
-  writer/reader engineering problem: emit the structures, sort what you filter, and report net
-  bytes alongside rows decoded.}
+  \recapbox{Page indexes pay under stated conditions. Derived indexes can help without a
+  rewrite, but only with a conservative fallback and a real consumer; no stock engine consumes
+  them yet.}
 
   \note{Close the loop: the technical result is conditional; the engineering punchline is
   concrete and actionable. If the audience remembers one thing, it should be the boundary:

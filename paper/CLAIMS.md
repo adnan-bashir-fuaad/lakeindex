@@ -1,7 +1,7 @@
 # CLAIMS.md — claims ledger
 
 Every factual or numeric claim in the paper maps to its source: a row of a committed CSV in
-`paper/data/` (injected via `numbers.tex` macros) or a verified citation in `refs.bib`
+`paper/data/` (injected via `evidence/numbers.tex` macros) or a verified citation in `refs.bib`
 (`note = {verified <url> <date>}`). Row identifiers below name the CSV columns used to select
 the row.
 
@@ -37,7 +37,7 @@ the row.
 | 28 | RQ4: Trino end-to-end point/month/discount | 13,032,995→53,285 B (67.0→42.3 ms); 53,431 B; 3,099,278 B | `trino-reference.csv` (`Trino*` macros) |
 | 29 | Methodology threats: local RustFS; requests = read calls; planning I/O excluded | design facts | `REPRODUCE.md` Metric caveats; source `Accounting.scala`/`InputFiles.scala` |
 | 30 | Discussion: Firebolt vendor material | vendor blog claims | `firebolt-blog-pruning`, `firebolt-blog-late-materialization` |
-| 31 | Reproducibility: generated macros | 149 macros, deterministic | `numbers.tex`, `NumbersGenMain` (two runs byte-identical) |
+| 31 | Reproducibility: generated macros | 149 macros, deterministic | `evidence/numbers.tex`, `NumbersGenMain` (two runs byte-identical) |
 | 32 | SF1/SF10/taxi datasets, sources, terms | 2026-12-16 | `paper/DATASETS.md` |
 | 33 | Table 1: SF1 sorted L1/L3 bytes per predicate | point 6,806→5,172; 1% 6,806→5,390; 10% 6,806→7,529; 50% 39,752→41,915; correlated 555,449→108,829; conjunction 315,971→299,678 | `sweep-summary.csv` layout=sorted rows shipdate-point/1pct/10pct/50pct, receipt-1pct, conj-10pct-discount (same rows as claims 18–20) |
 | 34 | Table 1: L3 pages read and rows decoded per predicate | point 1 / 20,000; 1% 4 / 80,000; 10% 33 / 660,000; 50% 162 / 3,179,335; correlated 8 / 160,000; conjunction 66 / 660,000 | `sweep-summary.csv` same rows, L3-pages `pages_read`, `rows_decoded` (`SweepSortedPointPagesPages/Rows`, `SweepSortedTenPctPagesPages/Rows`, `SweepSortedFiftyPctPagesPages/Rows`, `SweepSortedConjPagesPages/Rows`) |
@@ -47,7 +47,7 @@ the row.
 | 38 | RQ3: rows decoded still fall at 10%/50% | 10%: 701,235→660,000; 50%: 3,990,636→3,179,335 | `sweep-summary.csv` sorted/shipdate-10pct and shipdate-50pct, L1-files vs L3-pages `rows_decoded` (`SweepSortedTenPctFilesRows`, `SweepSortedTenPctPagesRows`, `SweepSortedFiftyPctFilesRows`, `SweepSortedFiftyPctPagesRows`) |
 | 39 | Fig. 3 caption: file plan selects 1 file; 1 of 36 pages kept | 1; 1/36 | `pilot-summary.csv` sorted/shipdate-day L1-files `files_planned`, `pages_read`; L3-pages `pages_read` (`PilotSortedPointFilesPlanned`, `PilotSortedPointFilesPages`, `PilotSortedPointPagesPages`) |
 
-Every measured number in the paper is a macro in `paper/data/numbers.tex` produced by
+Every measured number in the paper is a macro in `evidence/numbers.tex` produced by
 `lakeindex.research.paper.NumbersGenMain` from the CSVs above. Literal digits that remain in
 the prose are configuration parameters (target file sizes, page-row limits, selectivity design
 points), dataset names (SF1/SF10), software versions, dates, and section/figure references.
@@ -59,7 +59,7 @@ cited. FloeScan/FloeDB is documented from public vendor/talk material (added 202
 
 The long explanatory talk (`presentation/OUTLINE.md`, `presentation/sections/`) teaches
 background with toy examples (labeled "Toy example — not a measurement") and one running
-example. It introduces no measured number that is not a `numbers.tex` macro. These rows map
+example. It introduces no measured number that is not a `evidence/numbers.tex` macro. These rows map
 the slide statements and analogies to the paper ledger, verified references or project docs.
 
 | # | Claim (slide) | Statement | Source |
@@ -108,4 +108,12 @@ the slide statements and analogies to the paper ledger, verified references or p
 | 39 | Linter/optimizer for table layout | Does not execute queries, replace catalog, or change data model | Architecture/CLAUDE.md |
 | 41 | Immutable snapshots + CAS + idempotence + referential integrity | Enforced by code/tests, not automatic database properties | CLAUDE.md §3 invariants |
 | 42 | Staging pipeline with a regression test | Maintenance-job benchmark, not a full database benchmark | PLAN Phase 7 design |
-| P18 | 44–56: Results, takeaways, thank-you, appendix | Every measured number on slides 44–50 and in recap boxes is a generated macro from the committed CSVs; no new measured claim is introduced beyond existing objects #1–#39. Slide 35/50 writer/reader status and Trino reference are existing claims #1–#7, #28. Appendix glossary defines terms already mapped in P1–P17; Q&A rows quote the same macros (`\SweepRows`, `\SweepPrl*`, `\SweepRg*`, `\SweepBigFile*`, `\SweepZorder*`) | `paper/data/numbers.tex`; existing claims #1–#39; `paper/CLAIMS.md` P1–P17 |
+| P18 | 44–56: Results, takeaways, thank-you, appendix | Every measured number on slides 44–50 and in recap boxes is a generated macro from the committed CSVs; no new measured claim is introduced beyond existing objects #1–#39. Slide 35/50 writer/reader status and Trino reference are existing claims #1–#7, #28. Appendix glossary defines terms already mapped in P1–P17; Q&A rows quote the same macros (`\SweepRows`, `\SweepPrl*`, `\SweepRg*`, `\SweepBigFile*`, `\SweepZorder*`) | `evidence/numbers.tex`; existing claims #1–#39; `paper/CLAIMS.md` P1–P17 |
+| S1 | System evaluation: adapter SF1 point bytes/rows/time | 68,638 vs 19,199,526 B; 20,000 vs 6,001,215 rows; 494 vs 1,212 ms | `evidence/measurements.csv` ids `adapter.sf1-unsorted.*` (from `bench/results/adapter-sf1-point.json`) |
+| S2 | System evaluation: adapter SF10 point | 116,514 vs 169,249,606 B; 40,000 vs 59,986,052 rows | `evidence/measurements.csv` ids `adapter.sf10-unsorted.*` |
+| S3 | System evaluation: adapter taxi pickup | 1,903,087 vs 44,569,781 B; 20,000 vs 5,972,150 rows | `evidence/measurements.csv` ids `adapter.taxi-sorted.*` |
+| S4 | System evaluation: wide fixture negative timing | 111,825 vs 1,008,364 B; 486 vs 111 ms | `evidence/measurements.csv` ids `adapter.wide-fixture.*` |
+| S5 | System evaluation: wide build cost | 387 artifacts; 300,519 B sidecars vs 3,545,188 B data; 155 ms | `evidence/measurements.csv` ids `build.wide.*` (from `wide-table-sensitivity.csv`) |
+| S6 | System evaluation: SF1 build/incremental | 90 artifacts; 5,840,212 B sidecars; 0 files on unchanged rerun | `evidence/measurements.csv` ids `build.sf1_sorted.*` |
+| S7 | System evaluation: agentic real datasets | six layouts; all gates true | `evidence/measurements.csv` ids `gates.agentic_real.*` |
+| S8 | System design/limitations: no engine adapter; network RTT unavailable; sensitivity modeled/injected | architecture §13 and profile labels | `ARCHITECTURE.md`, `Benchmark` report headers; no stock-engine claim |

@@ -48,6 +48,7 @@
   An \newterm{Iceberg} table is data files plus a metadata tree. A \newterm{snapshot} is an
   immutable record of which files make up the table at one point in time. It points to a
   \newterm{manifest list}, which points to \newterm{manifest} files, which list the data files.
+  A \newterm{partition} spec says how those files are grouped and is kept as metadata.
 
   \begin{center}
   \begin{tikzpicture}[liDiagram, node distance=7mm and 7mm]
@@ -223,7 +224,7 @@
   the table's current snapshot; it reads the manifest list and manifests; it compares the
   predicate with each file's bounds; only survivors are opened. For our toy data, f1 with dates
   01-01..01-02 is skipped, f2 is opened. This is the first rung of the pruning ladder we build
-  in Section 4. Analogy: build system index; limit: real planning also uses partitions, sort
+  in Section 4. Analogy: build system index; limit: real planning also uses \newterm{partition}s, sort
   orders and delete files. Likely question: "Does the catalog do the pruning?" No, the engine
   does; the catalog supplies metadata. Timing: 1.25 min.}
 \end{frame}

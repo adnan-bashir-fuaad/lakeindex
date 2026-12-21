@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 from manim import DOWN, RIGHT, UP, Arrow, Mobject, RoundedRectangle, Text, VGroup, config
 
 VIDEO_DIR = Path(__file__).resolve().parent
-NUMBERS_FILE = VIDEO_DIR.parent / "paper" / "data" / "numbers.tex"
+NUMBERS_FILE = VIDEO_DIR.parent / "evidence" / "numbers.json"
 NARRATION_FILE = VIDEO_DIR / "narration.md"
 AUDIO_DIR = VIDEO_DIR / "out" / "audio"
 
@@ -211,8 +212,7 @@ def load_numbers() -> dict[str, str]:
     """Read the committed measured macros; never hand-type a measured value."""
     if not NUMBERS_FILE.exists():
         raise FileNotFoundError(f"missing generated numbers file: {NUMBERS_FILE}")
-    text = NUMBERS_FILE.read_text(encoding="utf-8")
-    macros = dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{([^{}]*)\}", text))
+    macros = json.loads(NUMBERS_FILE.read_text(encoding="utf-8"))
     if not macros:
         raise ValueError(f"no number macros found in {NUMBERS_FILE}")
     return macros

@@ -24,9 +24,9 @@ finalized at Gate G5.
     the same rows).
 - **Writer study**: 5 deterministically sampled files per table through the Phase 3 Parquet
   inspector (presence and size of ColumnIndex/OffsetIndex).
-- **Numbers generator**: `lakeindex.research.paper.NumbersGenMain` writes
-  `paper/data/numbers.tex` (134 `\newcommand` macros) from the committed CSVs (pilot, sweep,
-  writer study, Trino reference, SF10 metadata potential, taxi sweep).
+- **Numbers generator**: `lakeindex.research.paper.NumbersGenMain` writes generated
+  `evidence/numbers.tex` and `evidence/numbers.json` from the committed CSVs and measured
+  evidence rows.
 - **Stock-Trino reference**: 1 warm-up + 5 measured reps per (table, predicate) with the table
   order alternated, recording wall time and trino-jdbc `physicalInputBytes` / processed rows.
 
@@ -71,8 +71,8 @@ Steps (sequential; Spark prep and the measurement driver never run concurrently 
    unsorted=iceberg.bench_base.lineitem,sorted=iceberg.paper.lineitem_sorted --reps 5 ...` —
    stock-Trino 484 end-to-end reference (1 warm-up + 5 measured reps per table/query, table
    order alternated; elapsed and `physicalInputBytes` from the trino-jdbc progress monitor).
-7. `research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data` — regenerate
-   `numbers.tex` (deterministic: re-running reproduces the file byte-for-byte).
+7. `research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data --evidence evidence` — regenerate
+   `evidence/numbers.tex` (deterministic: re-running reproduces the file byte-for-byte).
 
 Overrides (environment): `UNSORTED_TABLE`, `SORTED_NAMESPACE`, `SORT_COLUMN`, `SAMPLE_FILES`,
 `TARGET_FILE_SIZE`, `BIG_FILE_SIZE`.
@@ -129,7 +129,7 @@ order (recorded in the results summary).
 | `paper/data/trino-reference.csv` | yes | 30 rows: 2 layouts × 3 predicates × 5 reps (Trino 484) |
 | `paper/data/sf10-metadata-potential.csv` | yes | 14 rows: 2 layouts × 7 predicates (metadata-only estimates) |
 | `paper/data/taxi-sweep.csv` | yes | 42 rows: NYC TLC Yellow Taxi 2024-01+02, 2 layouts × 7 predicates × L1–L3 |
-| `paper/data/numbers.tex` | yes | generated LaTeX macros (never hand-typed) |
+| `evidence/numbers.tex` | yes | generated LaTeX macros (never hand-typed) |
 | `paper/DATASETS.md` | yes | verified sources and license findings (D39) |
 | `paper/results-summary.md` | yes | Gate G4 one-page results summary + proposed thesis |
 | `paper/data/raw/paper-experiments-<stamp>/` | no | `scans.csv`, `sweep.csv`, `trino/`, metadata JSONs |
@@ -173,7 +173,7 @@ order (recorded in the results summary).
 
 - Commands: `make paper-experiments` (SF1 pilot + factor sweep + writer study + Trino
   reference + numbers.tex), `make paper-sf10`, `make paper-taxi`, `make paper`, `make slides`.
-- Outputs: the committed CSV summaries and generated `numbers.tex` listed above; raw outputs
+- Outputs: the committed CSV summaries and generated `evidence/numbers.tex` listed above; raw outputs
   stay under gitignored `paper/data/raw/`.
 - Artifact-link placeholder (to be replaced with the archival repository URL at submission;
   PVLDB v20 requires the link at initial submission, CIDR 2028 call pending):

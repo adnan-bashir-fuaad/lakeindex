@@ -1,20 +1,24 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-We asked when Parquet page indexes help Apache Iceberg and answered it with a gated
-I/O-accounting measurement driver, a factor sweep on TPC-H SF1 and SF10, and the NYC TLC taxi dataset.
-Page-level pruning cuts rows decoded by up to \SweepSortedPointRowsReducedPct\% and bytes by
-\SweepSortedPointSavedPct--\SweepReceiptSavedPct\% for selective or correlated predicates on
-sorted or time-ordered files whose writers emit page indexes; but the byte-level net benefit
-turns negative at 10\% or higher selectivity on SF1, on uncorrelated columns, and wherever
-page indexes are absent. Writer support is the first obstacle: Trino 484 writes no page indexes
-while Spark/Iceberg writes them on every chunk, and stock Trino 484 already page-prunes on
-Spark-written files but not on Trino-written ones, which carry no page index. Emitting page
-indexes by default, sorting filtered columns, and keeping default page geometry are the
-practical levers.
+We asked whether fine-grained skipping can be made available on Apache Iceberg without rewriting
+data or changing the query engine. The page-index study shows why the answer cannot rest on
+layout alone: page indexes cut decoded rows on selective predicates in sorted or time-ordered
+files, but their byte benefit is conditional on selectivity, layout and writer support. Trino
+484 writes no page indexes; Spark/Iceberg writes them on every sampled chunk. A stock reader is
+only as good as the index it was given.
+
+LakeIndex adds a derived layer instead. Immutable sidecars are keyed by table and file identity,
+a conservative lookup returns candidates with explicit coverage, fallback and truncation, and a
+reference adapter scans those candidates and verifies the result against a full scan. The
+system checks show that this path works across the tested tables and that it remains
+conservative on missing indexes, truncation, unknown snapshots and schema evolution. They also
+show its cost: the wide fixture saves bytes but not time, object-store network latency is not
+measured, and no Trino or Spark integration exists. Derived indexes are useful where they stay
+conservative and cheap; layout remains part of the answer.
 
 \paragraph{Reproducibility.} All numbers in this paper are generated from committed CSV
-summaries in \path{paper/data/} through \path{paper/data/numbers.tex}; the experiment
-measurement driver is the Scala module \texttt{lakeindex-research}, driven by \texttt{make paper-experiments},
-\texttt{make paper-sf10} and \texttt{make paper-taxi}, with exact commands, runtimes and disk use
-in \path{REPRODUCE.md}. The artifact link is a placeholder to be filled at submission.
+summaries in \path{paper/data/} and measured evidence rows in \path{evidence/} through
+\path{evidence/numbers.tex}; the experiment measurement driver is the Scala module
+\texttt{lakeindex-research}, and the system profiles are the benchmark and adapter commands
+described in \path{REPRODUCE.md}. The artifact link is a placeholder to be filled at submission.

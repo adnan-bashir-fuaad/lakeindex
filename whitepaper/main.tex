@@ -26,12 +26,11 @@
 \definecolor{liLightCost}{HTML}{FCE4D6}
 \input{../presentation/preamble/tikz-styles.tex}
 
-% Generated numeric macros (paper/data/numbers.tex). Measured values come only from here.
+% Generated numeric macros (evidence/numbers.tex). Measured values come only from here.
 \providecommand{\datadir}{../paper/data}
-\input{../paper/data/numbers}
+\input{../evidence/numbers}
 
-\title{Parquet Page Indexes on Apache Iceberg:\\
-When Layout Makes Them Pay}
+\title{LakeIndex: Index-First Skipping for Apache Iceberg}
 \author{LakeIndex project}
 \date{December 2026}
 
@@ -40,137 +39,75 @@ When Layout Makes Them Pay}
 
 \section{Executive summary}
 
-Parquet page indexes can cut the bytes and rows a query reads from an Apache Iceberg table, but
-only when the data is laid out so that page-level value ranges separate the rows a query needs.
-On an unsorted table, every page can contain the queried value, so the index has nothing to
-eliminate. This white paper asks a practical question: does page-level indexing, used with
-Iceberg metadata, improve on what a typical Iceberg table already gives you? The short answer is
-conditional. Sorted layout matters more than the index itself, and the index has a cost that can
-exceed its benefit.
+Most lakehouse skipping stops at the file, or at a Parquet row group, or at a page index that
+the writer happened to emit and the reader happens to read. LakeIndex adds a derived index layer
+beside an Apache Iceberg table. It builds immutable sidecar indexes without rewriting data,
+serves conservative candidate files and row ranges over a small protocol, and can recommend a
+layout rewrite only when a policy explicitly asks for one.
 
-LakeIndex is a storage-layout layer that joins Iceberg metadata, Parquet physical layout and
-observed query workload. Its advisor chooses whether a sort or bin-pack rewrite is likely to pay,
-and its maintenance path writes ordinary Iceberg tables and Parquet files. No custom file format
-or query-engine patch is required.
+The claim is deliberately bounded. A sidecar is useful when it is cheap to build, correct in
+the presence of missing pieces, and actually consumed by something. Stock Trino does not consume
+LakeIndex's protocol. A first-party reference adapter does, so the protocol and the mechanism
+can be tested end to end. On the tested tables the lookup-driven reference scan read fewer
+bytes and decoded fewer rows than the same adapter's full scan. On a small wide-table fixture it
+read fewer bytes but ran more slowly, because fixed lookup work dominated. Those are local
+measurements, not a promise about Trino query latency.
 
-The evidence here comes from existing measurements on one laptop: TPC-H SF1 and a metadata-only
-SF10 check, the NYC taxi dataset, and a small writer study. For a selective point lookup on SF1,
-moving from a file-level read of a sorted layout to a page-level read reduced bytes fetched from
-\PilotSortedPointFilesBytes{} to \PilotSortedPointPagesBytes{} (about \SweepSortedPointSavedPct\%
-less) and rows decoded from \PilotSortedPointFilesRows{} to \PilotSortedPointPagesRows{}
-(\SweepSortedPointRowsReducedPct\% less). At 10\% selectivity the same comparison went from
-\SweepSortedTenPctFilesBytes{} to \SweepSortedTenPctPagesBytes{} bytes: the page-level read was
-larger. An uncorrelated predicate added index bytes with no data saved. End-to-end Trino timings
-followed the bytes in two cases and worsened in a third, so bytes are not a latency guarantee.
-Use page-friendly layout for selective, clustered filters, check that your writer emits page
-indexes and your engine reads them, and measure the whole query before committing to a rewrite.
+The in-file page index remains part of the picture. On sorted data, page pruning can remove
+most decoded rows for a selective predicate, but its byte benefit depends on selectivity,
+layout and writer support. Trino 484 writes no page indexes; Spark/Iceberg writes them on every
+sampled chunk. Layout is therefore still a lever, alongside derived indexes. LakeIndex treats
+it as an optional maintenance tool rather than the default path.
 
-\section{The problem: why scan cost and layout matter in lakehouses}
+\section{The problem}
 
-A lakehouse keeps analytical data in open table formats on object storage, so compute can be
-chosen independently of storage \cite{armbrust2021lakehouse}. That separation makes the scan the
-main unit of cost. A query reads bytes from object storage, then decodes and filters rows. When
-a table is large, most of the work is avoided by not reading data at all: partition values,
-file-level column statistics and, inside Parquet, row-group statistics decide which data files
-or row groups can be skipped. This is why table layout is a first-class performance decision,
-not an afterthought of file format.
+Iceberg metadata lets a planner skip whole files using column bounds. Parquet adds row-group
+statistics and optional page-level bounds. Both are useful, and neither is enough:
 
-Iceberg gives a query planner strong logical information about a table: snapshots, manifests,
-schemas, partition specs and column-level metrics for each data file \cite{iceberg-spec}. That
-information supports file-level pruning. Inside a selected file, Parquet stores small value
-ranges for each column chunk and row group. A reader can skip a row group whose minimum and
-maximum cannot match the predicate. The next level is the page: Parquet can store a column index
-and an offset index, which record the value range and location of each page inside a column
-chunk \cite{parquet-pageindex}. A reader with page-index support can fetch and decode only the
-pages whose ranges match.
+\begin{itemize}
+  \item A page index can only be used if the writer emitted it and the reader understands it.
+  \item A query engine is fixed software from the operator's point of view; a new storage
+    feature that requires modifying the engine is not deployable on its own.
+  \item Rewriting a table changes physical files and has to be planned, executed and
+    verified. It is not a reasonable default response to every missed scan.
+  \item Any metadata kept outside the table can be missing, stale or wrong for the requested
+    snapshot. Treating it as authoritative would lose rows.
+\end{itemize}
 
-The hierarchy is useful only when the ranges are selective. Consider a predicate on a date
-column. If rows were written in random date order, the minimum and maximum of almost every page
-will span the whole table; a predicate that matches a small slice of dates will overlap nearly
-every page. The reader still plans one file, still reads the page index, and still decodes most
-pages. Sorting the table by that date changes the geometry: page ranges become narrow and
-mostly disjoint, a point predicate touches one page, and the index can do real work. The index
-does not create that order. It records it.
+The opportunity is to build derived metadata after the fact and make its contract conservative.
+The hard part is not the lookup structure; it is the boundary between a useful hint and a
+correctness bug.
 
-The cost side matters too. Page indexes and offset indexes are bytes in the file and bytes to
-read. A query that touches a large fraction of pages may read the index and the footer without
-skipping enough data to pay for them. The effect depends on the predicate, the sort column, the
-row-group and page sizes, the file size, and whether the engine actually uses page indexes.
-A table can have a perfect page index and see no benefit because the engine ignores it; an
-engine can support page indexes while the writer never emits them. Add the question of which
-columns queries filter on and which columns the table is sorted by, and the decision becomes a
-workload question, not a file-format question.
-
-That is the gap LakeIndex is built around. A typical Iceberg setup already prunes at file and
-row-group level. Page-level pruning is an optional layout property. Whether to spend a rewrite
-on it depends on the queries a table actually receives.
-
-\section{Background: Iceberg metadata and Parquet layout}
-
-Figure~\ref{fig:hierarchy} shows the three levels in the read path. At level L1, Iceberg metadata
-and file-level statistics select data files. At L2, each selected Parquet file is opened and its
-row-group statistics decide which row groups to read. At L3, if the file carries page indexes and
-the reader supports them, page ranges decide which pages to fetch and decode. Each level removes
-work only when its value ranges are disjoint from the predicate. The levels also have different
-costs: skipping a file saves the whole file read; skipping a row group saves the columns and
-pages in that group; skipping a page saves one page of one column chunk, but the file footer and
-the page indexes may still be read.
-
-\begin{figure}[t]
-  \centering
-  \input{../paper/figures/f1_hierarchy.tex}
-  \caption{Iceberg and Parquet pruning levels. L1 skips data files using table metadata; L2
-  skips row groups inside a file; L3 skips pages using the Parquet page indexes when the writer
-  emitted them and the reader uses them.}
-  \label{fig:hierarchy}
-\end{figure}
-
-Parquet's page index is not a separate index file. It is metadata stored in the Parquet file,
-with a column index giving per-page min/max values (and null counts, where available) and an
-offset index giving page locations \cite{parquet-pageindex}. It is written by the Parquet writer,
-not added by the table format. This makes writer choice visible in the results. In the writer
-study summarised below, a sample of files written through Trino 484 had no page indexes in any of
-its sampled column chunks, while a sample written through Spark and Iceberg had both the column
-index and offset index in every sampled chunk. Support is uneven on the read side as well:
-DuckDB documents reading and writing the page index \cite{duckdb-parquet-overview}; Amazon
-Athena documents Parquet column indexing for Iceberg tables and recommends it for sorted,
-selective workloads \cite{athena-docs-colindex}; the Iceberg 1.12.0 Parquet reader itself reads
-at row-group granularity \cite{iceberg-parquet-1120-src}. Trino 484's Iceberg connector source
-wires column-index reading \cite{trino484src}, while the sampled Trino write path did not emit
-the index. The practical picture is therefore not ``Iceberg has page indexes'' or ``it does
-not'', but ``some writers emit them, some readers use them, and the benefit depends on the
-data''.
-
-Iceberg also defines Puffin, a sidecar metadata format, separately from Parquet files
-\cite{iceberg-puffin}. Puffin is relevant to future custom index artifacts, but this work does
-not use it: the experiments change only the layout of ordinary Parquet files. That choice keeps
-the comparison honest. Any gain comes from how stock readers use the files, not from a new reader
-or a proprietary structure.
-
-\section{What LakeIndex does: three kinds of knowledge}
+\section{What LakeIndex is}
 
 LakeIndex is not a database, SQL engine, catalog replacement or new data-file format. It sits
-beside a customer-owned Iceberg lakehouse and does three things: inspect the logical and
-physical state of tables, observe how they are queried, and propose safe layout changes. The
-design principle is to join three knowledge planes.
+beside an Iceberg lakehouse and joins four knowledge planes:
 
-The first plane is logical table state from Iceberg and the catalog: snapshots, schema and field
-IDs, partition specs, manifests, data and delete files, and file metrics. This is the authority
-for what exists. The second plane is physical layout from the Parquet files: row groups, column
-chunks, encodings, min/max and null statistics, whether page indexes are present, file sizes and
-the real locality of values. The third plane is observed workload from engine telemetry and SQL:
-which predicates and columns queries use, how often, and what the engine reports for bytes,
-rows and time. Each plane is useful alone; together they can answer whether a sort rewrite would
-make page pruning effective for the queries that actually run.
+\begin{enumerate}
+  \item \textbf{Iceberg table state}: snapshots, schemas and field IDs, partitions, manifests,
+    data and delete files, and file metrics. This is the authority for what exists.
+  \item \textbf{Parquet physical layout}: row groups, column chunks, encodings, statistics,
+    page indexes and real locality.
+  \item \textbf{Observed workload}: predicates, projections and bytes, with optional bounded
+    probe labels for agentic workloads.
+  \item \textbf{Derived index plane}: sidecar artifacts and a registry that records coverage,
+    identity and ingest state. It is rebuildable and never table state.
+\end{enumerate}
 
-Figure~\ref{fig:architecture} shows the flow. Metadata, physical layout and workload feed an
-advisor that is deterministic and policy-driven. It contains no machine learning and no
-table or column names hard-coded in the product. A policy file supplies thresholds and budgets:
-the minimum table size worth touching, the minimum expected file-pruning fraction, target file
-size, bytes and wall-clock budgets per run, and the number of observed workload windows over
-which a rewrite is expected to pay back. The advisor ranks candidate sort or bin-pack actions
-and can legitimately return ``no optimization''. The benchmark uses a separate policy with
-scaled-down thresholds so small TPC-H tables are eligible; the product logic is the same.
+Field identity is by ID, not by name. Sidecars are keyed by table UUID, data-file identity,
+field ID, index type and format/builder version. The ingester reads Iceberg metadata and new or
+changed files, writes only LakeIndex-owned artifacts and registry rows, and skips unchanged
+files on a rerun. It never commits, rewrites or deletes Iceberg data files.
+
+\paragraph{The lookup path.}
+The advisor is deterministic and contains no machine learning. Its default plan recommends
+sidecar indexes and writer/reader guidance. The ingester builds the metadata tier
+(\texttt{range-blocks}, \texttt{xray}, \texttt{synopsis}) and optionally equality filters
+(\texttt{bloom-blocks}). A lookup returns candidate files and row ranges together with
+\texttt{coverage}, \texttt{fallback} and \texttt{truncated}. An unindexed field, a missing or
+incompatible artifact, or a result that would exceed the response bound marks the answer
+incomplete. A truncated answer is not a complete candidate set; a consumer must fall back.
+Unknown snapshots are not treated as empty. Delete-file semantics still apply at read time.
 
 \begin{figure}[t]
   \centering
@@ -178,283 +115,124 @@ scaled-down thresholds so small TPC-H tables are eligible; the product logic is 
     \node[liIceberg] (meta) at (0,0) {Iceberg metadata};
     \node[liParquet] (phys) at (3.0,0) {Parquet layout};
     \node[liNeutral] (work) at (6.0,0) {Workload};
-    \node[liCost, text width=5.6cm] (adv) at (3.0,-1.1) {Advisor: policy-driven cost model};
-    \node[liNeutral, text width=5.6cm] (plan) at (3.0,-2.2) {Plan: source snapshot + field IDs};
-    \node[liPruned, text width=5.6cm] (rw) at (3.0,-3.3) {Safe rewrite: sort or bin-pack};
-    \node[liParquet, text width=5.6cm] (out) at (3.0,-4.4) {Ordinary Iceberg + Parquet};
+    \node[liCost, text width=6.4cm] (adv) at (3.0,-1.0) {Advisor: policy and deterministic cost model};
+    \node[liNeutral, text width=6.4cm] (plan) at (3.0,-2.0) {Plan: source snapshot, field IDs, actions};
+    \node[liPruned, text width=6.4cm] (idx) at (3.0,-3.0) {Sidecar registry and immutable artifacts};
+    \node[liParquet, text width=6.4cm] (lookup) at (3.0,-4.0) {Lookup: candidates, coverage, fallback};
+    \node[liNeutral, text width=6.4cm] (cons) at (3.0,-5.0) {Consumer or reference adapter; normal scan on fallback};
     \draw[liArrow] (meta.south) -- (adv.north);
     \draw[liArrow] (phys.south) -- (adv.north);
     \draw[liArrow] (work.south) -- (adv.north);
     \draw[liArrow] (adv) -- (plan);
-    \draw[liArrow] (plan) -- (rw);
-    \draw[liArrow] (rw) -- (out);
+    \draw[liArrow] (plan) -- (idx);
+    \draw[liArrow] (idx) -- (lookup);
+    \draw[liArrow] (lookup) -- (cons);
   \end{tikzpicture}
-  \caption{LakeIndex joins Iceberg metadata, Parquet layout and workload in a policy-driven
-  advisor. The result is an ordinary Iceberg table; the rewrite does not introduce a new file
-  format or require a custom engine reader.}
-  \label{fig:architecture}
+  \caption{The derived-index path. A rewrite is a separate, policy-gated maintenance action.}
 \end{figure}
 
-The advisor's output is an immutable plan, not a direct mutation. A plan records its exact
-source snapshot ID, the field IDs involved and the intended action. Before committing, the
-system verifies that the table still matches the snapshot the plan was built from. If the table
-changed incompatibly, it replans or fails safely; it does not blindly retry a non-idempotent
-commit. Rewrites go through Iceberg-supported data-file rewrite operations
-\cite{iceberg-spark-procedures}, preserving delete-file semantics, partition specs, schema IDs
-and sort-order metadata. Field identity is by ID, not by column name, so a rename does not
-silently change the plan's meaning. Old files are not removed immediately: a live snapshot,
-branch or tag may still reference them. The safety rules are deliberately conservative because
-a layout optimization that loses rows is worse than no optimization.
+\paragraph{The reference adapter.}
+\texttt{lakeindex-adapter} consumes the HTTP protocol, obtains snapshot membership and file IO
+from the catalog, scans candidate files and row ranges through Parquet's filtered reader, and
+compares row count and a SHA-256 digest with a full scan. It fails closed to a full scan on
+truncation, unknown candidate paths or delete files. It is a protocol consumer used to verify
+correctness and measure the mechanism. It is not a Trino plugin, DuckDB extension or Velox
+connector.
 
-The output is a normal Iceberg table containing normal Parquet files, now sorted or packed so
-that page ranges are more useful to the queries in the workload. That is the core bet: put the
-work in layout, and let existing engines benefit without loading custom code into them.
+\paragraph{What about rewrites?}
+\texttt{maintenance rewrite} is manual and dry-run by default. The advisor recommends a rewrite
+only when a policy sets \texttt{recommend\_rewrites} or \texttt{limited\_rewrites}. The TPC-H
+benchmark profile is the legacy opt-in. A rewrite produces ordinary Iceberg and Parquet files;
+it does not create a new file format.
 
-\section{How we evaluated}
+\paragraph{Operational limits.}
+The HTTP service bounds request size, threads and timeouts, supports an optional bearer token,
+and records predicate shape and a hash rather than literals. Probe and session identifiers are
+bounded labels. A token is never logged or echoed. If a service is unavailable or a sidecar is
+absent, the correct behaviour is a normal scan.
 
-The question is narrow: after sorting a table by a workload-relevant column, how much does a
-query read at file level (L1), row-group level (L2) and page level (L3), and what changes the
-answer? The measurements below use existing results; this white paper runs no new experiments.
+\section{The evidence}
 
-The main dataset is TPC-H SF1 lineitem with \SweepTableRows{} rows. A metadata-only check uses
-TPC-H SF10 with \SfTenUnsortedPointRows{} rows; it estimates what could be pruned from metadata
-and does not execute a scan. A third dataset is the NYC taxi table with \TaxiRows{} rows, which
-adds a real-world distribution. The writer study samples five files and \WriterTrinoChunks{}
-column chunks from each of two writers, Trino 484 and Spark with Iceberg.
+We keep two evidence sets separate because they answer different questions.
 
-The setup is one laptop running the catalog, query engine, maintenance job and a local
-S3-compatible object store in containers. The query engine is Trino 484; rewrites use Spark in
-local mode with Iceberg. For a given table and predicate, the same query is evaluated against an
-unsorted baseline and against a layout rewritten with a chosen sort order or packing. Before any
-performance comparison, result equivalence is checked: equal row count, exact equality on
-non-floating columns and a tolerance check on floating-point values. The reported quantities are
-bytes fetched, pages read, rows decoded and, for a smaller end-to-end reference set, Trino
-elapsed time. Bytes and rows come from the read accounting of the local measurement driver; requests are
-read calls, and planning I/O is excluded from the reported bytes \cite{trino484src}. These are
-single-machine measurements, not a model of a production cluster's network, cache, concurrency
-or cost.
+\paragraph{The in-file page index.}
+On sorted SF1, a point lookup falls from \PilotSortedPointFilesPages{} pages and
+\PilotSortedPointFilesRows{} rows decoded at file level to \PilotSortedPointPagesPages{} page and
+\PilotSortedPointPagesRows{} rows with the page index, a \SweepSortedPointSavedPct\% byte
+reduction. The benefit is conditional: at 10\% selectivity the page-level read was larger, and
+an uncorrelated predicate added index bytes without saving data. Trino 484 wrote no page indexes
+in the sampled files, while Spark/Iceberg wrote both index structures on every sampled chunk at
+\WriterIndexRatioMinPct--\WriterIndexRatioMaxPct\% of data bytes. Stock Trino already page-prunes
+Spark-written files. This evidence is from the paper's gated, single-laptop measurement driver.
 
-Three limits shape what can be concluded. First, a single laptop removes network variability and
-makes paired comparison practical, but it also removes the conditions that dominate real
-deployments. Second, TPC-H is synthetic and relatively small at SF1; SF10 is metadata-only, and
-taxi is one real dataset. Third, the numbers measure what a reader fetches under this measurement driver,
-not what every Iceberg engine will fetch. The findings are useful as a mechanism check and a
-decision guide, not as a universal performance claim.
-
-\section{Findings}
-
-\paragraph{Layout is what makes the index work.}
-On unsorted SF1, a point predicate read \PilotUnsortedPointBytes{} bytes and decoded
-\PilotUnsortedPointRows{} rows: no pruning at any level. After sorting by the predicate column,
-the file-level read (L1) still fetched \PilotSortedPointFilesBytes{} bytes and decoded
-\PilotSortedPointFilesRows{} rows across \PilotSortedPointFilesPages{} pages. The page-level read
-(L3) fetched \PilotSortedPointPagesBytes{} bytes and decoded \PilotSortedPointPagesRows{} rows
-from \PilotSortedPointPagesPages{} page. That is \SweepSortedPointSavedPct\% fewer bytes and
-\SweepSortedPointRowsReducedPct\% fewer rows. Most of the row reduction happens because the
-sorted layout makes page ranges narrow; the page index is the mechanism that lets the reader
-stop after one page. Figure~\ref{fig:funnel} shows the funnel.
-
-\begin{figure}[t]
-  \centering
-  \input{../paper/figures/f3_funnel.tex}
-  \caption{SF1 sorted point lookup: file-level (L1), row-group-level (L2) and page-level (L3)
-  reads. At this geometry L2 does not remove additional data; the gain appears at L3.}
-  \label{fig:funnel}
-\end{figure}
-
-The byte saving is much smaller than the row saving because a page read still pays fixed costs.
-Of the \PilotSortedPointPagesBytes{} L3 bytes, only \PilotSortedPointPagesDataBytes{} are data
-bytes; the column and offset indexes account for \PilotSortedPointPagesIndexBytes{} bytes and
-the file footer for \PilotSortedPointPagesFooterBytes{}. Index and footer are not removed by reading
-one page. This is the central trade-off: page pruning removes data pages, not file metadata.
-
-\begin{figure}[t]
-  \centering
-  \input{../paper/figures/f4_charts.tex}
-  \caption{SF1 sorted layout: bytes fetched at file level (L1) and page level (L3) across
-  selectivities. Page-level reads save bytes only at the selective end; in the middle of the
-  range the index and footer cost more than the skipped pages save.}
-  \label{fig:sweep}
-\end{figure}
-
-\paragraph{Selectivity decides the sign of the result.}
-Table~\ref{tab:sweep} lists the sorted-layout sweep. At 1\% selectivity, page-level reads fell
-from \SweepSortedOnePctFilesBytes{} to \SweepSortedOnePctPagesBytes{} bytes and touched
-\SweepSortedOnePctPagesPages{} pages, decoding \SweepSortedOnePctPagesRows{} rows. At 10\% the
-comparison reversed: \SweepSortedTenPctFilesBytes{} bytes at L1 against
-\SweepSortedTenPctPagesBytes{} at L3, with \SweepSortedTenPctPagesPages{} pages and
-\SweepSortedTenPctPagesRows{} rows decoded. At 50\%, L1 read \SweepSortedFiftyPctFilesBytes{}
-bytes and L3 read \SweepSortedFiftyPctPagesBytes{}; rows decoded still fell from
-\SweepSortedFiftyPctFilesRows{} to \SweepSortedFiftyPctPagesRows{}, but bytes rose. The reader
-skipped some data pages only to read more index and footer bytes; at that point the page index is
-a tax, not a saving. A predicate correlated with the sort column behaved like a very selective
-date range: a 1\% receipt predicate fell from \SweepReceiptFilesBytes{} to
-\SweepReceiptPagesBytes{} bytes (\SweepReceiptSavedPct\%), reading \SweepReceiptPagesPages{}
-pages and \SweepReceiptPagesRows{} rows.
+\paragraph{The derived layer.}
+Table~\ref{tab:adapter} shows the reference adapter's point lookup against its own full scan.
+All pairs returned the same row count and digest. Candidate bytes and decoded rows fall
+substantially, but the wide fixture's elapsed time rises, so a byte reduction is not a latency
+claim. The agentic profile ran across \AgenticRealDatasets{} real-dataset layouts (SF1, SF10 and
+taxi, sorted and unsorted) with every no-false-negative and workload gate passing on local
+RustFS. Builds are not free: the wide fixture produced \WideArtifacts{} artifacts totalling
+\WideSidecarBytes{}~B against a \WideFileBytes{}~B data file, and sorted SF1 produced
+\BuildSfOneArtifacts{} artifacts totalling \BuildSfOneSidecarBytes{}~B. An unchanged rerun
+indexed \BuildSfOneRerunFiles{} files.
 
 \begin{table}[t]
   \centering
-  \small
+  \caption{Reference-adapter point lookup versus the same adapter's full scan. Bytes and rows
+  are measured locally; this is not a stock-engine comparison.}
+  \label{tab:adapter}
   \begin{tabular}{lrrrr}
     \toprule
-    SF1 sorted predicate & L1 bytes & L3 bytes & L3 pages & L3 rows \\
+    Table & Lookup B & Full B & Lookup rows & Full rows \\
     \midrule
-    Ship-date point & \SweepSortedPointFilesBytes & \SweepSortedPointPagesBytes & \SweepSortedPointPagesPages & \SweepSortedPointPagesRows \\
-    Ship-date 1\% & \SweepSortedOnePctFilesBytes & \SweepSortedOnePctPagesBytes & \SweepSortedOnePctPagesPages & \SweepSortedOnePctPagesRows \\
-    Ship-date 10\% & \SweepSortedTenPctFilesBytes & \SweepSortedTenPctPagesBytes & \SweepSortedTenPctPagesPages & \SweepSortedTenPctPagesRows \\
-    Ship-date 50\% & \SweepSortedFiftyPctFilesBytes & \SweepSortedFiftyPctPagesBytes & \SweepSortedFiftyPctPagesPages & \SweepSortedFiftyPctPagesRows \\
-    Receipt (correlated) & \SweepReceiptFilesBytes & \SweepReceiptPagesBytes & \SweepReceiptPagesPages & \SweepReceiptPagesRows \\
-    Conjunction (two columns) & \SweepSortedConjFilesBytes & \SweepSortedConjPagesBytes & \SweepSortedConjPagesPages & \SweepSortedConjPagesRows \\
+    SF1 & \AdapterSfOneCandidateBytes & \AdapterSfOneBaselineBytes & \AdapterSfOneRows & \AdapterSfOneBaselineRows \\
+    SF10 & \AdapterSfTenCandidateBytes & \AdapterSfTenBaselineBytes & \AdapterSfTenRows & \AdapterSfTenBaselineRows \\
+    Taxi & \AdapterTaxiCandidateBytes & \AdapterTaxiBaselineBytes & \AdapterTaxiRows & \AdapterTaxiBaselineRows \\
+    Wide & \AdapterWideCandidateBytes & \AdapterWideBaselineBytes & \AdapterWideRows & \AdapterWideBaselineRows \\
     \bottomrule
   \end{tabular}
-  \caption{SF1 sorted layout: file-level (L1) versus page-level (L3) reads. Bytes fall at 1\%
-  and for a correlated predicate; they rise at 10\% and 50\% even though rows decoded fall.
-  Values are generated macros from \texttt{paper/data/numbers.tex}.}
-  \label{tab:sweep}
 \end{table}
 
-\paragraph{The sort key must match the query.}
-A conjunction on two columns exposed the same issue from the other direction. With a layout
-sorted for the first column, L1 read \SweepSortedConjFilesBytes{} bytes and L3 read
-\SweepSortedConjPagesBytes{}; a Z-order layout for the pair did far better at the conjunction,
-\SweepZorderConjFilesBytes{} bytes at L1 and \SweepZorderConjPagesBytes{} at L3. But the same
-Z-order layout was poor for a single-column point predicate: \SweepZorderPointFilesBytes{} bytes
-at L1 and \SweepZorderPointPagesBytes{} at L3, against \SweepSortedPointFilesBytes{} and
-\SweepSortedPointPagesBytes{} for the plain sort. Page indexing does not repair a layout that
-does not match the workload; choosing the layout is the bigger lever.
-
-\paragraph{Geometry changes the cost.}
-Smaller row groups let L2 do more work and leave less for L3. With 4 MiB row groups, the point
-predicate fetched \SweepRgFourMPointFilesBytes{} bytes at L1, \SweepRgFourMPointRgsBytes{} at L2
-and \SweepRgFourMPointPagesBytes{} at L3: most of the reduction was already visible at the row
-group. A 128 MiB file gave \SweepBigFilePointFilesBytes{} bytes at L1 and
-\SweepBigFilePointPagesBytes{} at L3, with \SweepBigFilePointPagesIndexBytes{} index bytes. Page
-row limits are not a free dial either: layouts with limits of 5,000 and 2,000 gave
-\SweepPrlFiveKPointPagesBytes{} and \SweepPrlTwoKPointPagesBytes{} bytes at L3 for the point
-predicate, against \SweepSortedPointPagesBytes{} in the default sorted layout, because smaller
-pages added index and footer overhead. The page index trades data-page bytes against metadata
-bytes, and the right size depends on the file geometry.
-
-\paragraph{End-to-end time does not simply follow bytes.}
-In the Trino reference set, the sorted point query fell from \TrinoUnsortedPointBytes{} to
-\TrinoSortedPointBytes{} bytes and from \TrinoUnsortedPointMedianMs{} ms to
-\TrinoSortedPointMedianMs{} ms. The month query fell from \TrinoUnsortedMonthBytes{} to
-\TrinoSortedMonthBytes{} bytes and from \TrinoUnsortedMonthMedianMs{} ms to
-\TrinoSortedMonthMedianMs{} ms. The discount query reduced bytes from \TrinoUnsortedDiscountBytes{}
-to \TrinoSortedDiscountBytes{} but had a higher median, \TrinoSortedDiscountMedianMs{} ms against
-\TrinoUnsortedDiscountMedianMs{} ms, while the sorted read decoded the same
-\TrinoSortedDiscountRows{} rows as the unsorted read. That
-last case is why a planner should not treat bytes as a latency proxy. Engine execution, sorting,
-projection and fixed costs can move the result, and the only credible test is the one the
-workload actually runs.
-
-\paragraph{What the writer and larger-data checks add.}
-The writer study found page indexes in \WriterSparkChunksWithColumnIndex{}/\WriterSparkChunks{}
-sampled Spark-Iceberg chunks but in \WriterTrinoChunksWithColumnIndex{}/\WriterTrinoChunks{}
-sampled Trino chunks. Where present, the indexes were \WriterIndexRatioMinPct\%--\WriterIndexRatioMaxPct\%
-of the data bytes in the sample. This means a sorted table may still lack page indexes if the
-writer does not emit them, and an engine may not use them if its reader does not support them.
-The metadata-only SF10 check points in a similar direction: a sorted point predicate kept
-\SfTenSortedPointPagesKept{} of \SfTenSortedPointPagesTotal{} pages and
-\SfTenSortedPointRowsKept{} of \SfTenSortedPointRowsTotal{} rows, with estimated bytes falling
-from \SfTenSortedPointBytesLOne{} to \SfTenSortedPointBytesLThree{}; the unsorted table planned
-\SfTenUnsortedPointFiles{} files and an estimated \SfTenUnsortedPointBytesLOne{} bytes with
-\SfTenUnsortedPointRows{} rows decoded. On the real taxi table, a sorted minute predicate fell
-from \TaxiSortedMinuteFilesBytes{} to \TaxiSortedMinutePagesBytes{} bytes and from
-\TaxiSortedMinuteFilesRows{} to \TaxiSortedMinutePagesRows{} rows; an unsorted minute predicate
-read \TaxiUnsortedMinuteFilesBytes{} bytes at L1 and \TaxiUnsortedMinutePagesBytes{} at L3. A
-broad 30-day window improved only from \TaxiSortedThirtyDaysFilesBytes{} to
-\TaxiSortedThirtyDaysPagesBytes{}, again showing that broad predicates leave little for pages
-to prune. These checks support the direction of the mechanism without turning it into a
-production forecast.
+Object-store network RTT is unavailable on the local store. Sensitivity rows are modeled from
+measured call counts; injected-delay runs are measured under an artificial delay. Neither is a
+production network measurement.
 
 \section{Practical guidance}
 
-The decision is not ``turn on page indexes''. It is ``will sorting this table by this column,
-for these queries, save more than the rewrite and the index cost''. The following checklist is
-a compact version of what the measurements and LakeIndex's policy model suggest.
-
-\paragraph{A short checklist.}
 \begin{enumerate}
-  \item \textbf{Are the important filters selective?} If most queries read a large fraction of
-  the table, neither sorting nor page pruning has much to remove. The 10\% and 50\% SF1 rows in
-  Table~\ref{tab:sweep} are the warning.
-  \item \textbf{Do the filter values cluster in a column you can sort by?} A selective point or
-  narrow range on the sort column benefits. A predicate on an unrelated column does not; in the
-  uncorrelated case the index cost can appear without a data saving.
-  \item \textbf{Is the workload dominated by one column or by conjunctions?} A plain sort helps
-  one column; a multi-column layout such as Z-order helped the conjunction in the SF1 sweep but
-  hurt the single-column point query. Do not choose a layout from a query you do not run.
-  \item \textbf{Does your writer emit page indexes and your reader use them?} The writer sample
-  found indexes with Spark-Iceberg and not with Trino. DuckDB and Athena document page-index
-  support; the Iceberg Parquet reader and the Trino sample differ in where page-level support is
-  wired. Confirm both ends before expecting L3 gains.
-  \item \textbf{Is the table large enough to amortize a rewrite?} Sorting rewrites data and
-  consumes I/O and CPU. Small tables may not repay it even if the index works; a policy should
-  return ``no optimization'' when the expected pruning fraction or table size is too low.
-  \item \textbf{Are page and row-group sizes left near their tested defaults?} Smaller pages or
-  larger files change the metadata-to-data ratio. The 5,000 and 2,000 page-row limits and the
-  128 MiB file both raised index or footer costs in the measurements. Change geometry only with
-  a measured reason.
-  \item \textbf{Will you compare end to end, with result equivalence?} Check row counts and
-  values first, then bytes, rows and elapsed time over repeated runs. The discount query is the
-  reminder: fewer bytes did not mean lower median time.
-  \item \textbf{Can the change be reversed safely?} Keep the source snapshot, do not clean up
-  rewritten files immediately, and preserve delete files, partition specs, schema IDs and
-  sort-order metadata. The plan should be tied to the snapshot it was built from.
+  \item Start with observed predicates and projections, not a schema guess.
+  \item Check whether the writer emits page indexes and whether the reader consumes them. If
+    stock readers already prune enough, do not add infrastructure.
+  \item Build sidecar indexes rather than rewriting by default. Read coverage, fallback and
+    truncation, and treat an incomplete answer as a normal scan.
+  \item Use a rewrite only when layout evidence, a policy budget and a payback window justify
+    it. Sort or cluster the columns queries actually filter. Keep the old snapshot until the new
+    layout has been observed through a workload cycle.
+  \item Verify results and measure the whole query. Bytes, decoded rows and elapsed time are
+    different quantities.
 \end{enumerate}
 
-\paragraph{When it helps, and when it does not.}
-It helps when queries are selective, the predicate column is the sort key (or strongly correlated
-with it), the data is large enough that skipping pages matters, and the engine reads page
-indexes. The SF1 point, receipt and taxi minute results show that shape. It does not help, and
-may cost bytes or time, when predicates are broad, when the filter column is unrelated to the
-sort order, when the table is small, when the writer omits the index, or when the engine ignores
-it. The mechanism is a layout effect first and an index effect second.
+A useful first deployment is therefore read-mostly: build sidecars for new snapshots, serve
+lookups to a reference or application consumer, and compare candidate reductions and fallback
+rates. Add a policy-gated rewrite only where the measurements show layout is the bottleneck.
 
-\paragraph{A practical workflow.}
-Start from observed queries, not from a schema guess. Identify the predicates that dominate
-bytes and frequency. Check the table's current clustering and whether page indexes exist. If a
-selective, correlated predicate points to one sort column and the table is large enough, plan a
-sort rewrite and estimate savings at L1 and L3 before committing. Use a policy with explicit
-budgets and a payback window; let the advisor say no. Write an ordinary Iceberg table, verify
-result equivalence, and measure the same queries before and after. Keep the old snapshot until
-the new layout has been observed through a workload cycle.
+\section{Limitations}
 
-\section{Limitations and roadmap}
-
-The main limitation is the environment. One laptop, local containers and a local object store
-remove the network and cache variability that shape production scans. The datasets are TPC-H
-SF1, a metadata-only SF10 check and one taxi dataset; they are not a sample of production
-workloads. TPC-H is synthetic, SF1 is small, and the SF10 result is an estimate rather than a
-measured scan. The writer study samples \WriterTrinoSampledFiles{} files and
-\WriterTrinoChunks{} chunks per writer, enough to show that writer behaviour differs, not enough
-to characterise every writer version. The end-to-end
-Trino reference covers a small query set, and Trino 484 is one engine release.
-
-The results also stop at ordinary Parquet layout. This work does not evaluate custom index
-structures, Puffin blobs, materialised views or partition-spec changes. Iceberg's Puffin format
-is a possible home for sidecar metadata \cite{iceberg-puffin}, but adding an artifact would
-change the reader and writer contract and should wait for evidence that layout alone is
-insufficient. The roadmap follows that order: repeat the paired measurements on a
-production-like object store and larger data; broaden engine and reader coverage; validate the
-advisor's thresholds and payback model against real workloads; and only then consider optional
-index artifacts. Partition-spec changes stay out of scope because they alter table semantics
-and are not needed to test the page-index question.
-
-The conservative safety rules are a limitation in one sense and a feature in another. Plans can
-refuse to act when a table changed, the expected saving is too small, or the budget is exhausted.
-That may look slower than a rewrite tool that always runs, but a layout change that corrupts a
-snapshot or silently changes query results is not a performance improvement.
+The environment is one laptop with a local object store. The datasets are TPC-H SF1, a
+metadata-only SF10 check, NYC taxi data and small fixtures; they are not a sample of production
+workloads. The system has no Trino, DuckDB or Velox integration. The reference adapter verifies
+the protocol; it does not establish a stock-engine speedup. Network latency is not measured, and
+the wide fixture is small enough that lookup overhead can dominate. The correctness gates cover
+the tested failure modes, not every Parquet or Iceberg feature.
 
 \section{References and reproducibility}
 
-Every measured number in this white paper is a macro from \texttt{paper/data/numbers.tex},
-generated from committed CSV summaries in \texttt{paper/data/}; the mapping from claim to row
-and column is in \texttt{paper/CLAIMS.md}. The experiments, dataset notes and metric caveats are
-in \texttt{REPRODUCE.md}. This white paper adds no experiments and no new numbers. The
-bibliography uses only entries already marked verified in \texttt{paper/refs.bib}; unverified
-leads were not included.
+Every measured number in this white paper is a macro from \texttt{evidence/numbers.tex},
+generated from committed paper summaries and measured evidence rows in \texttt{evidence/}. The
+paper's claim-to-data mapping is in \texttt{paper/CLAIMS.md}; the shared claim matrix is in
+\texttt{evidence/CLAIMS.md}. Reproduction commands and environment caveats are in
+\texttt{REPRODUCE.md}. The bibliography uses entries marked verified in
+\texttt{paper/refs.bib}.
 
 \bibliographystyle{plain}
 \bibliography{refs}

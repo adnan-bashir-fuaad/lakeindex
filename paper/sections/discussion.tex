@@ -25,14 +25,25 @@ provides it---stock Trino already does, Iceberg's own reader does not. (3) \emph
 format}: Iceberg scan planning is file-level today; surfacing page bounds in Iceberg-side
 metadata would let planners prune into byte-range splits before opening files, but Puffin's
 specification documents a fixed set of blob types and no custom-type rule
-\cite{iceberg-puffin}, so any sidecar must not be claimed as engine-consumed without a tested
-adapter. Vendor systems with proprietary formats demonstrate the value of sparse range
-summaries~\cite{firebolt-blog-pruning,firebolt-blog-late-materialization}, but we make no claim
-of reproducing their internals.
+\cite{iceberg-puffin}. LakeIndex therefore keeps sidecars outside Iceberg table state and
+serves them over a separate protocol. The reference adapter validates that protocol; it does
+not make stock Trino or Spark consume it. Vendor systems with proprietary formats demonstrate
+the value of sparse range summaries~\cite{firebolt-blog-pruning,firebolt-blog-late-materialization},
+but we make no claim of reproducing their internals.
+
+\paragraph{What a derived index changes.} A sidecar moves index construction out of the writer
+but not out of the cost model. Build bytes, metadata reads and lookup calls still have to be
+paid. The system results show the intended shape: candidate bytes and decoded rows fall at the
+reference adapter while a small wide table becomes slower. A planner must therefore treat
+sidecars as optional evidence, not as a free layer. The conservative contract---coverage,
+fallback, truncation and normal-scan fallback---is what makes that trade-off safe to expose.
 
 \paragraph{Limitations.} Our object store is local (no latency), the measurement driver accounts file I/O
 but not manifest planning, and latency/CPU repetitions of the measurement driver were not run; SF10 is
 analyzed at metadata granularity only; the taxi dataset lacks an explicit open-data license
 statement; full SQL (six-query TPC-H end-to-end) and Hilbert clustering were not run. The
 measurement driver fixes the predicate evaluation semantics (IEEE NaN, NULL never matches); this matches
-the full-scan baseline by construction and Trino's counts in our runs.
+the full-scan baseline by construction and Trino's counts in our runs. For the derived layer,
+there is no stock-engine adapter, the agentic runs use a local object store, network RTT is
+unavailable, and the wide-table profile is a small fixture. The correctness gates cover the
+tested failure modes; they are not a proof for every Parquet or Iceberg feature.

@@ -5,9 +5,8 @@
 
 Spoken text is generated into audio with macOS `say` (Samantha, rate 140) by
 `video/style.py`. Each `beat` marker is a separate audio clip whose measured duration sets the
-scene timing. Target and measured durations are recorded per scene as scenes are built.
+scene timing. Target durations are updated with measured render durations after a build.
 The `s6_pending` beat is used only when the single `RESULTS_PENDING` flag is true.
-Measured total in measured-results mode: 554.9 s (9:15) across seven scenes.
 
 ## Scene 1 — Hook (target 60 s)
 
@@ -73,37 +72,53 @@ Sorting is what makes the last level effective. When rows are sorted by ship dat
 <!-- beat:s4_cost -->
 But the page index is not free. Its bytes live in the file footer and are read whenever the file is opened, even if nothing is skipped. When ranges overlap, the index adds cost without removing data. Sorting changes the geometry: narrow, disjoint ranges let the same index pay for itself by skipping most pages.
 
-## Scene 5 — LakeIndex architecture and workflow (target 120 s)
+## Scene 5 — LakeIndex is index-first (target 125 s)
 
-Measured: 107.7 s video (480p15 preview).
+Measured: 102.6 s video (480p15 preview).
 
 <!-- beat:s5_evidence -->
-LakeIndex is a storage optimization layer. It sits beside the table and gathers three kinds of evidence. Table state comes from Iceberg: the schema, the current snapshot, and the live files. Physical layout comes from Parquet: row groups, pages, and their bounds. Observed workload comes from real queries: which columns and values they filter on.
+LakeIndex sits beside the table and gathers four kinds of evidence. Table state comes from Iceberg: the schema, the snapshot, and the live files. Physical layout comes from Parquet: row groups, pages, and their bounds. Observed workload comes from real queries: which columns they filter. And a fourth plane holds sidecar indexes: derived metadata that is not part of the table.
 
 <!-- beat:s5_advisor -->
-An advisor combines that evidence using an explainable cost model and thresholds from a policy file. It contains no machine learning, and it has no hard-coded table names. The output is a plan, and every plan records the exact source snapshot it was based on. That snapshot is the contract for everything that follows.
+An advisor combines that evidence using an explainable cost model and policy thresholds. It contains no machine learning. Its default plan recommends sidecar indexes and writer or reader guidance. A layout rewrite is one possible action, and only when a policy explicitly enables it.
 
 <!-- beat:s5_rewrite -->
-Nothing changes yet. Once a plan is approved, the rewrite runs as a normal Spark job. It reads the table at the planned state and writes new data files in the ordinary Iceberg and Parquet format. LakeIndex does not invent a file format, and it does not replace the catalog or the query engine.
+The default path is not a rewrite. The plan is built against one snapshot, then an ingester reads new or changed files and writes immutable sidecars. Sidecars are keyed by table identity, file identity, field identity, and index version. They never become Iceberg table files.
 
 <!-- beat:s5_verify -->
-Before the change is accepted, LakeIndex verifies it. The table must still match the plan's snapshot, and the rewritten results must match the original query results. Files that any live snapshot may still reference are never removed. Partition rules and delete semantics are preserved, and cleanup is a separate decision.
+A lookup returns candidate files and row ranges, not rows. It also says how much coverage it has and whether anything fell back to a normal scan. A missing sidecar, an unknown snapshot, or a truncated answer is not proof that data cannot match. The safe response is to scan normally.
 
 <!-- beat:s5_cli -->
-The command line follows the same flow. Sync reads the table state. Workload ingest records observed queries. Advisor plan produces a dry-run plan by default. Maintenance apply takes a named plan and an explicit confirmation. That separation is the point: measurement, advice, and change remain distinct steps, each one inspectable.
+The command line follows the same order. Index build creates sidecars for new files and skips unchanged ones on a rerun. Index lookup asks the planner for candidates. Index serve exposes the lookup over HTTP. A rewrite remains a separate manual command behind a policy gate.
 
-## Scene 6 — Evaluation (target 100 s)
+## Scene 6 — A lookup is a hint (target 80 s)
 
-Measured: 113.7 s video in measured-results mode (480p15 preview).
+Measured: 67.1 s video (480p15 preview).
+
+<!-- beat:s6_lookup_request -->
+A lookup request names a table, a snapshot, and a predicate. The planner consults the sidecar registry and returns candidate files and row ranges. That is advice about where to read, not an answer to the query.
+
+<!-- beat:s6_lookup_contract -->
+The response carries three safety fields. Coverage says which requested fields have usable indexes. Fallback says that the normal scan must cover the rest. Truncated says the candidate list hit a bound, so it is only a prefix and cannot be treated as complete.
+
+<!-- beat:s6_lookup_adapter -->
+A reference adapter consumes the protocol. It reads snapshot membership from the catalog, scans only candidate ranges, and compares the row count and a hash with a full scan. It falls back to a full scan on a truncated result, an unknown path, or a delete file. It verifies the protocol; it is not a Trino plugin or DuckDB extension.
+
+<!-- beat:s6_lookup_limit -->
+This is the boundary of the claim. There is no stock-engine integration yet. A byte reduction in the adapter is not a query-latency promise. The page-index measurements remain the engine-level evidence.
+
+## Scene 7 — Evaluation (target 100 s)
+
+Measured: 86.7 s video (480p15 preview).
 
 <!-- beat:s6_gate -->
 How do we know whether page-level pruning helps? First, we count what the engine actually reads: bytes, pages, and read calls, as the plan moves from files, to row groups, to pages. Second, we do not treat a laptop stopwatch as the main evidence. The object store is local and has no network latency, and read calls are not HTTP requests. Third, correctness comes first: every query result must match a full scan before we compare performance.
 
 <!-- beat:s6_result -->
-Now the measured example. On one sorted sample table, a point query reads 6,806 bytes and 36 pages with file-level planning. With page-level planning, it reads 5,172 bytes and one page. That is 24.0 percent fewer bytes. Rows decoded fall from 701,235 to 20,000, and the result is equal to the full scan.
+Now the measured example on screen. On one sorted sample table, a point query reads fewer bytes and one page instead of many at page-level planning. Rows decoded fall sharply, and the result is equal to the full scan.
 
 <!-- beat:s6_cost -->
-The page index is not free. Across the writer study it is 0.107 to 0.112 percent of data bytes, roughly one tenth of one percent. But those bytes are read whenever the file is opened. A wider query over ten percent of dates reads 6,806 bytes with the file alone, and 7,529 bytes with page-level planning. Bytes go up, because the index cost outweighs what it skips.
+The page index is not free. It is a small fraction of data bytes, but those bytes are read whenever the file is opened. For the wider query on screen, bytes go up with page-level planning, because the index cost outweighs what it skips.
 
 <!-- beat:s6_limits -->
 And if the data is unsorted, the page ranges overlap, so the page index may save nothing. These are results from a local, controlled benchmark, not a promise for every table. The pattern is conditional: sorting creates the separate page ranges that let the index pay off. The right question is not whether page indexes are good in general, but when their cost is smaller than the data they skip.
@@ -111,12 +126,12 @@ And if the data is unsorted, the page ranges overlap, so the page index may save
 <!-- beat:s6_pending -->
 Results are pending. No measured figures are shown until the data is final. What stays fixed is the method: count bytes, pages, and read calls, and require every result to match a full scan.
 
-## Scene 7 — Takeaways (target 40 s)
+## Scene 8 — Takeaways (target 45 s)
 
-Measured: 40.5 s video (480p15 preview).
+Measured: 44.6 s video (480p15 preview).
 
 <!-- beat:s7_points -->
-Three ideas to keep. First, prune only where metadata can prove that data cannot match; uncertain bounds must keep the data. Second, sorting makes page ranges narrow and separate, so page pruning can pay off, but the index has a real cost. Third, change tables safely: plan against one snapshot, apply the rewrite, and verify the results.
+Three ideas to keep. First, prune only where metadata can prove that data cannot match; uncertain bounds must keep the data. Second, sorting makes page ranges narrow and separate, so page pruning can pay off, but the index has a real cost. Third, derived sidecars can add a finer index without rewriting the table, but only with explicit coverage, a normal-scan fallback, and a consumer that actually uses them.
 
 <!-- beat:s7_next -->
-LakeIndex is a small layer built around those ideas, not a new database or file format. To go deeper, read the architecture document and the claims ledger in the repository. The claims ledger connects every measured number to the data that produced it.
+LakeIndex is a small layer built around those ideas, not a new database or file format. To go deeper, read the architecture document and the shared claims ledger in the repository. The ledger connects every measured number to the data that produced it.

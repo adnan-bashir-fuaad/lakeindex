@@ -22,7 +22,7 @@ First actions:
 
 ## 0. Rules
 
-- **No fabrication.** Every measured number on a slide comes from `paper/data/` (use `paper/data/numbers.tex` macros).
+- **No fabrication.** Every measured number on a slide comes from `paper/data/` (use `evidence/numbers.tex` macros).
   If results do not exist yet, the slide is a clearly marked placeholder ("RESULTS — to be filled after paper gate G4").
   Toy examples used for teaching (a 12-row table, made-up page ranges) are allowed but must be labeled **"Toy example — not a measurement"**.
 - **Facts are verified.** Technical statements about Iceberg, Parquet, Trino, Spark and cloud storage must trace to the paper's
@@ -112,7 +112,7 @@ Every section ends with a recap slide ("In one sentence…") and opens with a on
 - **S2 — Conceptual sections (1–6).** Built with real TikZ diagrams and full speaker notes. Run the **teach-back test**: act as a software
   engineer with no data-engineering background, read only the slide text (not the notes), and list every term or step you cannot follow;
   fix them, then report what you changed.
-- **S3 — Results (7) and takeaways (8).** Only after the paper's decision gate G4 is approved. Every number via `numbers.tex`; any missing
+- **S3 — Results (7) and takeaways (8).** Only after the paper's decision gate G4 is approved. Every number via `evidence/numbers.tex`; any missing
   result stays a placeholder. Report which slides still depend on missing data.
 - **S4 — Final.** `make slides` and `make slides-handout` build cleanly; `make slides-lint` (a small shell check) verifies that every
   frame has a note, every glossary term is defined before first use, and no `TODO`/placeholder remains in the main deck. Rehearsal

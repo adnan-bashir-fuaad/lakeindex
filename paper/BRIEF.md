@@ -32,7 +32,7 @@ First actions, before anything else:
 - Follow CLAUDE.md: first-party code is Scala/JVM; no Python in the repo. Figures come from TikZ/pgfplots reading CSV.
   The measurement driver is Scala. Do not fork Trino or Polaris in the main repo.
 - Claims ledger: maintain `paper/CLAIMS.md` mapping each factual/numeric claim → its data file+row or citation.
-- Paper numbers are injected through a generated `paper/data/numbers.tex` (`\newcommand` macros written by a Scala tool),
+- Paper numbers are injected through a generated `evidence/numbers.tex` (`\newcommand` macros written by a Scala tool),
   never typed by hand.
 
 ## 1. Research question
@@ -146,7 +146,7 @@ Provide `make paper-experiments` and an exact `REPRODUCE.md` (commands, expected
 
 ## 6. Paper (`paper/`)
 
-Layout: `main.tex`, `sections/*.tex`, `figures/*.tex` (TikZ, included with `\input`), `data/` (CSV, `numbers.tex`),
+Layout: `main.tex`, `sections/*.tex`, `figures/*.tex` (TikZ, included with `\input`), `data/` (CSV, `evidence/numbers.tex`),
 `refs.bib`, `CLAIMS.md`, `TODO.md`, `VENUE.md`, `README.md`. Page budget: 12 pages excluding references (re-check at G1).
 
 Proposed structure (adapt to the G4 outcome): Abstract · 1 Introduction (problem, gap, contributions stated as verified results) ·

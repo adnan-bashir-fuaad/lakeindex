@@ -46,6 +46,14 @@ bench-clean:
 	fi
 	@echo "not implemented: bench-clean (Phase 7)"
 
+# --- shared generated evidence (paper, white paper, slides and video) ---
+evidence:
+	@sbt -batch 'research/runMain lakeindex.research.paper.NumbersGenMain --data paper/data --evidence evidence'
+
+artifacts-check: evidence
+	@git diff --exit-code -- evidence/numbers.tex evidence/numbers.json
+	@./scripts/check-artifacts.sh
+
 # --- research paper (Phase R; contract: paper/BRIEF.md; TeX Live, PLAN D37) ---
 paper:
 	@bash scripts/build-tex.sh paper/main.tex

@@ -3,7 +3,7 @@
 Generated from the Beamer speaker notes in `presentation/sections/` by
 `scripts/slides-script.sh` (main deck, slides 1-56). Slides marked *(short path)*
 form the ~20-minute `\ifshort` variant. Every measured number quoted in the talk
-comes from the generated macros in `paper/data/numbers.tex`; the appendix notes live
+comes from the generated macros in `evidence/numbers.tex`; the appendix notes live
 in `presentation/appendix/`.
 
 ## Slide 1 - When Do Page Indexes Help Apache Iceberg?
@@ -160,73 +160,85 @@ Recap: ColumnIndex and OffsetIndex; cross-column row ranges; net benefit; the ve
 
 ## Slide 39 - Where we are: what LakeIndex is
 
-Section 6 is the engineering context, kept short. LakeIndex is the project the paper came from: it joins Iceberg metadata, Parquet physical layout and observed query workload to recommend and safely apply sort or bin-pack rewrites. It is explicitly not a database, SQL engine, catalog replacement or new file format. The diagram shows metadata sync, workload ingest, advisor, maintenance worker, benchmark. PostgreSQL stores only LakeIndex operational state; Iceberg metadata stays the authority. Analogy: a linter/optimizer; limit: it does not run SQL. Likely question: "Is LakeIndex needed to use page indexes?" No; the paper's measurement driver and findings are about Iceberg/Parquet engines in general; LakeIndex is the system context and the safe-rewrite story. Timing: 1.0 min.
+Section 6 describes the current system. It is index-first: Iceberg metadata, Parquet layout, workload and a derived sidecar plane. Sidecars are immutable and rebuildable, keyed by table UUID, file identity, field ID, index type and builder version. They are never table state. The default path is a lookup. A layout rewrite is a separate manual tool under policy opt-in. Likely question: "Did the paper's page-index study change?" No; that study motivates why an in-file index is conditional and why a derived layer is useful. Timing: 1.0 min.
 
-## Slide 40 - The advisor: which sort order is worth it?
+## Slide 40 - The advisor: recommend an index before a rewrite
 
-Explain the advisor in one breath: inputs are Iceberg metadata, Parquet layout and the observed workload; the cost model is explainable and policy-driven; no ML. The plan records the source snapshot and the reason so a human can review it; `advisor plan` is dry-run by default. Toy diagram. Likely question: "Why no ML?" Because the domain is constrained and an explainable plan can be verified and safely rejected; the paper's advice is similarly measurement-driven. Timing: 0.75 min.
+The advisor is deterministic and explainable; it reads Iceberg state, Parquet layout and observed workload. Policy supplies thresholds and budgets. By default it recommends sidecar indexes and writer/reader guidance, and can legitimately say no action. Layout rewrites require policy opt-in and manual execution. Toy diagram. Likely question: "Why no ML?" The domain is constrained and a plan should be reviewable. Timing: 0.75 min.
 
-## Slide 41 - Safe rewrite: invariants software engineers recognize
+## Slide 41 - A lookup is a candidate set, not an answer
 
-This is where software engineers should nod: plan then apply, record the source snapshot, verify before commit, fail safely on concurrent change, never delete files that any live snapshot/branch/tag may reference, preserve delete semantics and partition/schema/ sort-order metadata. Compare to CAS and referential integrity; limit: it is code-enforced with tests, and rewriting is a job with real I/O. Likely question: "What if someone else commits between plan and apply?" The snapshot check catches it; we replan or fail, never silently overwrite. Timing: 1.0 min.
+Walk the contract: a lookup is a conservative superset with coverage, fallback and truncation. A missing, stale or incompatible artifact is not proof that data cannot match. An unindexed field marks the answer incomplete. A truncated result is a prefix and the consumer must fall back. Unknown snapshots are not empty. Branch and tag membership can be resolved read-only from the catalog. Delete semantics remain the reader's job. Likely question: "What if the sidecar is wrong?" It cannot be more authoritative than its coverage; outside coverage we scan normally. Timing: 1.0 min.
 
-## Slide 42 - Benchmark pipeline: proving it end to end
+## Slide 42 - The reference adapter closes the loop
 
-Close the engineering section with the benchmark pipeline. It proves the whole idea end to end: profile baseline, sync and advisor plan, make a physical copy, rewrite sorted with Spark, run paired queries on both variants, check result equivalence, write a report under a hard deadline. Correctness is a gate; a speedup without equal results is not a result. The schematic is not a measurement. Likely question: "Is this the same as the paper's measurement driver?" No: the measurement driver counts I/O deterministically to answer a research question; the project benchmark is an end-to-end maintenance evaluation. Timing: 0.75 min.
+The adapter is a first-party reference consumer. It gets snapshot membership and file IO from the catalog, scans candidate files and row ranges, evaluates the predicate, and checks row count and SHA-256 digest against a full scan. It fails closed on truncation, unknown paths and delete files. It is a protocol test and a way to measure the mechanism, not an engine integration. No stock Trino or Spark speedup is claimed. Likely question: "Can Trino use this today?" Not without an adapter. The stock-engine evidence in this talk is the page-index study. Timing: 1.0 min.
 
-## Slide 43 - Recap: Section 6
+## Slide 43 - Rewrites remain, but behind a policy gate
 
-One sentence recap of the system. The point of this section is context for the paper: the research question is about a real maintenance decision, and safe application is an engineering problem with invariants. Next section gives the measured results. Timing: 0.5 min.
+This frame keeps the engineering invariants but changes the default. A rewrite is no longer the product's output; it is a manual maintenance action, recommended only when a policy sets recommend_rewrites or limited_rewrites. The plan is still snapshot-bound, verified before commit, and never removes files that live references need. Compare to compare-and-swap and referential integrity. Likely question: "Why keep rewrites at all?" Layout still matters for stock readers; if the measurement shows sorting helps and the policy allows it, a manual rewrite is an available tool. Timing: 0.75 min.
 
-## Slide 44 - Where we are: what we measured
+## Slide 44 - Recap: Section 6
+
+One-sentence recap: derived indexes, conservative lookup, normal-scan fallback, optional policy-gated rewrite. The next section gives the measured page-index results and then the system checks. Timing: 0.25 min.
+
+## Slide 45 - Where we are: what we measured *(short path)*
 
 Set the stage for the results. SF1 is the synthetic TPC-H lineitem table written by Trino with no page indexes; SF10 is ten times larger and analyzed at metadata granularity only; NYC TLC Yellow Taxi is real, skewed data with roughly ordered ingestion. Layouts include unsorted, sorted by the predicate column, smaller page limits, larger row groups, larger target files and z-order; predicates cover point, range selectivities, a correlated column and a two-column conjunction. Every number we show comes from generated macros over the committed CSV summaries; the two gates (correctness and accounting) are green on every sweep row. Likely question: "Why these datasets?" They cover synthetic at two scales and one real workload; threats slide lists what is missing. Timing: 0.75 min.
 
-## Slide 45 - RQ1a: a point lookup on sorted SF1 *(short path)*
+## Slide 46 - RQ1a: a point lookup on sorted SF1 *(short path)*
 
 The cleanest example: a point lookup on a sorted SF1 table. L1 file planning selects one file; L2 keeps its row group; the page index keeps one of the pages. That cuts rows decoded by most of the work and bytes by about a quarter, while paying a small number of index bytes shown on the slide. The funnel is the paper's measured figure, not a toy. Likely question: "Why only the byte saving shown when rows fall by far more?" Because the sorted date column is tiny and highly compressed; the dominant win is decoded rows/pages, not bytes. Timing: 1.0 min.
 
-## Slide 46 - RQ1b: selectivity decides the sign of the bytes *(short path)*
+## Slide 47 - RQ1b: selectivity decides the sign of the bytes *(short path)*
 
 The chart plots bytes fetched at L1 and L3 against selectivity on a log-log scale. At selective ranges the dashed L3 line sits below L1; the lines cross around low single-digit percent, and at ten and fifty percent L3 is above L1, meaning the index costs more bytes than it saves. Yet rows decoded still fall at those selectivities, which matters for CPU-bound scans. This is the cost side we warned about on slide 34: report net, not gross. Likely question: "Is the crossing universal?" Only measured here on SF1 sorted; taxi stays byte-positive at higher selectivities because its data and distributions differ. Timing: 1.0 min.
 
-## Slide 47 - RQ1c: correlated, multi-column, real data, scale *(short path)*
+## Slide 48 - RQ1c: correlated, multi-column, real data, scale
 
 Correlated columns behave almost like the sort key: a receipt-date window on a table sorted by ship date saves a large fraction of bytes because receipt dates track ship dates. For a two-column conjunction, sorting on ship date alone leaves the discount column wide, so z-order clustering pays off; notice it is z-order that makes the conjunction small. On real NYC taxi data, sorting by pickup minute cuts bytes and rows sharply; even the unsorted taxi table (Spark-written, so page indexes present) prunes because ingestion is roughly time-ordered. SF10 at ten times the rows shows the same metadata-only shape. Toy? No, these are measured macros. Likely question: "Can I rely on implicit time order?" It helps, but explicit sorting gives a much lower L1 baseline. Timing: 1.0 min.
 
-## Slide 48 - RQ2: dependence on physical tuning
+## Slide 49 - RQ2: dependence on physical tuning *(short path)*
 
 RQ2 asks how physical tuning changes the picture. Shrinking page-row limits makes pages finer but the index bytes grow faster than the data bytes saved on SF1-sized files, so total L3 bytes get worse. Larger row groups let L2 row-group pruning capture much of the gain before the page index is consulted. Larger target files weaken file-level pruning and shift work to L3, which recovers much of it. Sorting is the dominant layout factor, as the previous slide showed. The parameters 5,000/2,000 page-row limits and 4/128 MiB sizes are experimental configuration values, not measured outputs; all numbers in the table are macros. Likely question: "Should I shrink pages to fit my workload?" Not on this evidence at SF1 scale; keep default page geometry unless your data justifies measuring otherwise. Timing: 1.0 min.
 
-## Slide 49 - RQ3: cost and net benefit *(short path)*
+## Slide 50 - RQ3: cost and net benefit *(short path)*
 
 RQ3 is the cost side. Measured index footprint is small per file but it is paid on every opened file whether or not pruning happens, so the right metric is net bytes L3 minus L1. It is positive for selective or correlated predicates and negative at ten percent or higher selectivity on SF1 and for uncorrelated columns; for l_discount the index adds bytes with zero data saved. But rows decoded still fall at high selectivity, so CPU-bound scans may still benefit even when bytes do not. Likely question: "How did you know index size?" Writer study: we sampled files written by Trino and Spark/Iceberg and parsed ColumnIndex/OffsetIndex bytes. Timing: 0.75 min.
 
-## Slide 50 - RQ4: status quo and stock-Trino check *(short path)*
+## Slide 51 - RQ4: status quo and stock-Trino check *(short path)*
 
 The status quo has two halves. Writers: Trino 484 emitted no page index on any sampled chunk; Spark/Iceberg 1.12.0 emitted both structures on every sampled chunk, at a small fraction of data bytes. Readers: Trino 484's Iceberg connector wires the column index; Iceberg's own reader (used by Spark/Iceberg) only filters row groups; DuckDB and Athena also support page/column indexing. End to end on stock Trino, the sorted Spark-written table serves the point query from far fewer bytes and rows and at a lower median latency than the unsorted Trino-written table; the explanation is the writer gap. Timing is one laptop, warm-up plus five alternating repetitions; see threats. Likely question: "Is sorting or the page index doing the work in Trino?" On Trino-written files there is no page index, so sorting changes file pruning; on Spark files Trino also page-prunes. Timing: 1.0 min.
 
-## Slide 51 - Threats to validity and what we did not test *(short path)*
+## Slide 52 - Beyond the file: the reference adapter *(short path)*
+
+These are product outcomes, separate from the page-index study. The reference adapter consumes the lookup protocol and scans only candidate ranges. Compare it with its own full scan, not with Trino. Bytes and decoded rows fall on all four tables; the wide fixture is slower despite fewer bytes, because fixed lookup work dominates. This is why bytes are not a latency claim and why no stock-engine speedup is asserted. Timing: 1.0 min.
+
+## Slide 53 - Build cost, fallbacks and the limits of the evidence *(short path)*
+
+Present the costs and the correctness boundary, not just reductions. Builds consume space and time; unchanged reruns skip files. Every tested real-dataset layout passed its gates, but the contract is what matters: a missing sidecar or truncated result falls back. Network RTT is not measured; be explicit about modeled versus measured. No Trino, DuckDB or Velox adapter exists. Timing: 0.75 min.
+
+## Slide 54 - Threats to validity and what we did not test
 
 Read the limitations plainly; they are in the paper too. Local object storage has no network latency, so bytes and rows are the primary evidence; latency was measured only as a secondary signal with stock Trino. Read calls are stream calls, not HTTP requests; Thrift parsing cost is not modelled. SF1/SF10 are synthetic; taxi is real but its license wording is not explicit. We did not run the six-query TPC-H end-to-end suite, measurement driver latency repetitions, Hilbert clustering, or an object-store latency model. Full SQL joins and aggregations are out of scope; the measurement driver evaluates single-table predicates. Likely question: "Will these numbers hold on S3?" Byte and row ratios depend on file layout and stats we control; latency will add network costs we did not measure; we say so. Timing: 0.75 min.
 
-## Slide 52 - Recap: Section 7 — the honest answer *(short path)*
+## Slide 55 - Recap: Section 7 — the honest answer *(short path)*
 
 Give the honest one-sentence answer and the boundary. The strongest and most reliable effect is fewer rows decoded and pages touched; byte savings are real but conditional; and the first practical obstacle is writer support, because a page index that was never written cannot be used. Likely question: "So should I use page indexes?" Yes, emit and use them, but expect the byte bill to go negative on high-selectivity or uncorrelated filters. Timing: 0.5 min.
 
-## Slide 53 - Where we are: rules of thumb for engineers *(short path)*
+## Slide 56 - Where we are: rules of thumb for engineers *(short path)*
 
 Turn the results into Monday actions. On the writer side, emit ColumnIndex/OffsetIndex by default and sort columns that are filtered often; keep default page geometry unless you have evidence to shrink pages. On the reader side, use the page index when the format provides it, and remember that the client or engine must actually wire it in. Do not expect byte wins at high selectivity, on uncorrelated columns, or when the file carries no page index; the index itself costs bytes on every opened file. But rows decoded collapse even when bytes do not, which matters for CPU-bound scans. Likely question: "What is the single highest leverage change?" Writer support: Trino currently writes no page index, so its own files cannot benefit. Timing: 1.0 min.
 
-## Slide 54 - What is still open, and what we would do next
+## Slide 57 - What is still open, and what we would do next
 
-Be explicit about what remains. Writer support is the first practical gap; reader support is the second. RQ5 asks whether page bounds could be surfaced through Iceberg-side metadata so planning can prune into byte ranges; Puffin documents two blob types and no custom-type rule, so we present it only as design and do not claim an engine consumes it. The next experiments are the declared gaps: full six-query TPC-H end-to-end, measurement driver latency repetitions, Hilbert clustering, and an object-store latency model. Likely question: "Would more page-level metadata in Iceberg help?" Potentially, but it needs a format rule and an engine adapter before we can claim benefit. Timing: 0.5 min.
+Be explicit about what remains. The derived layer exists and a reference adapter consumes it, but no stock engine does. Object-store network latency is not measured, and production-scale evidence is missing. Writer and reader support still decides the in-file page-index baseline. The next experiments follow those gaps. Likely question: "Can Trino use the sidecars?" Not yet: that needs an in-engine adapter, which is deliberately not claimed. Timing: 0.5 min.
 
-## Slide 55 - Recap: Section 8 *(short path)*
+## Slide 58 - Recap: Section 8
 
 Close the loop: the technical result is conditional; the engineering punchline is concrete and actionable. If the audience remembers one thing, it should be the boundary: selective/correlated/sorted/present versus high-selectivity/uncorrelated/absent. Timing: 0.5 min.
 
-## Slide 56 - Thank you, contact, reproducibility *(short path)*
+## Slide 59 - Thank you, contact, reproducibility
 
 Thank the audience and give the honest pointers. Everything in the talk comes from the paper, the generated numbers and the reproduction package. The artifact URL is not live at draft time, so the current pointers are the repository, paper/REPRODUCE.md and the make targets. Contact is the author email. Likely question: "Can I reproduce this on my laptop?" The reproduction package lists commands, runtimes and disk use; some experiments need the local infrastructure up and seeded. Timing: 0.5 min.
 

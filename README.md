@@ -490,7 +490,7 @@ infrastructure dependencies; everything points inward; no cycles.
 
 `paper/` holds a complete draft (built with the official CIDR 2027 LaTeX class) and
 `presentation/` the matching slide deck. Every paper number is generated from committed CSV
-summaries into `paper/data/numbers.tex`; each claim maps to a source in `paper/CLAIMS.md`;
+summaries into `evidence/numbers.tex`; each claim maps to a source in `paper/CLAIMS.md`;
 unverified bibliography entries are deleted rather than guessed.
 
 ```bash

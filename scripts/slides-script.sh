@@ -77,7 +77,7 @@ perl -CSD -0777 -e '
   $out .= "Generated from the Beamer speaker notes in `presentation/sections/` by\n";
   $out .= "`scripts/slides-script.sh` (main deck, slides 1-56). Slides marked *(short path)*\n";
   $out .= "form the ~20-minute `\\ifshort` variant. Every measured number quoted in the talk\n";
-  $out .= "comes from the generated macros in `paper/data/numbers.tex`; the appendix notes live\n";
+  $out .= "comes from the generated macros in `evidence/numbers.tex`; the appendix notes live\n";
   $out .= "in `presentation/appendix/`.\n\n";
 
   my $slide = 0;

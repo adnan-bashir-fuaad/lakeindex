@@ -49,3 +49,4 @@ Trino
 Spark
 metadata
 z-order
+sidecar index
