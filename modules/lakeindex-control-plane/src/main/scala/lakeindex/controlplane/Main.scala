@@ -19,7 +19,7 @@ object Main {
       |  --show-config  Print version and effective configuration
       |  --help         Print this help
       |""".stripMargin + "\n" + SyncCommand.usage + "\n" + WorkloadCommand.usage + "\n" +
-      AdvisorCommand.usage + "\n" + IndexCommand.usage + "\n" + MaintenanceCommand.usage
+      AdvisorCommand.usage + "\n" + IndexCommand.usage + "\n" + MaintenanceUsage.usage
 
   def main(args: Array[String]): Unit =
     args.toList match {
@@ -31,11 +31,24 @@ object Main {
       case "workload" :: rest          => sys.exit(WorkloadCommand.execute(rest, sys.env.get))
       case "advisor" :: rest           => sys.exit(AdvisorCommand.execute(rest, sys.env.get))
       case "index" :: rest             => sys.exit(IndexCommand.execute(rest, sys.env.get))
-      case "maintenance" :: rest       => sys.exit(MaintenanceCommand.execute(rest, sys.env.get))
+      case "maintenance" :: rest       => sys.exit(runMaintenance(rest))
       case other =>
         Console.err.println(s"Unknown arguments: ${other.mkString(" ")}")
         Console.err.println(usage)
         sys.exit(2)
+    }
+
+  /** `maintenance` needs the Spark maintenance module, which the Spark-free container image omits.
+    * Keep the failure explicit instead of leaking a NoClassDefFoundError stack trace.
+    */
+  private def runMaintenance(args: List[String]): Int =
+    try MaintenanceCommand.execute(args, sys.env.get)
+    catch {
+      case _: LinkageError =>
+        Console.err.println(
+          "maintenance: not available in the Spark-free runtime image; use the Spark assembly JAR"
+        )
+        2
     }
 
   private def versionLine: String = s"lakeindex ${BuildInfo.version}"

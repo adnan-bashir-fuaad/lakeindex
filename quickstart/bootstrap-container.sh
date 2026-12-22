@@ -20,7 +20,6 @@ for name in \
   POLARIS_CATALOG \
   POLARIS_WAREHOUSE_BUCKET \
   S3_REGION \
-  S3_HOST_ENDPOINT \
   S3_INTERNAL_ENDPOINT; do
   if [ -z "${!name:-}" ]; then
     echo "bootstrap: missing $name" >&2
@@ -96,13 +95,15 @@ if printf '%s' "$catalog_list" \
   | jq -e --arg name "$POLARIS_CATALOG" '.. | objects | select(.name? == $name)' >/dev/null; then
   printf 'bootstrap: Polaris catalog %s already exists\n' "$POLARIS_CATALOG"
 else
+  # Only endpointInternal is set: Polaris uses it for its own S3 calls and does not send an
+  # s3.endpoint override to clients, so host clients (PyIceberg/DuckDB) use their host
+  # endpoint and the LakeIndex container uses http://object-store:9000 (PLAN D10).
   payload=$(jq -n \
     --arg name "$POLARIS_CATALOG" \
     --arg location "s3://$POLARIS_WAREHOUSE_BUCKET" \
-    --arg endpoint "$S3_HOST_ENDPOINT" \
     --arg endpointInternal "$S3_INTERNAL_ENDPOINT" \
     --arg region "$S3_REGION" \
-    '{catalog:{name:$name,type:"INTERNAL",readOnly:false,properties:{"default-base-location":$location,"polaris.config.drop-with-purge.enabled":"true"},storageConfigInfo:{storageType:"S3",allowedLocations:[$location],endpoint:$endpoint,endpointInternal:$endpointInternal,pathStyleAccess:true,region:$region}}}')
+    '{catalog:{name:$name,type:"INTERNAL",readOnly:false,properties:{"default-base-location":$location,"polaris.config.drop-with-purge.enabled":"true"},storageConfigInfo:{storageType:"S3",allowedLocations:[$location],endpointInternal:$endpointInternal,pathStyleAccess:true,region:$region}}}')
 
   http_code=$(curl -sS -o "$tmp_file" -w '%{http_code}' -X POST "$POLARIS_MGMT_URL/catalogs" \
     -H "Authorization: Bearer $token" \
@@ -129,16 +130,18 @@ fi
 catalog_json=$(curl --fail-with-body -sS "$POLARIS_MGMT_URL/catalogs/$POLARIS_CATALOG" \
   -H "Authorization: Bearer $token" \
   -H "Polaris-Realm: $POLARIS_REALM")
-drop_with_purge=$(printf '%s' "$catalog_json" |
-  jq -r '.properties["polaris.config.drop-with-purge.enabled"] // empty')
+catalog_ready=$(printf '%s' "$catalog_json" | jq -r --arg internal "$S3_INTERNAL_ENDPOINT" '
+  (.properties["polaris.config.drop-with-purge.enabled"] == "true") and
+  ((.storageConfigInfo.endpoint // null) == null) and
+  (.storageConfigInfo.endpointInternal == $internal)')
 
-if [ "$drop_with_purge" = "true" ]; then
-  printf 'bootstrap: catalog drop-with-purge already enabled\n'
+if [ "$catalog_ready" = "true" ]; then
+  printf 'bootstrap: catalog drop-with-purge and storage config ready\n'
 else
-  update_payload=$(printf '%s' "$catalog_json" | jq \
+  update_payload=$(printf '%s' "$catalog_json" | jq --arg internal "$S3_INTERNAL_ENDPOINT" \
     '{currentEntityVersion: .entityVersion,
       properties: (.properties + {"polaris.config.drop-with-purge.enabled": "true"}),
-      storageConfigInfo: .storageConfigInfo}')
+      storageConfigInfo: ((.storageConfigInfo + {endpointInternal: $internal}) | del(.endpoint))}')
   http_code=$(curl -sS -o "$tmp_file" -w '%{http_code}' \
     -X PUT "$POLARIS_MGMT_URL/catalogs/$POLARIS_CATALOG" \
     -H "Authorization: Bearer $token" \
@@ -148,10 +151,10 @@ else
 
   case "$http_code" in
     200 | 201 | 204)
-      printf 'bootstrap: enabled catalog drop-with-purge\n'
+      printf 'bootstrap: updated catalog drop-with-purge and storage config\n'
       ;;
     *)
-      printf 'bootstrap: failed to enable catalog drop-with-purge (HTTP %s):\n' "$http_code" >&2
+      printf 'bootstrap: failed to update catalog storage config (HTTP %s):\n' "$http_code" >&2
       cat "$tmp_file" >&2
       exit 1
       ;;

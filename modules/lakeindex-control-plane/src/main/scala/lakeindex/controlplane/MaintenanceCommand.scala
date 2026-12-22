@@ -299,12 +299,5 @@ object MaintenanceCommand {
         s"afterRows=${result.afterRecordCount}"
     )
 
-  val usage: String =
-    """Usage: lakeindex maintenance rewrite --table <namespace.name> --sort-column <column>
-      |                                  [--policy <yaml>] [--target-file-size-bytes N]
-      |                                  [--confirm]
-      |
-      |  rewrite  Preview or execute a policy-bounded sort rewrite of one Iceberg table (manual
-      |           confirmation required; never changes partition specs, field IDs or deletes data)
-      |""".stripMargin
+  val usage: String = MaintenanceUsage.usage
 }

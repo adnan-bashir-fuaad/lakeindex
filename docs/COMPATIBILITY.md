@@ -7,7 +7,7 @@ LakeIndex uses Scala 2.13 on JDK 21. Only the pins below are supported; other ve
 
 | Component | Version tested | Status |
 | --- | --- | --- |
-| Runtime JDK (`JRE_BASE_IMAGE`, linux/arm64) | 21.0.13.1 (`eclipse-temurin:21.0.13.1_2-jre-noble`) | tested — local image built, container `--version`/`--help`, `sync`, dry-run `advisor plan` |
+| Runtime JDK (`JRE_BASE_IMAGE`, linux/arm64) | 21.0.13.1 (`eclipse-temurin:21.0.13.1_2-jre-ubi9-minimal`) | tested — Phase 2 local image built (96-jar Spark-free runtime), container `--version`/`--help`, `index serve` `/v1/status` healthy, one-shot `index build` |
 | Runtime JDK (`JRE_BASE_IMAGE`, linux/amd64) | 21.0.13.1 | untested — CI only |
 | Build JDK (`JDK_BASE_IMAGE`) | 21.0.13.1 (`eclipse-temurin:21.0.13.1_2-jdk-noble`) | tested — local arm64 image build; amd64 untested |
 | Scala | 2.13.18 | tested — `sbt ci` and packaging |

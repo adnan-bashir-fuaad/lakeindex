@@ -59,23 +59,12 @@ lazy val commonSettings = Seq(
 /** Stage a self-contained launcher: the module jar plus its dependency classpath under
   * `target/<libDirName>/lib`, and a `./<launcherName>` script that loads `.env` defaults.
   */
-def stageLauncher(
-    launcherName: String,
+def renderLauncherScript(
     libDirName: String,
     jvmOptions: String,
-    mainClass: String
-) = Def.task {
-  val log = streams.value.log
-  val root = (ThisBuild / baseDirectory).value
-  val moduleJar = (Compile / packageBin).value
-  val dependencyJars = (Compile / dependencyClasspath).value.files.filter(_.isFile)
-  val libDir = root / "target" / libDirName / "lib"
-  IO.delete(libDir)
-  IO.createDirectory(libDir)
-  (dependencyJars :+ moduleJar).foreach { jar =>
-    IO.copyFile(jar, libDir / jar.getName)
-  }
-  val launcher = root / launcherName
+    mainClass: String,
+    defaultJavaToolOptions: String = ""
+): String = {
   val template =
     """#!/bin/sh
       |set -eu
@@ -93,13 +82,40 @@ def stageLauncher(
       |  done < "$SELF_DIR/.env"
       |fi
       |if [ -n "${JAVA_HOME:-}" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
-      |exec "$JAVA" __JVM_OPTIONS__-cp "$SELF_DIR/target/__LIB_DIR__/lib/*" __MAIN_CLASS__ "$@"
+      |__DEFAULT_JAVA_TOOL_OPTIONS__exec "$JAVA" __JVM_OPTIONS__-cp "$SELF_DIR/target/__LIB_DIR__/lib/*" __MAIN_CLASS__ "$@"
       |""".stripMargin
-  val rendered = template
+  val defaultOptions =
+    if (defaultJavaToolOptions.trim.isEmpty) ""
+    else
+      "if [ -z \"${JAVA_TOOL_OPTIONS:-}\" ]; then\n" +
+        "  JAVA_TOOL_OPTIONS=\"" + defaultJavaToolOptions.trim + "\"\n" +
+        "  export JAVA_TOOL_OPTIONS\n" +
+        "fi\n"
+  template
+    .replace("__DEFAULT_JAVA_TOOL_OPTIONS__", defaultOptions)
     .replace("__JVM_OPTIONS__", jvmOptions)
     .replace("__LIB_DIR__", libDirName)
     .replace("__MAIN_CLASS__", mainClass)
-  IO.write(launcher, rendered)
+}
+
+def stageLauncher(
+    launcherName: String,
+    libDirName: String,
+    jvmOptions: String,
+    mainClass: String
+) = Def.task {
+  val log = streams.value.log
+  val root = (ThisBuild / baseDirectory).value
+  val moduleJar = (Compile / packageBin).value
+  val dependencyJars = (Compile / dependencyClasspath).value.files.filter(_.isFile)
+  val libDir = root / "target" / libDirName / "lib"
+  IO.delete(libDir)
+  IO.createDirectory(libDir)
+  (dependencyJars :+ moduleJar).foreach { jar =>
+    IO.copyFile(jar, libDir / jar.getName)
+  }
+  val launcher = root / launcherName
+  IO.write(launcher, renderLauncherScript(libDirName, jvmOptions, mainClass))
   launcher.setExecutable(true)
   log.info(s"Staged launcher at $launcher")
   launcher
@@ -108,11 +124,6 @@ def stageLauncher(
 /** Host profile for the benchmark runner JVM (ARCHITECTURE §11.1): 3 GiB heap and the JDK module
   * opens Spark 4.1 needs in local mode, matching the maintenance test JVM.
   */
-def imageExcludedJar(name: String): Boolean =
-  name.startsWith("spark-") ||
-    name.startsWith("iceberg-spark-") ||
-    name.startsWith("trino-")
-
 def assemblyExcludedJar(name: String): Boolean =
   name.startsWith("spark-") ||
     name.startsWith("iceberg-") ||
@@ -257,6 +268,30 @@ val SparkHostJvmOptions: Seq[String] = Seq(
   "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
 )
 
+/** Image runtime JVM options: heap/metaspace/code-cache come from JAVA_TOOL_OPTIONS. The launcher
+  * only supplies a default when the variable is unset (the compose file sets it).
+  */
+val ImageJavaToolOptionsDefault: String =
+  "-Xms256m -Xmx768m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m"
+
+val ImageJvmOptions: String =
+  Seq(
+    "-XX:+UseG1GC",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
+  ).mkString(" ") + " "
+
 lazy val maintenanceSpark = (project in file("modules/lakeindex-maintenance-spark"))
   // `test->test` exposes the live-stack fixture and Trino JDBC helper for the conflict-policy ITs.
   .dependsOn(advisor, metadata % "test->test")
@@ -337,20 +372,57 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
       SparkHostJvmOptions.mkString(" ") + " ",
       "lakeindex.controlplane.Main"
     ).value,
-    // Phase P: Spark-free image staging (Spark and iceberg-spark jars are not copied).
+    // Phase P / quickstart Phase 2: Spark-free image staging. The runtime classpath is the
+    // control-plane modules' own runtime classpath without maintenanceSpark (and therefore
+    // without Spark, iceberg-spark, Trino JDBC, Jackson Scala modules and other Spark
+    // transitive jars). The launcher keeps heap/metaspace settings in JAVA_TOOL_OPTIONS.
     imageStage := {
+      val log = streams.value.log
       val root = (ThisBuild / baseDirectory).value
       stage.value
       val imageRoot = root / "target" / "image-stage"
       IO.delete(imageRoot)
       val libDir = imageRoot / "target" / "stage" / "lib"
       IO.createDirectory(libDir)
-      IO.listFiles(root / "target" / "stage" / "lib")
-        .filter(file => file.isFile && !imageExcludedJar(file.getName))
-        .foreach(file => IO.copyFile(file, libDir / file.getName))
+      val moduleJars = Seq(
+        (model / Compile / packageBin).value,
+        (catalogIceberg / Compile / packageBin).value,
+        (parquet / Compile / packageBin).value,
+        (workload / Compile / packageBin).value,
+        (index / Compile / packageBin).value,
+        (metadata / Compile / packageBin).value,
+        (advisor / Compile / packageBin).value,
+        (Compile / packageBin).value
+      )
+      val externalJars = Seq(
+        (model / Compile / externalDependencyClasspath).value,
+        (catalogIceberg / Compile / externalDependencyClasspath).value,
+        (parquet / Compile / externalDependencyClasspath).value,
+        (workload / Compile / externalDependencyClasspath).value,
+        (index / Compile / externalDependencyClasspath).value,
+        (metadata / Compile / externalDependencyClasspath).value,
+        (advisor / Compile / externalDependencyClasspath).value
+      ).flatMap(_.map(_.data)).filter(_.isFile)
+      val jarsByName = (moduleJars ++ externalJars).filter(_.isFile).groupBy(_.getName)
+      jarsByName.foreach { case (name, files) =>
+        if (files.map(_.getCanonicalPath).distinct.size > 1) {
+          log.warn(s"imageStage: multiple jars named $name; using ${files.head.getAbsolutePath}")
+        }
+      }
+      val jars = jarsByName.toVector.sortBy(_._1).map(_._2.head)
+      jars.foreach(jar => IO.copyFile(jar, libDir / jar.getName))
       val launcher = imageRoot / "lakeindex"
-      IO.copyFile(root / "lakeindex", launcher)
+      IO.write(
+        launcher,
+        renderLauncherScript(
+          "stage",
+          ImageJvmOptions,
+          "lakeindex.controlplane.Main",
+          ImageJavaToolOptionsDefault
+        )
+      )
       launcher.setExecutable(true)
+      log.info(s"Staged image runtime: ${jars.size} jars under $libDir")
       imageRoot
     }
   )

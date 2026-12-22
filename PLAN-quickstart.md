@@ -222,14 +222,14 @@ services:
 
 ## 8. Phase 2 — Lean LakeIndex runtime image
 
-- [ ] Reuse the existing SBT stage/stage task and Dockerfile. Add a `quickstart` target only if the runtime command must differ.
-- [ ] Runtime command: `index serve --host 0.0.0.0 --port 8080`. One-shot build uses `docker compose run --rm lakeindex index build ...`.
-- [ ] Multi-stage: pinned JDK/SBT builder → pinned minimal JRE runtime. Copy only the runnable artifact, required config/resources and CA certificates.
-- [ ] Exclude SBT, source, `.git`, `paper/`, `presentation/`, benchmarks, tests, compiler caches, Spark/Trino assemblies and Python packages.
-- [ ] Non-root UID; read-only root where practical; writable only for registry/temp/log paths.
-- [ ] JVM flags via `JAVA_TOOL_OPTIONS`: `-Xms256m -Xmx768m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m`.
-- [ ] If `index build` OOMs under 1.25 GB, run it as a one-shot with `mem_limit: 2g` while the `lakeindex` service is stopped. This still fits the 6 GB total because only one LakeIndex process runs. Do not raise the long-running service cap.
-- [ ] Record: compressed and unpacked size, build time, top 3 layers, architectures. Do not set a hard size gate before measuring; aim small without removing required runtime classes.
+- [x] Reuse the existing SBT stage/stage task and Dockerfile. Add a `quickstart` target only if the runtime command must differ.
+- [x] Runtime command: `index serve --host 0.0.0.0 --port 8080`. One-shot build uses `docker compose run --rm lakeindex index build ...`.
+- [x] Multi-stage: pinned JDK/SBT builder → pinned minimal JRE runtime. Copy only the runnable artifact, required config/resources and CA certificates.
+- [x] Exclude SBT, source, `.git`, `paper/`, `presentation/`, benchmarks, tests, compiler caches, Spark/Trino assemblies and Python packages.
+- [x] Non-root UID; read-only root where practical; writable only for registry/temp/log paths.
+- [x] JVM flags via `JAVA_TOOL_OPTIONS`: `-Xms256m -Xmx768m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m`.
+- [x] If `index build` OOMs under 1.25 GB, run it as a one-shot with `mem_limit: 2g` while the `lakeindex` service is stopped. This still fits the 6 GB total because only one LakeIndex process runs. Do not raise the long-running service cap. (No OOM; one-shot stayed within the 1.25 GiB service cap.)
+- [x] Record: compressed and unpacked size, build time, top 3 layers, architectures. Do not set a hard size gate before measuring; aim small without removing required runtime classes.
 
 **Verification:** fresh local build; service starts; `/v1/status` healthy; `docker stats --no-stream` shows LakeIndex ≤ 1.25 GB; `index build` runs as a one-shot; no registry pull of LakeIndex.
 
@@ -660,6 +660,8 @@ writer choice) before Phase 1. No commit made.
 | QS-D3 | Memory caps verified: object-store 768m/768m, catalog 512m/512m, registry 512m/512m, lakeindex 1280m/1280m (sum 3072 MiB = 3.0 GiB). Observed after restart: lakeindex 153.3 MiB / 1.25 GiB, catalog 255.1 MiB / 512 MiB, registry 24.85 MiB / 512 MiB, object-store 24.18 MiB / 768 MiB; no OOM kills. `docker info` MemTotal 4,094,013,440 B (3.81 GiB guest-visible; Colima 4 GiB configured). | `docker stats --no-stream`; `docker inspect` memory limits | 2026-12-22 |
 | QS-D4 | Host `127.0.0.1:8080` on this Mac is occupied by the local MLX server (and an SSH listener on `*:8080`), so the quickstart compose publishes `${QUICKSTART_LAKEINDEX_HTTP_PORT:-8080}:8080` (default remains 8080) and the local untracked `.env` sets `QUICKSTART_LAKEINDEX_HTTP_PORT=18080`. Verified `curl http://localhost:18080/v1/status` = HTTP 200; via the host LAN IP port 8080 also returned HTTP 200 from LakeIndex. | local `.env` override; host `lsof -nP -iTCP:8080 -sTCP:LISTEN` | 2026-12-22 |
 | QS-D5 | LakeIndex `JAVA_TOOL_OPTIONS` is set exactly as required, but the existing launcher's command-line `-Xmx3g` still overrides its `-Xmx768m` (audit Q8); the container `mem_limit: 1280m` is the effective hard cap. Phase 2 must make the image launcher honor the heap setting. | `Picked up JAVA_TOOL_OPTIONS` container log; audit Q8 `jcmd MaxHeapSize` evidence | 2026-12-22 |
+| QS-D6 | Phase 2 lean image: runtime base switched to pinned `eclipse-temurin:21.0.13.1_2-jre-ubi9-minimal` (amd64+arm64 manifest; base inspect 119,274,356 B). Image staging now builds the runtime classpath from the control-plane modules without `maintenanceSpark` (96 jars, 181 MiB unpacked; removes Spark/Trino/netty/arrow/orc/rocksdb/json4s/jersey jars and the maintenance module; `Main` help decoupled via `MaintenanceUsage` and maintenance returns a clean Spark-free error). Image launcher no longer hardcodes `-Xmx3g`; it defaults `JAVA_TOOL_OPTIONS` only when unset, and inside the image `JAVA_TOOL_OPTIONS` yields MaxHeapSize 805,306,368 B (768 MiB), MaxMetaspaceSize 192 MiB, code cache 64 MiB. Compose adds `read_only: true` and `tmpfs: /tmp`; non-root UID 10001. Fresh local build 317.32 s; image inspect .Size 292,190,774 B (278.6 MiB); docker save tar 279 MB / gzip 276.4 MiB (docker image ls reports 861 MB virtual); top history layers: app COPY 190 MB, Temurin JRE 166 MB, UBI base 116 MB; local arch linux/arm64. | `docker compose build lakeindex` 2026-12-22; `docker image inspect`, `docker history`, `docker save`, container `--version`/`--help`/`--status`/one-shot `index build` | 2026-12-22 |
+| QS-D7 | Polaris catalog storage config sets only `endpointInternal=http://object-store:9000` (no external `endpoint`), so Polaris `loadTable` does not send an `s3.endpoint` override: host clients use their configured `http://localhost:9000` and the LakeIndex container uses `http://object-store:9000` (PLAN D10). Verified host PyIceberg create/append, LakeIndex one-shot `index build` (1 file, 6 artifacts, 1.64 s; rerun considered=2 indexed=1 skipped=1), and fresh `down -v`/`up -d --wait` bootstrap. Host DuckDB ATTACH lists the table; querying its files needs the DuckDB S3 secret configuration in Phase 4 (observed HTTP 403 in the Phase 2 probe). | `quickstart/bootstrap-container.sh`; host/container probes 2026-12-22 | 2026-12-22 |
 
 ## 19. Open issues
 
