@@ -21,10 +21,12 @@ project/project/
 infra/generated/
 bench/results/
 
-# Quickstart download cache, virtualenv, generated manifests and Python bytecode.
+# Quickstart download cache, virtualenv, generated manifests, paired results and Python bytecode.
 quickstart/.cache/
 quickstart/.venv/
 quickstart/__pycache__/
+quickstart/results.json
+quickstart/results.md
 
 # TPC-H query text is user-supplied, not distributed (see the README in that directory).
 bench/tpch-sf1-quick/queries/*.sql

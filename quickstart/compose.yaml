@@ -134,7 +134,9 @@ services:
     memswap_limit: 1280m
     read_only: true
     tmpfs:
-      - /tmp
+      # snappy-java (needed by the bloom index tier) extracts libsnappyjava.so into
+      # java.io.tmpdir and dlopen()s it; Docker's default tmpfs mount is noexec.
+      - /tmp:exec
     depends_on:
       bootstrap:
         condition: service_completed_successfully
