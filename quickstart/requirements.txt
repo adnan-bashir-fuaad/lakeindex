@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+#
+# Host-side Python dependencies for the LakeIndex quickstart (PLAN-quickstart
+# Phase 3+). Python 3.10+ is required by pyiceberg; use a virtual environment.
+duckdb==2.0.1
+pyiceberg==0.12.0
+pyarrow==27.0.0
+boto3==1.45.6
+requests==2.34.2

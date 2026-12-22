@@ -241,20 +241,20 @@ services:
 
 **Memory contract:** host loader peak RSS ≤ 1.5 GB; DuckDB `memory_limit='1.5GB'`; `threads=2`; no `FILE_SIZE_BYTES`.
 
-- [ ] Add `quickstart/requirements.txt` with pinned `duckdb`, `pyiceberg`, `pyarrow`, `boto3`, `requests`.
-- [ ] Add `quickstart/config.py` for host endpoints, container endpoints and credentials.
-- [ ] Add `quickstart/load_data.py` with `--reset`, `--rows` (default 6,000,000), `--rows-per-file` (default 500,000), `--months` and `--verify-only`.
-- [ ] Download TLC months with retries, atomic rename and cache reuse under `quickstart/.cache/` (gitignored).
-- [ ] At the start of the loader, set:
+- [x] Add `quickstart/requirements.txt` with pinned `duckdb`, `pyiceberg`, `pyarrow`, `boto3`, `requests`.
+- [x] Add `quickstart/config.py` for host endpoints, container endpoints and credentials.
+- [x] Add `quickstart/load_data.py` with `--reset`, `--rows` (default 6,000,000), `--rows-per-file` (default 500,000), `--months` and `--verify-only`.
+- [x] Download TLC months with retries, atomic rename and cache reuse under `quickstart/.cache/` (gitignored).
+- [x] At the start of the loader, set:
   ```sql
   SET memory_limit='1.5GB';
   SET threads=2;
   SET preserve_insertion_order=false;
   SET temp_directory='/tmp/duckdb-quickstart';
   ```
-- [ ] Read with DuckDB, apply minimal cleaning (null/invalid pickup-dropoff timestamps, dropoff < pickup), keep source order, materialize exactly 12 chunks. Document any stable sort if one is required for deterministic boundaries.
-- [ ] Create the Iceberg table with PyIceberg: explicit schema, stable field IDs, unpartitioned.
-- [ ] Write each chunk with **one `COPY` per file**:
+- [x] Read with DuckDB, apply minimal cleaning (null/invalid pickup-dropoff timestamps, dropoff < pickup), keep source order, materialize exactly 12 chunks. Document any stable sort if one is required for deterministic boundaries.
+- [x] Create the Iceberg table with PyIceberg: explicit schema, stable field IDs, unpartitioned.
+- [x] Write each chunk with **one `COPY` per file**:
   ```sql
   COPY (SELECT ... FROM ... WHERE ... LIMIT 500000)
   TO 's3://warehouse/nyc/taxi/data/part-00.parquet'
@@ -265,12 +265,12 @@ services:
    DICTIONARY_SIZE_LIMIT 10000);
   ```
   Do **not** use `FILE_SIZE_BYTES`; it can use ~3× more memory. Do **not** use `PER_THREAD_OUTPUT`; it makes the 12-file layout harder to guarantee.
-- [ ] If memory is still high, reduce `ROW_GROUP_SIZE` to 50000 and `DICTIONARY_SIZE_LIMIT` to 0 (disable dictionary encoding). Record the deviation.
-- [ ] If the page index is missing on the pinned DuckDB, write with PyArrow `write_page_index=True` and `PARQUET:field_id`; log the deviation. PyArrow must also stream batch-by-batch, not materialize 500k rows at once.
-- [ ] Register the 12 files with `add_files`; do not rewrite or compact.
-- [ ] Assert: 12 distinct data-file paths in the current snapshot; total rows = 6,000,000; no delete files; PyIceberg `scan().to_arrow()` reads correct values; DuckDB-Iceberg `count(*)` = 6,000,000.
-- [ ] Save a manifest JSON: source URLs/months, byte sizes, raw rows, dropped rows, final rows, schema, field IDs, file list, page-index presence, loader version, **loader peak RSS**.
-- [ ] `--reset` drops the table and deletes only `s3://warehouse/nyc/` and `_lakeindex` prefixes; never arbitrary prefixes.
+- [x] If memory is still high, reduce `ROW_GROUP_SIZE` to 50000 and `DICTIONARY_SIZE_LIMIT` to 0 (disable dictionary encoding). Record the deviation. (Not triggered: 50k verify-only peak RSS 799.3 MiB and full 6M load peak 1259.5 MiB, both below the 1.5 GB gate; settings kept at `ROW_GROUP_SIZE 100000`, `DICTIONARY_SIZE_LIMIT 10000`.)
+- [x] If the page index is missing on the pinned DuckDB, write with PyArrow `write_page_index=True` and `PARQUET:field_id`; log the deviation. PyArrow must also stream batch-by-batch, not materialize 500k rows at once. (Triggered for all 12 files: DuckDB COPY at `ROW_GROUP_SIZE 100000` produced no page index; each COPY output was rewritten in 100k-row streaming batches with `write_page_index=True` and field IDs preserved. Logged per file and recorded in `deviations` in the manifest; all 12 files now have page indexes on all 50 column chunks.)
+- [x] Register the 12 files with `add_files`; do not rewrite or compact.
+- [x] Assert: 12 distinct data-file paths in the current snapshot; total rows = 6,000,000; no delete files; PyIceberg `scan().to_arrow()` reads correct values; DuckDB-Iceberg `count(*)` = 6,000,000.
+- [x] Save a manifest JSON: source URLs/months, byte sizes, raw rows, dropped rows, final rows, schema, field IDs, file list, page-index presence, loader version, **loader peak RSS**.
+- [x] `--reset` drops the table and deletes only `s3://warehouse/nyc/` and `_lakeindex` prefixes; never arbitrary prefixes. (Verified warm-cache repeat: dropped `nyc.taxi`, deleted 16 objects under `s3://warehouse/nyc/`, 0 under `_lakeindex/`; reloaded 12 × 500k in 5.6 s.)
 
 **Verification:** 12 × 500k rows; `docker stats` shows object store ≤ 768 MB and catalog ≤ 512 MB; loader peak RSS ≤ 1.5 GB; DuckDB `memory_limit` confirmed with `SELECT current_setting('memory_limit')`; page index present; no delete files.
 
@@ -662,6 +662,7 @@ writer choice) before Phase 1. No commit made.
 | QS-D5 | LakeIndex `JAVA_TOOL_OPTIONS` is set exactly as required, but the existing launcher's command-line `-Xmx3g` still overrides its `-Xmx768m` (audit Q8); the container `mem_limit: 1280m` is the effective hard cap. Phase 2 must make the image launcher honor the heap setting. | `Picked up JAVA_TOOL_OPTIONS` container log; audit Q8 `jcmd MaxHeapSize` evidence | 2026-12-22 |
 | QS-D6 | Phase 2 lean image: runtime base switched to pinned `eclipse-temurin:21.0.13.1_2-jre-ubi9-minimal` (amd64+arm64 manifest; base inspect 119,274,356 B). Image staging now builds the runtime classpath from the control-plane modules without `maintenanceSpark` (96 jars, 181 MiB unpacked; removes Spark/Trino/netty/arrow/orc/rocksdb/json4s/jersey jars and the maintenance module; `Main` help decoupled via `MaintenanceUsage` and maintenance returns a clean Spark-free error). Image launcher no longer hardcodes `-Xmx3g`; it defaults `JAVA_TOOL_OPTIONS` only when unset, and inside the image `JAVA_TOOL_OPTIONS` yields MaxHeapSize 805,306,368 B (768 MiB), MaxMetaspaceSize 192 MiB, code cache 64 MiB. Compose adds `read_only: true` and `tmpfs: /tmp`; non-root UID 10001. Fresh local build 317.32 s; image inspect .Size 292,190,774 B (278.6 MiB); docker save tar 279 MB / gzip 276.4 MiB (docker image ls reports 861 MB virtual); top history layers: app COPY 190 MB, Temurin JRE 166 MB, UBI base 116 MB; local arch linux/arm64. | `docker compose build lakeindex` 2026-12-22; `docker image inspect`, `docker history`, `docker save`, container `--version`/`--help`/`--status`/one-shot `index build` | 2026-12-22 |
 | QS-D7 | Polaris catalog storage config sets only `endpointInternal=http://object-store:9000` (no external `endpoint`), so Polaris `loadTable` does not send an `s3.endpoint` override: host clients use their configured `http://localhost:9000` and the LakeIndex container uses `http://object-store:9000` (PLAN D10). Verified host PyIceberg create/append, LakeIndex one-shot `index build` (1 file, 6 artifacts, 1.64 s; rerun considered=2 indexed=1 skipped=1), and fresh `down -v`/`up -d --wait` bootstrap. Host DuckDB ATTACH lists the table; querying its files needs the DuckDB S3 secret configuration in Phase 4 (observed HTTP 403 in the Phase 2 probe). | `quickstart/bootstrap-container.sh`; host/container probes 2026-12-22 | 2026-12-22 |
+| QS-D8 | Phase 3 NYC TLC loader: 10-column subset `VendorID`(1), `tpep_pickup_datetime`(2), `tpep_dropoff_datetime`(3), `passenger_count`(4), `trip_distance`(5), `PULocationID`(6), `DOLocationID`(7), `payment_type`(8), `fare_amount`(9), `total_amount`(10) in the explicit Iceberg schema (`nyc.taxi`, unpartitioned, location `s3://warehouse/nyc/taxi`). Sources 2024-01..03: raw 9,554,778, dropped 180 (null 0, invalid 0, dropoff<pickup 180), clean 9,554,598, first 6,000,000 loaded in source order (month order, Parquet row order via `file_row_number`; staged per source file to bound sort memory). `--verify-only` runs the full write/register/verify cycle in disposable `nyc.taxi_verify` under `nyc/_verify/` then drops table and prefix. DuckDB 2.0.1 COPY with `WRITE_PAGE_INDEX true`, `ROW_GROUP_SIZE 100000`, `DICTIONARY_SIZE_LIMIT 10000` emitted **no** page index on all 12 files (Phase 0 Q6 confirmed); each file was rewritten from its COPY output with PyArrow streaming 100k-row batches (`write_page_index=True`, `PARQUET:field_id`, `row_group_size=100000`, `dictionary_pagesize_limit=10000`) → 5 row groups/file, page indexes on all 50 column chunks/file, field IDs 1–10. Host DuckDB `ATTACH` to Polaris needs `ACCESS_DELEGATION_MODE 'none'` with the static S3 secret: vended Polaris credentials returned HTTP 403 InvalidAccessKeyId from RustFS in DuckDB (`H6GH...` vended key), while PyIceberg uses them successfully; static mode makes DuckDB-Iceberg `count(*)` read 6,000,000. 50k verify-only peak RSS 799.3 MiB (`/usr/bin/time -l` 838,139,904 B); full 6M load peak RSS 1259.5 MiB (1,320,681,472 B, first run; warm-cache `--reset` repeats 1076.2 and 1163.9 MiB) ≤ 1.5 GB gate; warm-cache elapsed 5.5–5.6 s ≤ 3 min. During loader: `docker stats --no-stream` max object-store 100.1 MiB / 768 MiB, catalog 300.0 MiB / 512 MiB, registry 43.35 MiB / 512 MiB, LakeIndex 136.9 MiB / 1.25 GiB. Manifest: `quickstart/.cache/loader-manifest.json` (12 files × 500,000 rows, 6,000,000 total, delete files 0, all page indexes present). | `quickstart/load_data.py`, `quickstart/config.py`, `quickstart/requirements.txt`; runs 2026-12-22 | 2026-12-22 |
 
 ## 19. Open issues
 
@@ -669,6 +670,6 @@ writer choice) before Phase 1. No commit made.
 - [ ] Confirm whether the catalog must be the Iceberg REST fixture or may be Polaris.
 - [ ] Confirm object store: repo-pinned store vs MinIO-from-source.
 - [ ] Confirm pinned DuckDB version and whether it writes page indexes with field IDs.
-- [ ] Confirm TLC month range that yields ≥ 6M clean rows.
+- [x] Confirm TLC month range that yields ≥ 6M clean rows. (2024-01..03: 9,554,778 raw rows, 180 dropped, 9,554,598 clean; first 6,000,000 loaded in source order.)
 - [ ] Confirm that Docker Desktop VM can be set to 4 GB without breaking the existing product/benchmark Compose stack.
 - [ ] Confirm LakeIndex `index serve` and `index build` RSS under the 1.25 GB / 2 GB one-shot caps.
