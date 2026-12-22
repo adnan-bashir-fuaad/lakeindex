@@ -193,6 +193,9 @@ Full invariants: `ARCHITECTURE.md` §7–8.
 
 ## Quickstart
 
+**New to LakeIndex?** Follow the step-by-step [QUICKSTART.md](QUICKSTART.md) for the standalone
+NYC TLC + DuckDB + LakeIndex demo (4 GB Docker VM, about 8 minutes).
+
 Prerequisites: Apple-silicon Mac (or another linux/arm64 host) with Docker/Colima and at least
 16 GB RAM; JDK 21 and `sbt` for seeding and for the host launchers used in the tutorial. The
 local stack uses arm64-native images and the memory caps in `ARCHITECTURE.md` §11 (12 GiB
@@ -559,6 +562,7 @@ Exact reproduction steps, runtimes, disk use and enforced gates: `REPRODUCE.md`.
 |---|---|
 | `ARCHITECTURE.md` | Boundaries, invariants (§7–8), benchmark design (§10), machine profile (§11) |
 | `PLAN.md` | Phases, checkboxes, decision log, measurements log — start at "Current focus" |
+| `QUICKSTART.md` | Step-by-step tutorial: NYC TLC + DuckDB + LakeIndex quickstart |
 | `PLAN-quickstart.md` | Quickstart plan, Phase 0 audit findings and decision log |
 | `quickstart/README.md` | NYC TLC + DuckDB + LakeIndex quickstart: commands, memory contract, troubleshooting |
 | `REPRODUCE.md` | Reproducing the paper experiments |

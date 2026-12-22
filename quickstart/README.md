@@ -3,6 +3,9 @@
 
 # LakeIndex quickstart — NYC TLC + DuckDB + Iceberg
 
+For a step-by-step tutorial, start with [QUICKSTART.md](../QUICKSTART.md). This page is the
+quickstart reference: prerequisites, commands, memory contract, troubleshooting and teardown.
+
 Loads 6,000,000 NYC TLC Yellow Taxi rows into one Iceberg table (12 Parquet files x 500,000 rows),
 builds LakeIndex sidecar indexes, and runs five DuckDB queries twice — native Iceberg (baseline)
 and LakeIndex candidates (assisted) — with identical result digests and bounded memory. Plan,
