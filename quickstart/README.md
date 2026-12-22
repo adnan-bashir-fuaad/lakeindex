@@ -97,7 +97,10 @@ Hard ceiling **6 GB** total live memory; target **≤ 5.5 GB**.
 - Measured on this machine: paired query host peak 397.8 MiB (388.9 MiB earlier run); full 6M
   loader 1501.6 MiB on clean checkout (1259.5 MiB first run, 1163.9 MiB warm repeat); container
   peaks during the paired run: object-store 187.4, catalog 368.0, registry 80.3, lakeindex
-  312.9 MiB (caps 768/512/512/1280).
+  312.9 MiB (caps 768/512/512/1280). Optional aligned experiment peaks: sorted-layout writer
+  1779.6 MiB host RSS (above the 1.5 GB host budget, within 6 GB total), reference adapter
+  710.9 MiB natural / 717.4 MiB sorted, sorted DuckDB run 395.5 MiB host and containers within
+  caps (object-store 343.0, catalog 387.4, registry 82.1, lakeindex 376.2 MiB).
 - **Coexistence with a local llama.cpp model (~9.8 GB, Q2_K_XL):** 4 GB Docker + 1.5 GB host
   DuckDB + 9.8 GB model ≈ **15.3 GB**, leaving ~8.7 GB for macOS and Claude Code on a 24 GB
   machine. If you raise llama.cpp context/KV cache, lower the Docker VM or the DuckDB limit;
@@ -144,6 +147,31 @@ Hard ceiling **6 GB** total live memory; target **≤ 5.5 GB**.
 - **llama.cpp context growth:** a larger context/KV cache adds to the ~9.8 GB model; lower the
   Docker VM or host DuckDB limit so Docker + host + model fits the machine, and never raise the
   quickstart total above 6 GB.
+
+## Optional: paper-aligned experiment
+
+The default run measures file-level hints into DuckDB and gives the honest negative result. For
+the paper's positive byte/row path, enforce LakeIndex candidate reads with the reference adapter
+and/or add a separately sorted table (full steps and results: [`../QUICKSTART.md`](../QUICKSTART.md)):
+
+```bash
+sbt adapter/stage                       # host JDK 21 + sbt; one-time, adapter is optional
+quickstart/.venv/bin/python quickstart/run_adapter.py
+quickstart/.venv/bin/python quickstart/create_sorted_layout.py
+quickstart/.venv/bin/python quickstart/build_indexes.py --table nyc.taxi_sorted \
+  --manifest quickstart/.cache/sorted-index-build-manifest.json
+quickstart/.venv/bin/python quickstart/run_adapter.py --table nyc.taxi_sorted \
+  --out quickstart/sorted-adapter-results.json --report quickstart/sorted-adapter-results.md
+quickstart/.venv/bin/python quickstart/run_queries.py --mode both --table nyc.taxi_sorted \
+  --out quickstart/sorted-results.json
+quickstart/.venv/bin/python quickstart/summarize_aligned.py
+```
+
+The sorted table (`nyc.taxi_sorted`, sorted by `tpep_pickup_datetime`) leaves the natural
+`nyc.taxi` untouched. Adapter and DuckDB gates pass; results are written to
+`adapter-results.{json,md}`, `sorted-adapter-results.{json,md}`, `sorted-results.{json,md}` and
+`aligned-results.md` (gitignored). No sorted-layout speedup is claimed for the default file-level
+DuckDB path; sorting helps DuckDB's own baseline too.
 
 ## Teardown and caveats
 

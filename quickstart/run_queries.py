@@ -314,7 +314,7 @@ def _explain_analyze(connection: duckdb.DuckDBPyConnection, sql: str) -> dict[st
 def _load_state_for_worker(
     cfg: qsconfig.QuickstartConfig, expected_snapshot_id: int | None, query_id: str
 ) -> tuple[iceberg_state.IcebergTableReader, iceberg_state.SnapshotState]:
-    reader = iceberg_state.IcebergTableReader(cfg)
+    reader = iceberg_state.IcebergTableReader(cfg, TABLE_IDENTIFIER)
     state = reader.load_state()
     if expected_snapshot_id is not None and state.snapshot_id != expected_snapshot_id:
         raise RuntimeError(
@@ -600,7 +600,7 @@ def write_text_atomic(path: Path, content: str) -> None:
 def _expected_state(
     cfg: qsconfig.QuickstartConfig,
 ) -> tuple[iceberg_state.SnapshotState, dict[str, queries.BoundQueryCase]]:
-    state = iceberg_state.IcebergTableReader(cfg).load_state()
+    state = iceberg_state.IcebergTableReader(cfg, TABLE_IDENTIFIER).load_state()
     bound_cases = queries.bind_query_cases(state.schema_field_ids)
     return state, bound_cases
 
@@ -614,6 +614,8 @@ def _run_worker(
         str(script),
         "--mode",
         mode,
+        "--table",
+        TABLE_IDENTIFIER,
         "--worker-query-id",
         query_id,
         "--expected-snapshot-id",
@@ -1324,12 +1326,30 @@ def run_both(cfg: qsconfig.QuickstartConfig, out_json: Path, out_md: Path) -> in
     return 0 if all(gate_checks.values()) else 1
 
 
+def _configure_table(table_identifier: str) -> None:
+    global TABLE_IDENTIFIER, TABLE_REF
+    namespace, dot, name = table_identifier.partition(".")
+    if not dot or not namespace.strip() or not name.strip() or "." in name:
+        raise SystemExit("--table must be namespace.name")
+
+    def quoted(value: str) -> str:
+        return '"' + value.replace('"', '""') + '"'
+
+    TABLE_IDENTIFIER = f"{namespace}.{name}"
+    TABLE_REF = f"lakeindex.{quoted(namespace)}.{quoted(name)}"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Run the quickstart query cases in baseline, LakeIndex-assisted, or "
             "paired both mode."
         )
+    )
+    parser.add_argument(
+        "--table",
+        default="nyc.taxi",
+        help="Iceberg table namespace.name (default: nyc.taxi).",
     )
     parser.add_argument(
         "--mode",
@@ -1353,6 +1373,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    _configure_table(args.table)
     cfg = qsconfig.from_env()
     if args.worker_query_id is not None:
         if args.mode == "baseline":

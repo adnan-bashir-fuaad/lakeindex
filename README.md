@@ -2,25 +2,26 @@
 
 **Iceberg-native, index-first data skipping for analytical and agentic lakehouses.**
 
-LakeIndex joins four knowledge planes — Iceberg table state, Parquet physical layout, the
-observed query workload (with optional agent probe annotations), and a derived sidecar index
-plane — to reduce data scan volume without rewriting data. It builds immutable, rebuildable
-sidecar indexes incrementally from new/changed Iceberg files, serves conservative lookup and
-synopsis results over an engine-neutral HTTP protocol, and recommends index actions plus writer/
-reader guidance by default. Layout rewrites (sort / bin-pack) remain manual maintenance tools;
-they are recommended only when a policy explicitly opts in. The point is that **stock**
-Iceberg/Parquet readers remain the baseline and benefit from in-file page indexes, bloom
-filters and layout guidance: no forked engine, no new data-file format. An optional first-party
-reference scan adapter consumes the HTTP lookup protocol and reads candidate Parquet row ranges;
-Trino/DuckDB plugins remain future work.
+LakeIndex brings together four sources of knowledge — Iceberg table state, Parquet physical
+layout, the observed query workload (with optional agent probe annotations), and a derived
+sidecar index plane — to reduce scanned data without rewriting files. It incrementally builds
+immutable, rebuildable sidecar indexes from new or changed Iceberg files and serves conservative
+lookup and synopsis results over an engine-neutral HTTP protocol. By default it recommends index
+actions and writer/reader guidance rather than changing data; layout rewrites (sorting or
+bin-packing) remain manual maintenance tools enabled only by explicit policy.
+
+The design goal is that **stock** Iceberg/Parquet readers remain the baseline and benefit from
+in-file page indexes, bloom filters and layout guidance: no forked engine and no new data-file
+format. An optional first-party reference scan adapter consumes the HTTP lookup protocol and
+reads candidate Parquet row ranges; Trino and DuckDB plugins remain future work.
 
 > **Research prototype — not production-ready.** The evidence comes from single-laptop
 > benchmarks on small datasets. No support, SLA or production compatibility guarantee is offered.
 
-Status: research prototype. Product track through the Phase 7 exit gate (paired evaluation
-pipeline); Phase 8 index-first sidecar layer implemented as a first MVP (2026-12-19); standalone
-NYC TLC + DuckDB + LakeIndex quickstart complete (2026-12-22); paper track through Gate G5. See
-[Status](#status) below.
+**Status:** research prototype. The product track has passed the Phase 7 exit gate (paired
+evaluation pipeline), the Phase 8 index-first sidecar layer is implemented as a first MVP
+(2026-12-19), the standalone NYC TLC + DuckDB + LakeIndex quickstart is complete (2026-12-22),
+and the paper track has passed Gate G5. See [Status](#status) below.
 
 **License:** mixed by content type — Apache-2.0 for code, CC-BY-4.0 for documentation,
 the white paper and benchmark data, and all rights reserved for the `paper/` draft. See
@@ -28,8 +29,8 @@ the white paper and benchmark data, and all rights reserved for the `paper/` dra
 
 ## What LakeIndex is — and is not
 
-LakeIndex provides the storage-side intelligence that analytical databases normally couple to a
-proprietary storage engine: Iceberg snapshot/manifest intelligence, Parquet layout inspection,
+LakeIndex provides the storage-side intelligence that analytical databases typically embed in a
+proprietary storage engine: Iceberg snapshot and manifest analysis, Parquet layout inspection,
 workload capture and analysis, query-aware layout recommendations, and Iceberg-safe compaction
 and sorting.
 
@@ -72,23 +73,24 @@ The pipeline (steps driven by the `./lakeindex` CLI):
    `lakeindex-adapter query` reference adapter consumes protocol v1, scans only candidate
    files/row ranges through parquet-mr's row-range filtered reader, and verifies against a
    full-scan digest; stock Trino stays the baseline and no Trino/DuckDB plugin is claimed.
-6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation with
-   result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report; the
-   separate `make index-experiment` runs a local, no-infrastructure sidecar experiment,
-   `make wide-sensitivity` runs a local wide-table point-projection fixture,
-   `make bench-agentic` runs the separate agentic probe-trace evaluation profile (HTTP lookup
-   service, cache/redundancy, fallback, truncation, snapshot isolation, auth and concurrency
-   gates; not part of the 30-minute contract), and `make bench-agentic-real` runs the
-   real-dataset profile against registered Iceberg tables (SF1/SF10/taxi unsorted and sorted;
-   live Polaris/PostgreSQL/RustFS required; includes a modeled object-store RTT sensitivity
-   block, never reported as measured network RTT).
-7. **Freshness/probe telemetry** — `index watch` (optional polling scheduler) or external
-   triggers keep ingest current; `index status`/`GET /v1/status` expose last snapshot/time and
-   ingest counts; `lookup_probe_events` records literal-free predicate shapes, coverage and
-   cache outcomes, while `workload_query_events` carries optional bounded probe/session labels.
-   Lookup endpoints support optional bearer auth (`LAKEINDEX_LOOKUP_TOKEN`) and bounded
-   concurrency; arbitrary branch/tag/time-travel snapshots resolve membership read-only from the
-   catalog when inventory has not walked them.
+6. **`bench-quick`** — the unchanged paired baseline/optimized evaluation, with
+   result-equivalence gates and a hard deadline, producing a JSON/CSV/Markdown report. Separate
+   evaluation profiles cover other workloads:
+   - `make index-experiment` — local, no-infrastructure sidecar experiment.
+   - `make wide-sensitivity` — local wide-table point-projection fixture.
+   - `make bench-agentic` — agentic probe-trace evaluation (HTTP lookup service,
+     cache/redundancy, fallback, truncation, snapshot isolation, auth and concurrency gates; not
+     part of the 30-minute contract).
+   - `make bench-agentic-real` — real-dataset profile against registered Iceberg tables
+     (SF1/SF10/taxi, unsorted and sorted; requires live Polaris/PostgreSQL/RustFS). It includes
+     a modeled object-store RTT sensitivity block, never reported as measured network RTT.
+7. **Freshness and probe telemetry** — `index watch` (optional polling scheduler) or external
+   triggers keep ingest current; `index status` and `GET /v1/status` expose the last snapshot
+   and ingest time/counts. `lookup_probe_events` records literal-free predicate shapes, coverage
+   and cache outcomes, while `workload_query_events` carries optional bounded probe/session
+   labels. Lookup endpoints support optional bearer auth (`LAKEINDEX_LOOKUP_TOKEN`) and bounded
+   concurrency; branch/tag/time-travel snapshots resolve membership read-only from the catalog
+   when inventory has not walked them.
 
 ### Iceberg correctness (non-negotiable)
 
@@ -111,81 +113,86 @@ Full invariants: `ARCHITECTURE.md` §7–8.
 
 ## Status
 
-- **NYC TLC quickstart (2026-12-22):** standalone memory-bounded quickstart in
-  [`quickstart/`](quickstart/README.md) (RustFS, Polaris, PostgreSQL registry, locally built
-  LakeIndex in a 4 GB Docker/Colima VM): 6,000,000 NYC TLC rows in 12 × 500,000-row Iceberg
-  Parquet files with complete sidecar coverage; five DuckDB queries run baseline vs
-  LakeIndex-assisted with identical digests. Gate checks pass: host query peak 397.8 MiB,
-  clean-checkout loader peak 1501.6 MiB, containers within caps (object-store 187.4/768,
-  catalog 368.0/512, registry 80.3/512, lakeindex 312.9/1280 MiB), no OOM. File-level pruning
-  only for the time-window queries (4/12); total latency is slower than baseline due to
-  planning overhead — no speedup claimed. Plan and audit: `PLAN-quickstart.md`.
-- **Product track — Phase 7 exit gate passed (2026-12-16).** The full `make bench-quick`
+- **NYC TLC quickstart (2026-12-22):** a standalone, memory-bounded quickstart in
+  [`quickstart/`](quickstart/README.md) runs RustFS, Polaris, the PostgreSQL registry and a
+  locally built LakeIndex in a 4 GB Docker/Colima VM. It loads 6,000,000 NYC TLC rows into
+  12 × 500,000-row Iceberg Parquet files, builds complete sidecar coverage, and runs five
+  DuckDB queries both baseline and LakeIndex-assisted with identical digests. All gates pass:
+  host query peak 397.8 MiB, clean-checkout loader peak 1501.6 MiB, and container peaks of
+  object-store 187.4/768, catalog 368.0/512, registry 80.3/512 and lakeindex 312.9/1280 MiB
+  with no OOM kills. File-level pruning affects only the time-window queries (4/12 candidates);
+  total latency is slower than baseline on the natural layout because of planning overhead, so
+  no speedup is claimed. The optional paper-aligned experiment in
+  [`QUICKSTART.md`](QUICKSTART.md) adds enforced candidate reads and a sorted layout, reproducing
+  the paper's byte and row gains. Plan and audit: [`PLAN-quickstart.md`](PLAN-quickstart.md).
+- **Product track — Phase 7 exit gate passed (2026-12-16):** the full `make bench-quick`
   evaluation completed twice on AC power on the target machine (MacBook Air M5, 24 GB): 63 s and
-  56 s wall (budget ≤ 30 min), 6/6 TPC-H SF1 queries result-equivalent, bytes-read reduction
-  fraction 0.611 / 0.612 (≈61 % fewer physical bytes), latency ratio 0.953 / 1.028 — latency
-  is a trend signal, no fixed speedup is promised. Measured numbers live in the `PLAN.md` Measurements log; reports under
-  `bench/results/` are gitignored.
+  56 s wall time against a 30-minute budget, with 6/6 TPC-H SF1 queries result-equivalent. The
+  bytes-read reduction fraction was 0.611 / 0.612 (≈61% fewer physical bytes) and the latency
+  ratio was 0.953 / 1.028. Latency is a trend signal; no fixed speedup is promised. Measured
+  numbers live in the `PLAN.md` Measurements log; reports under `bench/results/` are gitignored.
 - **Index-first MVP (Phase 8, 2026-12-19):** derived sidecar index registry (`index_artifacts`,
   `index_ingest_state`), incremental ingester (metadata tier + bloom tier), conservative
   lookup/synopsis HTTP protocol v1, advisor plan v2 with index actions/guidance and rewrites off
   by default, optional probe phase/intent annotations, and a local sidecar experiment
   (`make index-experiment`). Builder v2 emits page-level xray byte spans when a Parquet page
-  index exists (with the dictionary page span) and falls back to one row-group chunk span
-  otherwise; lookup loads only the field/type artifacts needed for each request. Builder v2
-  bloom blocks are deflate-compressed when smaller (sidecar format v2) and `--bloom-fields`
-  restricts bloom construction to selected fields; the real-dataset workload selects bloom
-  only for equality fields. The wide-table point-projection fixture (`make wide-sensitivity`)
-  and the explicit sidecar-FileIO object-store sensitivity model in `make bench-agentic-real`
-  are implemented and measured (modeled RTT rows are labeled, not measured network latency).
-  Limitations: no engine adapter/claim; `make bench-quick` was re-run on 2026-12-20 (status
-  Completed, equivalence equivalent; see `PLAN.md`). Real-dataset agentic evidence was later run
-  with `make bench-agentic-real` (see below).
+  index exists (including the dictionary page span) and falls back to one row-group chunk span
+  otherwise; lookup loads only the field/type artifacts needed for each request. Bloom blocks
+  are deflate-compressed when smaller (sidecar format v2), and `--bloom-fields` limits bloom
+  construction to selected fields; the real-dataset workload builds bloom filters only for
+  equality fields. The wide-table point-projection fixture (`make wide-sensitivity`) and the
+  explicit sidecar-FileIO object-store sensitivity model in `make bench-agentic-real` are
+  implemented and measured; modeled RTT rows are labeled as such, never reported as measured
+  network latency. Limitations: there is no engine adapter or integration claim yet;
+  `make bench-quick` was re-run on 2026-12-20 (status Completed, equivalence equivalent; see
+  `PLAN.md`), and real-dataset agentic evidence followed with `make bench-agentic-real` (below).
 - **Agentic workload extension (Phase 8, 2026-12-19):** bounded probe/session identifiers and
   lookup probe telemetry (literal-free predicate shape/hash, coverage, cache hit, latency) in
   migration V5; branch/tag/time-travel snapshot membership resolved read-only from the catalog
   when inventory has not walked it; ingest freshness in `index status`/`GET /v1/status`;
   `index watch` polling scheduler and manual triggers; optional bearer auth
-  (`LAKEINDEX_LOOKUP_TOKEN`) and `--max-concurrent-requests`; separate `make bench-agentic`
-  evaluation profile with deterministic trace, HTTP lookup/synopsis exercise, auth, cache/
-  redundancy, fallback, truncation, snapshot-isolation, false-negative and concurrency gates.
+  (`LAKEINDEX_LOOKUP_TOKEN`) and `--max-concurrent-requests`. The separate `make bench-agentic`
+  evaluation profile provides a deterministic trace plus HTTP lookup/synopsis, auth,
+  cache/redundancy, fallback, truncation, snapshot-isolation, false-negative and concurrency
+  gates.
 - **Real-dataset agentic evidence (Phase 8.8, 2026-12-20):** `make bench-agentic-real` built
   sidecars through the product ingester and ran the HTTP lookup/synopsis service on SF1/SF10
-  lineitem (unsorted and sorted) and NYC TLC Yellow Taxi (unsorted and sorted) with exact
-  row-level no-false-negative verification on real Parquet data; all build/snapshot/HTTP/
-  fallback/truncation/auth/no-false-negative/concurrency gates passed. Object-store RTT is
-  unavailable locally (no injected latency); the report includes a modeled per-call RTT
+  lineitem (unsorted and sorted) and NYC TLC Yellow Taxi (unsorted and sorted), with exact
+  row-level no-false-negative verification on real Parquet data; all build, snapshot, HTTP,
+  fallback, truncation, auth, no-false-negative and concurrency gates passed. Object-store RTT
+  is unavailable locally (no injected latency), so the report includes a modeled per-call RTT
   sensitivity block based on measured sidecar FileIO call counts plus a controlled
-  `--injected-rtt-ms` experiment, and `make wide-sensitivity` measures wide-projection candidate
-  bytes. The same profile was also run on a live 129-column Iceberg table created from the wide
-  fixture and evolved with `RENAME COLUMN` (field IDs preserved), passing all gates with 0 false
+  `--injected-rtt-ms` experiment; `make wide-sensitivity` measures wide-projection candidate
+  bytes. The profile also ran on a live 129-column Iceberg table created from the wide fixture
+  and evolved with `RENAME COLUMN` (field IDs preserved), passing all gates with 0 false
   negatives. Measurements are in `PLAN.md`; run output is under the gitignored `bench/results/`.
-- **Reference scan adapter (Phase 9, 2026-12-20):** new optional `lakeindex-adapter` module;
+- **Reference scan adapter (Phase 9, 2026-12-20):** new optional `lakeindex-adapter` module.
   `./lakeindex-adapter query --lookup-url ... --request lookup-request.json` consumes HTTP
-  protocol v1, reads only candidate files/row ranges with `ParquetFileReader.readFilteredRowGroup`
-  and the catalog FileIO, evaluates the predicate locally, and compares row count + SHA-256
-  digest against a full scan. It fails closed on truncated responses, unknown candidate files
-  and delete files. Verified live on limited-rewrite SF1/SF10/Taxi and the live wide-evolved
-  table (all `equivalent=true`); this is a first-party reference adapter, not a Trino plugin or
-  DuckDB extension.
+  protocol v1, reads only candidate files/row ranges with
+  `ParquetFileReader.readFilteredRowGroup` and the catalog FileIO, evaluates the predicate
+  locally, and compares row count and SHA-256 digest against a full scan. It fails closed on
+  truncated responses, unknown candidate files and delete files. Verified live on limited-rewrite
+  SF1/SF10/Taxi and the live wide-evolved table (all `equivalent=true`); this is a first-party
+  reference adapter, not a Trino plugin or DuckDB extension.
 - **Adapter vs stock Trino (Phase 9, 2026-12-20):** direct head-to-head over 14 `limited_rw.*`
   queries with identical predicates and projections (local RustFS, warm page cache, 1 warm-up +
-  3 reps). All adapter full-scan digest checks passed and Trino result rows matched on all 14;
-  the adapter read 1.1–46.2× fewer data bytes and scanned 1.0–47.7× fewer rows (up to 47.7× on
-  uncorrelated equality predicates), but stock Trino 484 was 3.7–18.6× faster end-to-end
+  3 repetitions). All adapter full-scan digest checks passed and Trino result rows matched on all
+  14. The adapter read 1.1–46.2× fewer data bytes and scanned 1.0–47.7× fewer rows (up to 47.7×
+  on uncorrelated equality predicates), but stock Trino 484 was 3.7–18.6× faster end-to-end
   (adapter query path 0.47–1.98 s vs Trino 0.026–0.429 s). Fewer bytes did not translate into
-  lower latency in the single-JVM row-at-a-time reference scanner. Numbers in `PLAN.md`
+  lower latency in the single-JVM, row-at-a-time reference scanner. Numbers are in the `PLAN.md`
   Measurements log.
 - **Limited rewrite mode (Phase 8, 2026-12-20):** `policy.limited.yaml` sets
   `limited_rewrites: true`; the advisor keeps sidecar index actions and adds bounded sort-rewrite
   recommendations only for unsorted tables with positive net value under rewrite budgets (never
-  `already_sorted_by_field`). Manual execution is `lakeindex maintenance rewrite` (dry-run
-  preview by default; `--confirm` runs `SparkMaintenanceBackend` with snapshot/field/budget
-  validation). Live evaluation on copies of unsorted SF1/SF10/Taxi tables rewrote 18→9 files
-  (SF1, 160 MB), 118→100 files (SF10, 1.68 GB) and 7→6 files (Taxi, 95 MB) with unchanged row
-  counts; the subsequent agentic run passed all gates and reduced date point/range candidate
-  rows from full-table scans to 20k/80k (SF1), 40k/628k (SF10), 20k/20k (Taxi pickup windows).
-- **Later:** in-engine adapters (Trino plugin / DuckDB extension) and Velox native adapter;
+  `already_sorted_by_field`). Manual execution uses `lakeindex maintenance rewrite`: dry-run
+  preview by default, with `--confirm` running `SparkMaintenanceBackend` after snapshot, field
+  and budget validation. In the live evaluation on copies of unsorted SF1/SF10/Taxi tables, it
+  rewrote 18→9 files (SF1, 160 MB), 118→100 files (SF10, 1.68 GB) and 7→6 files (Taxi, 95 MB)
+  with unchanged row counts. The subsequent agentic run passed all gates and reduced date
+  point/range candidate rows from full-table scans to 20k/80k (SF1), 40k/628k (SF10) and
+  20k/20k (Taxi pickup windows).
+- **Later:** in-engine adapters (Trino plugin / DuckDB extension) and a Velox native adapter;
   `maintenance apply --plan` remains unimplemented (manual limited rewrites use
   `maintenance rewrite`).
 - **Research track — Phase R, all gates G1–G5 complete (2026-12-17).** See
@@ -193,25 +200,30 @@ Full invariants: `ARCHITECTURE.md` §7–8.
 
 ## Quickstart
 
-**New to LakeIndex?** Follow the step-by-step [QUICKSTART.md](QUICKSTART.md) for the standalone
-NYC TLC + DuckDB + LakeIndex demo (4 GB Docker VM, about 8 minutes).
+**New to LakeIndex?** Start with the step-by-step [QUICKSTART.md](QUICKSTART.md) for the standalone
+NYC TLC + DuckDB + LakeIndex demo (4 GB Docker VM, about 8 minutes). Two local setups are
+supported:
 
-Prerequisites: Apple-silicon Mac (or another linux/arm64 host) with Docker/Colima and at least
-16 GB RAM; JDK 21 and `sbt` for seeding and for the host launchers used in the tutorial. The
-local stack uses arm64-native images and the memory caps in `ARCHITECTURE.md` §11 (12 GiB
-container VM; Trino 5.5 GiB, Polaris 2 GiB, PostgreSQL/RustFS 0.5 GiB each). The credentials in
-`.env.example` are deliberately local-only and unsafe for production — never point this profile
-at real data. `make doctor` checks the host profile (JDK, arch, VM memory, power source, disk).
+- **NYC TLC demo** — a self-contained, memory-bounded demo in
+  [`quickstart/`](quickstart/README.md): 4 GB Docker VM, at most 6 GB total.
+- **Full product stack** — the TPC-H benchmark and tutorial, running Trino, Polaris, PostgreSQL
+  and RustFS in a 12 GiB container VM.
+
+Both are described below.
 
 ### NYC TLC demo quickstart (DuckDB + LakeIndex, 4 GB VM)
 
 A separate, self-contained quickstart in [`quickstart/`](quickstart/README.md) runs a
-memory-bounded NYC TLC + DuckDB + Iceberg demo: 12 Parquet files × 500,000 rows (6M rows), five
-queries run baseline vs LakeIndex-assisted with identical digests, and a memory contract of
-4 GB Docker VM + 1.5 GB host DuckDB (≤ 6 GB total). It uses its own Compose project and is
-mutually exclusive with the 12 GiB product stack below. Steps, memory contract and
-troubleshooting: [`quickstart/README.md`](quickstart/README.md); plan and audit findings:
-[`PLAN-quickstart.md`](PLAN-quickstart.md).
+memory-bounded NYC TLC + DuckDB + Iceberg demo: 12 Parquet files × 500,000 rows (6 million rows),
+five queries run baseline and LakeIndex-assisted with identical digests, and a memory contract of
+a 4 GB Docker VM plus 1.5 GB of host DuckDB (≤ 6 GB total). It uses its own Compose project and
+is mutually exclusive with the 12 GiB product stack below. For prerequisites, the memory
+contract and troubleshooting, see [`quickstart/README.md`](quickstart/README.md);
+[`QUICKSTART.md`](QUICKSTART.md) is the step-by-step tutorial, and
+[`PLAN-quickstart.md`](PLAN-quickstart.md) holds the plan and audit findings. An optional
+paper-aligned experiment in [`QUICKSTART.md`](QUICKSTART.md) adds the reference adapter (enforced
+row-range reads) and a separately sorted layout, reproducing the paper's byte and row gains while
+keeping the default file-level run unchanged.
 
 ```text
 host: DuckDB + Python quickstart client
@@ -229,11 +241,20 @@ host: DuckDB + Python quickstart client
                                                    +--------------+
 ```
 
-Four services: RustFS object store, Apache Polaris catalog (LakeIndex supports `--catalog
-polaris` only), PostgreSQL registry (LakeIndex operational state), and LakeIndex built locally
-from this checkout.
+The four services are RustFS (object store), Apache Polaris (catalog; LakeIndex supports
+`--catalog polaris` only), PostgreSQL (LakeIndex operational state) and LakeIndex itself, built
+locally from this checkout.
 
-### Run the stack and the control-plane image (about 10 minutes)
+### Full product stack: TPC-H benchmark and tutorial
+
+Prerequisites: an Apple-silicon Mac (or another linux/arm64 host) with Docker/Colima and at least
+16 GB RAM, plus JDK 21 and `sbt` for seeding and for the host launchers used in the tutorial. The
+stack uses arm64-native images and the memory caps in `ARCHITECTURE.md` §11 (12 GiB container VM;
+Trino 5.5 GiB, Polaris 2 GiB, PostgreSQL/RustFS 0.5 GiB each). The credentials in `.env.example`
+are deliberately local-only and unsafe for production — never point this profile at real data.
+`make doctor` checks the host profile (JDK, architecture, VM memory, power source, disk).
+
+#### Run the stack and the control-plane image (about 10 minutes)
 
 ```bash
 cp .env.example .env              # local-only credentials; never commit .env
@@ -250,19 +271,19 @@ docker compose --profile lakeindex run --rm lakeindex advisor plan \
   --workload /bench/workload.yaml --policy /bench/policy.yaml --dry-run
 ```
 
-`make infra-down` stops the containers and keeps seeded volumes; `docker compose down -v`
-removes the local stack data (including seeded tables and sidecars). The image contains only
-the Spark-free CLI/control plane (no Trino or Spark runtime); `maintenance rewrite` is not
-available in the container — use the Spark assembly JAR described in `docs/COMPATIBILITY.md`.
-`make docker` builds only the host architecture (linux/amd64 is built in CI).
+`make infra-down` stops the containers and keeps seeded volumes; `docker compose down -v` removes
+the local stack data, including seeded tables and sidecars. The image contains only the
+Spark-free CLI/control plane (no Trino or Spark runtime); `maintenance rewrite` is not available
+in the container — use the Spark assembly JAR described in `docs/COMPATIBILITY.md`. `make docker`
+builds only the host architecture (linux/amd64 is built in CI).
 
-Status (2026-12-20): the local arm64 image (non-root user, no Spark/Trino jars, `--version`
-and `--help` working), the container `sync` (8 `bench_base` tables unchanged), and the dry-run
-`advisor plan` were verified. `make infra-up`, `make bootstrap`, and `make bench-seed` were not
-re-run in that verification because the local stack was already running. See
+Verification status (2026-12-20): the local arm64 image (non-root user, no Spark/Trino jars,
+`--version` and `--help` working), the container `sync` (8 `bench_base` tables unchanged) and the
+dry-run `advisor plan` were verified. `make infra-up`, `make bootstrap` and `make bench-seed`
+were not re-run in that verification because the local stack was already running. See
 `docs/COMPATIBILITY.md` for the tested version matrix.
 
-### Build, test, and run the full benchmark
+#### Build, test, and run the full benchmark
 
 ```bash
 sbt compile
@@ -273,11 +294,11 @@ sbt evicted     # run after any dependency change
 ```
 
 With the stack running, `sbt itest` runs the integration suite, and `make bench-quick` runs the
-paired evaluation (profile -> plan -> rewrite -> paired Trino runs -> report). `make bench-quick`
-needs six TPC-H query files, which are not distributed with this repository because TPC's
-public terms grant no license for the query text; obtain them from TPC under TPC's terms and
-place them as described in `bench/tpch-sf1-quick/queries/README.md`. The hard 30-minute budget,
-stage allocation, and evaluation contract are in `ARCHITECTURE.md` §10 and `PLAN.md`.
+paired evaluation (profile → plan → rewrite → paired Trino runs → report). `make bench-quick`
+needs six TPC-H query files, which are not distributed with this repository because TPC's public
+terms grant no license for the query text; obtain them from TPC under TPC's terms and place them
+as described in `bench/tpch-sf1-quick/queries/README.md`. The hard 30-minute budget, stage
+allocation and evaluation contract are in `ARCHITECTURE.md` §10 and `PLAN.md`.
 `make bench-clean CONFIRM=yes` is currently a placeholder that exits without deleting data.
 
 ## Tutorial: index and query TPC-H SF1 `lineitem`
@@ -287,8 +308,8 @@ This walkthrough uses the small evaluation dataset: TPC-H SF1, seeded into `benc
 about 150 MB — and the equality predicate `l_orderkey = 1234567`, which matches 6 rows. All
 steps are read-only with respect to Iceberg table data; sidecars are derived artifacts.
 
-Prerequisites: the local stack from Quickstart is running with `bench_base` seeded, and the
-host launchers are staged from this checkout:
+Prerequisites: the full product stack from [Quickstart](#quickstart) is running with `bench_base`
+seeded, and the host launchers are staged from this checkout:
 
 ```bash
 sbt controlPlane/stage adapter/stage   # creates ./lakeindex and ./lakeindex-adapter
@@ -457,26 +478,25 @@ After `sbt adapter/stage` there is a separate `./lakeindex-adapter` launcher:
   --request request.json --out report.json
 ```
 
-`index serve` reads an optional bearer token from `LAKEINDEX_LOOKUP_TOKEN`; `index status` and
-`GET /v1/status` include ingest freshness (last snapshot/time, counts, bytes read).
-`make bench-agentic` runs the separate local agentic evaluation profile; `make wide-sensitivity`
-runs the local wide-table point-projection fixture; `make bench-agentic-real` runs the
-live-infrastructure real-dataset agentic profile (it needs registered SF1/SF10/Taxi tables and
-uses the configured Polaris/PostgreSQL/RustFS stack; its object-store RTT sensitivity rows are
-modeled, not measured network latency); the 30-minute `bench-quick` budget is unchanged.
+`index serve` reads an optional bearer token from `LAKEINDEX_LOOKUP_TOKEN`. `index status` and
+`GET /v1/status` include ingest freshness: the last snapshot and time, counts, and bytes read.
 
-Safety model: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
-sidecar index actions + guidance (data rewrites are off by default; the TPC-H benchmark policy
-opts into the legacy rewrite path, and `policy.limited.yaml` enables bounded limited-rewrite
-recommendations); `index build` writes derived sidecars under the LakeIndex prefix and registry
-rows only and never commits, rewrites or deletes Iceberg data files; `index serve` exposes the
-lookup/synopsis protocol v1; `maintenance rewrite` is dry-run by default (validates policy
-budgets, snapshot, sort field and row count) and only `--confirm` runs the Spark rewrite.
-`maintenance apply --plan` does not exist; manual rewrite execution uses `maintenance rewrite`
-or the maintenance backend classes / `SortedLayoutPrep` (programmatic/test paths). The
-`lakeindex-adapter` is read-only against table data and the lookup service: it never commits,
-rewrites or deletes files; missing/truncated lookup answers trigger full-scan fallback or fail
-closed.
+**Safety model**
+
+- `sync` never mutates tables.
+- `advisor plan` is dry-run by default. It recommends sidecar index actions and guidance; data
+  rewrites are off by default. The TPC-H benchmark policy opts into the legacy rewrite path, and
+  `policy.limited.yaml` enables bounded limited-rewrite recommendations.
+- `index build` writes only derived sidecars under the LakeIndex prefix and registry rows; it
+  never commits, rewrites or deletes Iceberg data files.
+- `index serve` exposes the lookup/synopsis protocol v1.
+- `maintenance rewrite` is dry-run by default: it validates policy budgets, snapshot, sort field
+  and row count, and only `--confirm` runs the Spark rewrite. `maintenance apply --plan` does not
+  exist; manual rewrite execution uses `maintenance rewrite` or the maintenance backend classes /
+  `SortedLayoutPrep` (programmatic/test paths).
+- `lakeindex-adapter` is read-only against table data and the lookup service: it never commits,
+  rewrites or deletes files, and missing or truncated lookup answers trigger full-scan fallback
+  or fail closed.
 
 A lookup request is a small JSON document, for example:
 
@@ -488,19 +508,29 @@ A lookup request is a small JSON document, for example:
 ```
 
 The response carries `coverage` (`totalFiles`, `indexedFiles`, `fallbackFiles`, `prunedFiles`,
-`complete`), `candidates` (file + `rowRanges` + `byteRanges` + `fallback`) and `truncated`.
-Exit/interoperability notes: `index lookup` needs PostgreSQL + Polaris/S3 configuration; the
-snapshot must be present in the LakeIndex inventory (`sync`) or resolvable from the catalog
-(branch/tag/time-travel); artifacts are read from the object-store prefix recorded in the
-registry. Sidecar reads/writes use LakeIndex-owned S3
-credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`, static-mode, or the local RustFS fallback
-when unset) because table-vended Polaris credentials are scoped to the table location and cannot
-access the separate `_lakeindex` prefix; `LAKEINDEX_INDEX_PREFIX` optionally overrides the prefix. `make index-experiment` runs the local
-no-infrastructure sidecar experiment (`--rows`, `--rows-per-group`, `--rows-per-page`,
-`--repeats`, `--out` via `ARGS`); `make wide-sensitivity` runs the local wide-table fixture
-(`--rows`, `--payload-columns`, `--rows-per-group`, `--rows-per-page`, `--repeats`, `--out`,
-`--fixture-out` to persist the Parquet fixture). `make bench-agentic-real` accepts
-`--injected-rtt-ms N` for the controlled sidecar-read latency experiment.
+`complete`), `candidates` (file, `rowRanges`, `byteRanges`, `fallback`) and `truncated`.
+
+**Runtime and evaluation notes**
+
+- `index lookup` needs PostgreSQL plus Polaris/S3 configuration. The snapshot must be present in
+  the LakeIndex inventory (`sync`) or resolvable from the catalog (branch/tag/time-travel).
+- Artifacts are read from the object-store prefix recorded in the registry. Sidecar reads and
+  writes use LakeIndex-owned S3 credentials (`LAKEINDEX_INDEX_S3_ACCESS_KEY`/`SECRET`, static
+  mode, or the local RustFS fallback when unset), because table-vended Polaris credentials are
+  scoped to the table location and cannot access the separate `_lakeindex` prefix.
+  `LAKEINDEX_INDEX_PREFIX` optionally overrides the prefix.
+- Evaluation profiles: `make bench-agentic` runs the local agentic evaluation profile;
+  `make wide-sensitivity` runs the local wide-table point-projection fixture;
+  `make bench-agentic-real` runs the live-infrastructure real-dataset agentic profile against
+  registered SF1/SF10/Taxi tables on the configured Polaris/PostgreSQL/RustFS stack, with
+  object-store RTT sensitivity rows modeled rather than measured as network latency. The
+  30-minute `bench-quick` budget is unchanged.
+- Profile options: `make index-experiment` runs the local no-infrastructure sidecar experiment
+  (`--rows`, `--rows-per-group`, `--rows-per-page`, `--repeats`, `--out` via `ARGS`);
+  `make wide-sensitivity` accepts `--rows`, `--payload-columns`, `--rows-per-group`,
+  `--rows-per-page`, `--repeats`, `--out` and `--fixture-out` (to persist the Parquet fixture);
+  `make bench-agentic-real` accepts `--injected-rtt-ms N` for the controlled sidecar-read latency
+  experiment.
 
 ## Evaluation contract
 

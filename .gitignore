@@ -27,6 +27,13 @@ quickstart/.venv/
 quickstart/__pycache__/
 quickstart/results.json
 quickstart/results.md
+quickstart/sorted-results.json
+quickstart/sorted-results.md
+quickstart/adapter-results.json
+quickstart/adapter-results.md
+quickstart/sorted-adapter-results.json
+quickstart/sorted-adapter-results.md
+quickstart/aligned-results.md
 
 # TPC-H query text is user-supplied, not distributed (see the README in that directory).
 bench/tpch-sf1-quick/queries/*.sql

@@ -1,29 +1,28 @@
 # Quickstart
 
-LakeIndex is an Iceberg-native, index-first data-skipping layer: it builds derived sidecar
-indexes for Parquet data files and serves conservative lookup hints over HTTP without rewriting
-the data or replacing the query engine.
+LakeIndex is an Iceberg-native, index-first data-skipping layer. It builds derived sidecar
+indexes for Parquet data files and serves conservative lookup hints over HTTP, without rewriting
+data or replacing the query engine.
 
 This guide walks through the standalone NYC TLC demo in [`quickstart/`](quickstart/README.md).
 You will start a local object store, Iceberg catalog, LakeIndex registry and LakeIndex service;
 load 6,000,000 NYC TLC Yellow Taxi rows into 12 Parquet files; build LakeIndex sidecar indexes
 for the table; and run five DuckDB queries twice — once against the Iceberg table directly
 (baseline) and once using LakeIndex candidate files (assisted) — comparing result digests and
-memory use. The demo is sized to run in a 4 GB Docker VM and stay within a 6 GB memory ceiling
-while a large local model is loaded.
+memory use. The demo is designed for a 4 GB Docker VM and fits within a 6 GB memory ceiling
+alongside a ~9.8 GB local model.
 
-The demo is for local evaluation only: it uses deliberately unsafe credentials, with no TLS, HA,
-backup, multi-tenancy or production support. See
-[quickstart/README.md](quickstart/README.md) for the full memory contract, troubleshooting and
-teardown details, and [PLAN-quickstart.md](PLAN-quickstart.md) for the plan, audit findings and
-decision log.
+The demo is for local evaluation only. It uses deliberately unsafe credentials and has no TLS,
+HA, backup, multi-tenancy or production support. For the full memory contract, troubleshooting
+and teardown details, see [quickstart/README.md](quickstart/README.md). For the plan, Phase 0
+audit findings and decision log, see [PLAN-quickstart.md](PLAN-quickstart.md).
 
 ## Installation
 
 You need Docker Engine with Docker Compose v2, Python 3.10 or newer (3.12 verified), internet
-access on first run, and a Docker VM set to 4 GB. On a 24 GB Mac the default 50% VM setting is
-12 GB and must be lowered: with Colima use `colima stop && colima start --memory 4`; with Docker
-Desktop use Settings → Resources → Advanced → Memory → 4 GB. Verify the VM size with:
+access on first run, and a Docker VM configured for 4 GB. On a 24 GB Mac the default VM size is
+50% (12 GB), so lower it first: with Colima run `colima stop && colima start --memory 4`; with
+Docker Desktop go to Settings → Resources → Advanced → Memory and set 4 GB. Verify the VM size:
 
 ```bash
 docker info --format '{{.MemTotal}}'
@@ -38,9 +37,9 @@ quickstart/.venv/bin/pip install -r quickstart/requirements.txt
 
 ## Start the local stack
 
-LakeIndex talks to Iceberg through Apache Polaris (`--catalog polaris`), stores table data and
-sidecars in RustFS, and keeps its operational state in PostgreSQL. Copy the local environment
-template and start the stack. LakeIndex is built locally from this checkout and runs `index serve`
+LakeIndex uses Apache Polaris as its Iceberg catalog (`--catalog polaris`), RustFS for table
+data and sidecars, and PostgreSQL for its operational state. Copy the local environment template
+and start the stack. Compose builds LakeIndex locally from this checkout and runs `index serve`
 on port 8080; a one-shot `bootstrap` job creates the bucket, catalog and grants.
 
 ```bash
@@ -48,10 +47,10 @@ cp .env.example .env
 docker compose --env-file versions.env --env-file .env -f quickstart/compose.yaml up -d --build --wait
 ```
 
-If something else already listens on host port 8080 (for example a local model server), set
+If port 8080 is already in use (for example, by a local model server), set
 `QUICKSTART_LAKEINDEX_HTTP_PORT=18080` in `.env` and use that port in the status examples below.
 
-Check that the LakeIndex service is up:
+Confirm that the LakeIndex service is up:
 
 ```bash
 curl -sS http://localhost:8080/v1/status
@@ -63,18 +62,19 @@ curl -sS http://localhost:8080/v1/status
 
 ## Load the NYC TLC dataset
 
-Download the 2024-01..03 NYC TLC Yellow Taxi Parquet files, clean them, and register the first
-6,000,000 rows as the unpartitioned Iceberg table `nyc.taxi` using 12 files of 500,000 rows:
+Download the January–March 2024 NYC TLC Yellow Taxi Parquet files, clean them, and register the
+first 6,000,000 rows as the unpartitioned Iceberg table `nyc.taxi`, using 12 files of 500,000
+rows each:
 
 ```bash
 quickstart/.venv/bin/python quickstart/load_data.py
 ```
 
-The loader uses DuckDB with `memory_limit='1.5GB'`, `threads=2`, `preserve_insertion_order=false`
-and `temp_directory='/tmp/duckdb-quickstart'`. It writes one file per `COPY`, then streams a
-PyArrow rewrite because DuckDB 2.0.1 does not emit Parquet page indexes for this layout at
-`ROW_GROUP_SIZE 100000`; the rewrite preserves field IDs and adds page indexes to every column
-chunk. The first run downloads about 155 MB and finishes with:
+The loader applies DuckDB's mandatory memory settings (`memory_limit='1.5GB'`, `threads=2`,
+`preserve_insertion_order=false` and `temp_directory='/tmp/duckdb-quickstart'`). It writes one
+file per `COPY`, then performs a streaming PyArrow rewrite because DuckDB 2.0.1 does not emit
+Parquet page indexes for this layout at `ROW_GROUP_SIZE 100000`. The rewrite preserves field IDs
+and adds page indexes to every column chunk. The first run downloads about 155 MB and ends with:
 
 ```text
 INFO OK: 12 files, 6000000 rows, snapshot 3550866403801187512, peak RSS 1501.6 MiB, 76.9 s; manifest .../quickstart/.cache/loader-manifest.json
@@ -84,8 +84,8 @@ Snapshot IDs and timings vary between runs.
 
 ## Connect to the Iceberg catalog
 
-The table can be inspected with PyIceberg or any Iceberg reader. From a Python REPL in the
-repository root (`quickstart/.venv/bin/python`):
+Inspect the table with PyIceberg or any other Iceberg reader. Open a Python REPL from the
+repository root using `quickstart/.venv/bin/python`:
 
 ```python
 import sys
@@ -134,13 +134,13 @@ Run the five query cases in both modes:
 quickstart/.venv/bin/python quickstart/run_queries.py --mode both
 ```
 
-- **Baseline** attaches DuckDB's Iceberg extension and scans `lakeindex."nyc"."taxi"` normally.
-- **Assisted** asks LakeIndex (`POST /v1/lookup`) for candidate data files for each predicate,
-  validates the response against the exact current snapshot and Iceberg file list, then runs
-  `read_parquet([...])` with the full original WHERE clause. This is **file-level** pruning only:
-  LakeIndex row ranges are reported but not enforced, and DuckDB may still skip row groups itself
-  from Parquet statistics. Incomplete coverage, stale snapshots, delete files or protocol errors
-  fall back to the baseline scan.
+- **Baseline** attaches DuckDB's Iceberg extension and scans `lakeindex."nyc"."taxi"` directly.
+- **Assisted** requests candidate data files from LakeIndex (`POST /v1/lookup`) for each
+  predicate, validates the response against the current Iceberg snapshot and file list, and then
+  runs `read_parquet([...])` with the full original WHERE clause. Pruning is **file-level only**:
+  LakeIndex row ranges are reported but not enforced, and DuckDB may still skip row groups using
+  Parquet statistics. Incomplete coverage, stale snapshots, delete files or protocol errors fall
+  back to a baseline scan.
 
 ```text
 query                                      cand   base ms   plan ms   exec ms  total ms  speedup  match  peak MiB
@@ -155,8 +155,8 @@ results: .../quickstart/results.json
 report: .../quickstart/results.md
 ```
 
-All five result digests match the baseline. This natural layout is an honest negative result for
-latency: only the time-window queries prune files (4 of 12, the same files DuckDB's baseline
+All five result digests match the baseline. On the natural layout the result is negative for
+total latency: only the time-window queries prune files (4 of 12, the same files DuckDB already
 reads), and planning overhead makes total latency slower than baseline (speedup 0.44–0.92×). No
 speedup is claimed.
 
@@ -188,9 +188,69 @@ print([(t["indexType"], t["artifacts"]) for t in status["tables"]])
 [('bloom-blocks', 12), ('range-blocks', 120), ('synopsis', 120), ('xray', 120)]
 ```
 
-Table data, Iceberg metadata and the derived sidecars live in the RustFS `warehouse` bucket
+Table data, Iceberg metadata and the derived sidecars live in the RustFS `warehouse` bucket,
 under `nyc/taxi/data/`, `nyc/taxi/metadata/` and `_lakeindex/indices/`. Sidecars are derived,
 rebuildable LakeIndex metadata, not Iceberg table state.
+
+## Optional: paper-aligned experiment (enforced pruning and sorted layout)
+
+The default run above measures file-level hints into DuckDB on the natural layout and shows no
+latency gain. Two optional additions reproduce the paper's positive byte and row results: the
+reference adapter enforces LakeIndex candidate row ranges, and a separately sorted layout adds
+file-level locality. The default path remains unchanged.
+
+Stage the reference adapter once on the host (requires JDK 21 and `sbt`; the default quickstart
+does not need either):
+
+```bash
+sbt adapter/stage     # creates ./lakeindex-adapter and target/adapter-stage/lib/
+```
+
+Run the adapter against the natural table. It sends protocol v1 lookup requests, reads only
+candidate files and row ranges through Iceberg FileIO, and compares against its own full-scan
+baseline:
+
+```bash
+quickstart/.venv/bin/python quickstart/run_adapter.py
+```
+
+Create the separate sorted table `nyc.taxi_sorted` — globally ordered by `tpep_pickup_datetime`,
+leaving `nyc.taxi` untouched; pass `--replace` to rebuild an existing `nyc.taxi_sorted` — build
+its sidecars, and run both readers plus the side-by-side summary:
+
+```bash
+quickstart/.venv/bin/python quickstart/create_sorted_layout.py
+quickstart/.venv/bin/python quickstart/build_indexes.py --table nyc.taxi_sorted \
+  --manifest quickstart/.cache/sorted-index-build-manifest.json
+quickstart/.venv/bin/python quickstart/run_adapter.py --table nyc.taxi_sorted \
+  --out quickstart/sorted-adapter-results.json --report quickstart/sorted-adapter-results.md
+quickstart/.venv/bin/python quickstart/run_queries.py --mode both --table nyc.taxi_sorted \
+  --out quickstart/sorted-results.json
+quickstart/.venv/bin/python quickstart/summarize_aligned.py
+```
+
+Verified numbers (1 warm-up + 3 measured runs; all result digests match their baselines):
+
+| query | natural adapter bytes (full → candidate) | natural rows reduced | sorted candidates | sorted adapter bytes (full → candidate) | sorted rows reduced |
+|---|---:|---:|---:|---:|---:|
+| q1 | 65.25 → 65.25 MB | 0.0% | 12/12 | 61.99 → 61.99 MB | 0.0% |
+| q2 | 79.80 → 79.80 MB | 0.0% | 12/12 | 76.82 → 76.82 MB | 0.0% |
+| q3 | 126.58 → 13.98 MB | 89.7% | 1/12 | 121.60 → 2.10 MB | 98.3% |
+| q4 | 126.58 → 13.98 MB | 89.7% | 1/12 | 121.60 → 2.10 MB | 98.3% |
+| q5 control | 19.97 → 19.97 MB | 0.0% | 12/12 | 20.19 → 20.19 MB | 0.0% |
+
+Against the same adapter's full scan, q3 and q4 run 4.26×/4.27× faster in total time
+(`lookup + scan`) on the natural layout and 10.14×/10.44× faster on the sorted layout. DuckDB's
+sorted baseline is faster for q3/q4 (35.51 → 18.50 ms and 35.85 → 16.71 ms), and its reported
+data read drops from 4.9 MB to 0.59 MB (4 files and 7/20 row groups → 1 file and 1/5). The
+assisted path is still slower in total time (0.66×/0.42× speedup) because 20–31 ms of planning
+dominates 9–10 ms of execution. Queries q1, q2 and q5 prune nothing and pay only lookup overhead.
+
+Sorting benefits any reader, including DuckDB's baseline; the adapter's enforced ranges are the
+LakeIndex-specific reduction. The sorted-layout writer peaked at 1779.6 MiB host RSS — above the
+default 1.5 GB host budget, but within the 6 GB quickstart ceiling. The adapter peaked at
+710.9 MiB (natural) and 717.4 MiB (sorted). Full per-query detail is in
+`quickstart/aligned-results.md` (gitignored).
 
 ## Clean up
 
@@ -204,8 +264,8 @@ docker image rm lakeindex:quickstart
 
 ## More details
 
-- [quickstart/README.md](quickstart/README.md): memory contract, troubleshooting, teardown and
+- [quickstart/README.md](quickstart/README.md) — memory contract, troubleshooting, teardown and
   caveats.
-- [PLAN-quickstart.md](PLAN-quickstart.md): plan, Phase 0 audit findings, measurements and
+- [PLAN-quickstart.md](PLAN-quickstart.md) — plan, Phase 0 audit findings, measurements and
   decision log.
-- [ARCHITECTURE.md](ARCHITECTURE.md): LakeIndex architecture, invariants and protocol boundaries.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — LakeIndex architecture, invariants and protocol boundaries.

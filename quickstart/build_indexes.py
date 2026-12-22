@@ -161,11 +161,17 @@ def build_shell_script(
     )
 
 
-def verify_status(status: dict[str, Any], state: iceberg_state.SnapshotState, resolved: dict[str, Any]) -> dict[str, Any]:
+def verify_status(
+    status: dict[str, Any],
+    state: iceberg_state.SnapshotState,
+    resolved: dict[str, Any],
+    namespace: str,
+    table_name: str,
+) -> dict[str, Any]:
     tables = [
         entry
         for entry in status.get("tables", [])
-        if entry.get("namespace") == "nyc" and entry.get("tableName") == "taxi"
+        if entry.get("namespace") == namespace and entry.get("tableName") == table_name
     ]
     by_type = {entry.get("indexType"): entry for entry in tables}
     expected_counts = {
@@ -191,7 +197,7 @@ def verify_status(status: dict[str, Any], state: iceberg_state.SnapshotState, re
     ingest_entries = [
         entry
         for entry in status.get("ingest", [])
-        if entry.get("namespace") == "nyc" and entry.get("tableName") == "taxi"
+        if entry.get("namespace") == namespace and entry.get("tableName") == table_name
     ]
     ingest = ingest_entries[-1] if ingest_entries else None
     checks["ingest"] = ingest
@@ -212,6 +218,8 @@ def verify_status(status: dict[str, Any], state: iceberg_state.SnapshotState, re
 def verify_lookup_coverage(
     cfg: qsconfig.QuickstartConfig,
     state: iceberg_state.SnapshotState,
+    namespace: str,
+    table_name: str,
 ) -> dict[str, Any]:
     bound_cases = queries.bind_query_cases(state.schema_field_ids)
     client = lakeindex_client.LakeIndexClient(
@@ -230,7 +238,7 @@ def verify_lookup_coverage(
                 predicate.literal.value,
             )
             request = lakeindex_client.build_lookup_request(
-                table="nyc.taxi",
+                table=f"{namespace}.{table_name}",
                 snapshot_id=state.snapshot_id,
                 predicate=predicate_body,
                 fields=bound.projected_field_ids,
@@ -287,8 +295,15 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
-def build_indexes(cfg: qsconfig.QuickstartConfig, manifest_path: Path) -> int:
-    reader = iceberg_state.IcebergTableReader(cfg)
+def build_indexes(
+    cfg: qsconfig.QuickstartConfig,
+    manifest_path: Path,
+    table_identifier: str = "nyc.taxi",
+) -> int:
+    namespace, dot, table_name = table_identifier.partition(".")
+    if not dot or not namespace or not table_name or "." in table_name:
+        raise SystemExit("--table must be namespace.name")
+    reader = iceberg_state.IcebergTableReader(cfg, table_identifier)
     state = reader.load_state()
     resolved = resolve_fields(state)
     fields_arg = ",".join(str(field_id) for field_id in resolved["field_ids"])
@@ -299,7 +314,7 @@ def build_indexes(cfg: qsconfig.QuickstartConfig, manifest_path: Path) -> int:
         "--catalog",
         "polaris",
         "--table",
-        "nyc.taxi",
+        table_identifier,
         "--fields",
         fields_arg,
     ]
@@ -329,7 +344,7 @@ def build_indexes(cfg: qsconfig.QuickstartConfig, manifest_path: Path) -> int:
             "--catalog",
             "polaris",
             "--namespace",
-            "nyc",
+            namespace,
         ],
     )
 
@@ -378,8 +393,10 @@ def build_indexes(cfg: qsconfig.QuickstartConfig, manifest_path: Path) -> int:
         cfg.host.lakeindex_url,
         auth_token=cfg.credentials.lakeindex_lookup_token,
     ).status()
-    status_checks = verify_status(status, bound_state, resolved)
-    coverage_checks = verify_lookup_coverage(cfg, bound_state)
+    status_checks = verify_status(status, bound_state, resolved, namespace, table_name)
+    coverage_checks = verify_lookup_coverage(
+        cfg, bound_state, namespace, table_name
+    )
 
     cap_bytes = docker_memory.SERVICE_CAPS_MIB["lakeindex"] * 1024 * 1024
     peak_within_cap = peak_bytes is not None and peak_bytes <= cap_bytes
@@ -393,18 +410,19 @@ def build_indexes(cfg: qsconfig.QuickstartConfig, manifest_path: Path) -> int:
     peak_scope = "incremental_no_work" if coverage_already_existed else "fresh_or_partial_build"
     manifest: dict[str, Any] = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "table": "nyc.taxi",
+        "table": table_identifier,
         "table_uuid": bound_state.table_uuid,
         "snapshot_id": bound_state.snapshot_id,
         "total_files": bound_state.total_files,
         "resolved_fields": resolved["fields"],
         "resolved_bloom_fields": resolved["bloom_fields"],
         "sync": {
-            "command": "index sync --catalog polaris --namespace nyc",
+            "command": f"index sync --catalog polaris --namespace {namespace}",
             "stdout": sync_proc.stdout.strip(),
         },
-        "build_command": "index build --catalog polaris --table nyc.taxi "
-        + f"--fields {fields_arg}"
+        "build_command": "index build --catalog polaris --table "
+        + table_identifier
+        + f" --fields {fields_arg}"
         + (f" --bloom-fields {bloom_arg}" if bloom_arg else ""),
         "coverage_already_existed": coverage_already_existed,
         "build_runs": [
@@ -472,7 +490,12 @@ def build_indexes(cfg: qsconfig.QuickstartConfig, manifest_path: Path) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and verify LakeIndex sidecar indexes for nyc.taxi."
+        description="Build and verify LakeIndex sidecar indexes for a quickstart table."
+    )
+    parser.add_argument(
+        "--table",
+        default="nyc.taxi",
+        help="Iceberg table namespace.name (default: nyc.taxi).",
     )
     parser.add_argument(
         "--manifest",
@@ -490,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.manifest is not None
         else cfg.cache_dir / "index-build-manifest.json"
     )
-    return build_indexes(cfg, manifest_path)
+    return build_indexes(cfg, manifest_path, args.table)
 
 
 if __name__ == "__main__":
