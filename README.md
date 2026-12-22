@@ -18,8 +18,9 @@ Trino/DuckDB plugins remain future work.
 > benchmarks on small datasets. No support, SLA or production compatibility guarantee is offered.
 
 Status: research prototype. Product track through the Phase 7 exit gate (paired evaluation
-pipeline); Phase 8 index-first sidecar layer implemented as a first MVP (2026-12-19); paper track
-through Gate G5. See [Status](#status) below.
+pipeline); Phase 8 index-first sidecar layer implemented as a first MVP (2026-12-19); standalone
+NYC TLC + DuckDB + LakeIndex quickstart complete (2026-12-22); paper track through Gate G5. See
+[Status](#status) below.
 
 **License:** mixed by content type — Apache-2.0 for code, CC-BY-4.0 for documentation,
 the white paper and benchmark data, and all rights reserved for the `paper/` draft. See
@@ -110,6 +111,15 @@ Full invariants: `ARCHITECTURE.md` §7–8.
 
 ## Status
 
+- **NYC TLC quickstart (2026-12-22):** standalone memory-bounded quickstart in
+  [`quickstart/`](quickstart/README.md) (RustFS, Polaris, PostgreSQL registry, locally built
+  LakeIndex in a 4 GB Docker/Colima VM): 6,000,000 NYC TLC rows in 12 × 500,000-row Iceberg
+  Parquet files with complete sidecar coverage; five DuckDB queries run baseline vs
+  LakeIndex-assisted with identical digests. Gate checks pass: host query peak 397.8 MiB,
+  clean-checkout loader peak 1501.6 MiB, containers within caps (object-store 187.4/768,
+  catalog 368.0/512, registry 80.3/512, lakeindex 312.9/1280 MiB), no OOM. File-level pruning
+  only for the time-window queries (4/12); total latency is slower than baseline due to
+  planning overhead — no speedup claimed. Plan and audit: `PLAN-quickstart.md`.
 - **Product track — Phase 7 exit gate passed (2026-12-16).** The full `make bench-quick`
   evaluation completed twice on AC power on the target machine (MacBook Air M5, 24 GB): 63 s and
   56 s wall (budget ≤ 30 min), 6/6 TPC-H SF1 queries result-equivalent, bytes-read reduction
