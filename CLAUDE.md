@@ -70,7 +70,22 @@ make bench-agentic-real               # real-dataset agentic profile (needs live
                                 --policy policy.limited.yaml [--dry-run | --confirm]
 ./lakeindex-adapter query --lookup-url http://127.0.0.1:8092 \
                           --request request.json [--out report.json] [--skip-baseline]
+
+# --- quickstart: NYC TLC + DuckDB + Iceberg (see PLAN-quickstart.md, quickstart/README.md) ---
+# Separate 4 GB Docker/Colima VM, mutually exclusive with the 12 GiB product stack.
+# Prerequisite once: python3.12 -m venv quickstart/.venv && \
+#                    quickstart/.venv/bin/pip install -r quickstart/requirements.txt
+cp .env.example .env
+docker compose --env-file versions.env --env-file .env -f quickstart/compose.yaml up -d --build --wait
+quickstart/.venv/bin/python quickstart/load_data.py
+quickstart/.venv/bin/python quickstart/build_indexes.py
+quickstart/.venv/bin/python quickstart/run_queries.py --mode both
 ```
+
+`PLAN-quickstart.md` is the quickstart plan, Phase 0 audit findings and decision log;
+`quickstart/README.md` documents prerequisites, the memory contract, troubleshooting and
+teardown. The five quickstart commands above are verified. Host-side Python under `quickstart/`
+is the documented exception to the Python restriction below.
 
 CLI safety: `sync` never mutates tables; `advisor plan` is dry-run by default and recommends
 sidecar index actions + guidance (no data rewrites unless a policy sets
@@ -114,7 +129,8 @@ Packaging (Phase P): `make package` builds the Spark assembly JAR and Spark-free
 
 - First-party code is Scala 2.13 on JDK 21 (LakeIndex service and Spark job). No Rust, C++,
   Python or other native runtime in first-party MVP modules. No Velox native integration.
-- Python is allowed only inside `video/`, a documentation artifact outside the sbt build.
+- Python is allowed only inside `video/`, a documentation artifact outside the sbt build, and
+  the host-side `quickstart/` scripts documented in `PLAN-quickstart.md`.
 - Trino runs in its own container with its own JDK. Never load Trino classes into the LakeIndex
   JVM; talk to it over JDBC/HTTP only.
 - Apache Polaris via Iceberg REST / Iceberg Java abstractions only. PostgreSQL holds LakeIndex

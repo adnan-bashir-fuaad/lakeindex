@@ -190,6 +190,36 @@ container VM; Trino 5.5 GiB, Polaris 2 GiB, PostgreSQL/RustFS 0.5 GiB each). The
 `.env.example` are deliberately local-only and unsafe for production — never point this profile
 at real data. `make doctor` checks the host profile (JDK, arch, VM memory, power source, disk).
 
+### NYC TLC demo quickstart (DuckDB + LakeIndex, 4 GB VM)
+
+A separate, self-contained quickstart in [`quickstart/`](quickstart/README.md) runs a
+memory-bounded NYC TLC + DuckDB + Iceberg demo: 12 Parquet files × 500,000 rows (6M rows), five
+queries run baseline vs LakeIndex-assisted with identical digests, and a memory contract of
+4 GB Docker VM + 1.5 GB host DuckDB (≤ 6 GB total). It uses its own Compose project and is
+mutually exclusive with the 12 GiB product stack below. Steps, memory contract and
+troubleshooting: [`quickstart/README.md`](quickstart/README.md); plan and audit findings:
+[`PLAN-quickstart.md`](PLAN-quickstart.md).
+
+```text
+host: DuckDB + Python quickstart client
+        |  Iceberg REST (baseline)
+        |  HTTP protocol v1 (assisted)
+        v
+  +----------------+      +------------------+      +------------------+
+  | object store   |<---->| catalog          |<---->| LakeIndex        |
+  | S3 API :9000   |      | REST :8181       |      | :8080            |
+  +----------------+      +------------------+      +------------------+
+                                                          |
+                                                   +------+------+
+                                                   | registry DB  |
+                                                   | PostgreSQL   |
+                                                   +--------------+
+```
+
+Four services: RustFS object store, Apache Polaris catalog (LakeIndex supports `--catalog
+polaris` only), PostgreSQL registry (LakeIndex operational state), and LakeIndex built locally
+from this checkout.
+
 ### Run the stack and the control-plane image (about 10 minutes)
 
 ```bash
@@ -478,6 +508,7 @@ no-infrastructure sidecar experiment (`--rows`, `--rows-per-group`, `--rows-per-
 | `modules/` | SBT modules: `lakeindex-model` (typed IDs, pure domain), `lakeindex-catalog-iceberg`, `lakeindex-parquet`, `lakeindex-workload`, `lakeindex-index` (shared pruning types, sidecar codec/builder/lookup planner + cache), `lakeindex-metadata` (inventory, telemetry, index registry/ingester), `lakeindex-advisor`, `lakeindex-maintenance-spark`, `lakeindex-control-plane` (CLI + lookup server), `lakeindex-benchmark`, `lakeindex-research` (measurement driver + index experiment) |
 | `bench/` | TPC-H SF1 quick suite: SQL queries, `workload.yaml`, `policy.yaml` |
 | `infra/` | Container definitions and bootstrap configuration |
+| `quickstart/` | Bounded-memory NYC TLC + DuckDB + LakeIndex demo (`README.md`, Compose, host Python) |
 | `scripts/` | Bench, paper-experiment and LaTeX build scripts |
 | `paper/`, `presentation/` | Research paper and slides (Phase R) |
 | `policy.default.yaml` | Default advisor policy |
@@ -518,6 +549,8 @@ Exact reproduction steps, runtimes, disk use and enforced gates: `REPRODUCE.md`.
 |---|---|
 | `ARCHITECTURE.md` | Boundaries, invariants (§7–8), benchmark design (§10), machine profile (§11) |
 | `PLAN.md` | Phases, checkboxes, decision log, measurements log — start at "Current focus" |
+| `PLAN-quickstart.md` | Quickstart plan, Phase 0 audit findings and decision log |
+| `quickstart/README.md` | NYC TLC + DuckDB + LakeIndex quickstart: commands, memory contract, troubleshooting |
 | `REPRODUCE.md` | Reproducing the paper experiments |
 | `CLAUDE.md` | Working contract for Claude Code sessions on this repo |
 | `docs/COMPATIBILITY.md` | Tested component versions and packaging/compatibility notes |
