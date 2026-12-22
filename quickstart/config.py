@@ -22,6 +22,19 @@ QUICKSTART_DIR = REPO_ROOT / "quickstart"
 CACHE_DIR = QUICKSTART_DIR / ".cache"
 TLC_CACHE_DIR = CACHE_DIR / "tlc"
 DUCKDB_TEMP_DIR = Path("/tmp/duckdb-quickstart")
+# Mandatory host-side DuckDB settings for every baseline/assisted/loader connection.
+DUCKDB_STARTUP_SETTINGS: tuple[str, ...] = (
+    "SET memory_limit='1.5GB'",
+    "SET threads=2",
+    "SET preserve_insertion_order=false",
+    "SET temp_directory='/tmp/duckdb-quickstart'",
+)
+# Shared baseline/assisted query cache protocol: do not cache remote Parquet
+# blocks across queries in DuckDB's external file cache, so each run reads
+# from the object store (the OS page cache remains warm after the warm-up).
+DUCKDB_QUERY_CACHE_SETTINGS: tuple[str, ...] = (
+    "SET enable_external_file_cache=false",
+)
 
 DEFAULT_MONTHS: tuple[str, ...] = ("2024-01", "2024-02", "2024-03")
 TLC_URL_TEMPLATE = (

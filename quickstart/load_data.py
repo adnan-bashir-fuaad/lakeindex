@@ -71,12 +71,7 @@ VERIFY_DATA_RELATIVE_PREFIX = "nyc/_verify/taxi/data"
 # Only these two prefixes may ever be deleted by --reset.
 RESET_PREFIXES = ("nyc/", "_lakeindex/")
 
-DUCKDB_STARTUP_SETTINGS = (
-    "SET memory_limit='1.5GB'",
-    "SET threads=2",
-    "SET preserve_insertion_order=false",
-    "SET temp_directory='/tmp/duckdb-quickstart'",
-)
+DUCKDB_STARTUP_SETTINGS = qsconfig.DUCKDB_STARTUP_SETTINGS
 DUCKDB_COPY_ROW_GROUP_SIZE = 100000
 DUCKDB_COPY_DICTIONARY_SIZE_LIMIT = 10000
 DUCKDB_COPY_PAGE_INDEX = True
