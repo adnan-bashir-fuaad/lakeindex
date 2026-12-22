@@ -175,24 +175,24 @@ Goal: resolve the architecture unknowns and the memory baseline before writing i
 
 ## 7. Phase 1 — Local infrastructure
 
-- [ ] Add `quickstart/compose.yaml` (separate from the product stack) or a clearly isolated compose profile. Do not break `make infra-up`.
-- [ ] Services, per the Phase 0 topology:
+- [x] Add `quickstart/compose.yaml` (separate from the product stack) or a clearly isolated compose profile. Do not break `make infra-up`.
+- [x] Services, per the Phase 0 topology:
   - object store (pinned, healthcheck, volume, ports 9000/9001, `mem_limit: 768m`);
-  - catalog (fixture or Polaris; pinned; healthcheck; port 8181; `mem_limit: 512m`);
+  - catalog (Polaris per audit Q1; pinned; healthcheck; port 8181; `mem_limit: 512m`);
   - registry PostgreSQL (pinned; healthcheck; volume; `mem_limit: 512m`);
-  - lakeindex (`build:` local, `image: lakeindex:quickstart`, depends_on healthy, port 8080; `mem_limit: 1280m`).
-- [ ] Set `memswap_limit` equal to `mem_limit` for each service to prevent swap use.
-- [ ] Do not use `deploy.resources.limits` as the only mechanism; service-level `mem_limit` is the default for `docker compose up`.
-- [ ] Catalog JVM: `JAVA_TOOL_OPTIONS="-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m"`.
-- [ ] LakeIndex JVM: `JAVA_TOOL_OPTIONS="-Xms256m -Xmx768m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m"`.
-- [ ] PostgreSQL: `shared_buffers=128MB`, `work_mem=8MB`, `maintenance_work_mem=64MB`, `max_connections=20`.
-- [ ] Configure the catalog with the container-internal object-store endpoint, path-style access and the same dev credentials.
-- [ ] Persist catalog state: fixture → `CATALOG_URI=jdbc:sqlite:/data/iceberg.db?journal_mode=WAL` with `/data` on a named volume; Polaris → its own DB.
-- [ ] Configure LakeIndex with container-internal catalog/object-store endpoints, sidecar prefix, registry URL and HTTP port.
-- [ ] Add `.env.example`; `.env` stays ignored. No secrets in the image.
-- [ ] Bucket bootstrap: host Python (`boto3`) or a one-shot Compose job; do not add a permanent fourth container just for `mc`.
-- [ ] Health checks: do not assume `curl` exists in the LakeIndex image. Use a JVM health command or a tool already present.
-- [ ] `docker compose down` preserves volumes; `down -v` removes all quickstart state.
+  - lakeindex (`build:` local, `image: lakeindex:quickstart`, depends_on healthy/bootstrap, port 8080; `mem_limit: 1280m`).
+- [x] Set `memswap_limit` equal to `mem_limit` for each service to prevent swap use.
+- [x] Do not use `deploy.resources.limits` as the only mechanism; service-level `mem_limit` is the default for `docker compose up`.
+- [x] Catalog JVM: `JAVA_TOOL_OPTIONS="-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m"`.
+- [x] LakeIndex JVM: `JAVA_TOOL_OPTIONS="-Xms256m -Xmx768m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m"`.
+- [x] PostgreSQL: `shared_buffers=128MB`, `work_mem=8MB`, `maintenance_work_mem=64MB`, `max_connections=20`.
+- [x] Configure the catalog with the container-internal object-store endpoint, path-style access and the same dev credentials.
+- [x] Persist catalog state: Polaris → its dedicated `polaris` database in registry PostgreSQL (relational-jdbc; schema applied on first registry init).
+- [x] Configure LakeIndex with container-internal catalog/object-store endpoints, sidecar prefix, registry URL and HTTP port.
+- [x] Add `.env.example`; `.env` stays ignored. No secrets in the image.
+- [x] Bucket bootstrap: one-shot `bootstrap` Compose job; no permanent `mc`/CLI container.
+- [x] Health checks: do not assume `curl` exists in the LakeIndex image. Use a JVM health command or a tool already present.
+- [x] `docker compose down` preserves volumes; `down -v` removes all quickstart state.
 
 **Compose cap example:**
 ```yaml
@@ -655,7 +655,11 @@ writer choice) before Phase 1. No commit made.
 
 | ID | Decision / deviation | Evidence | Date |
 |---|---|---|---|
-| | | | |
+| QS-D1 | Quickstart catalog is Polaris 1.9.1 (audit Q1: LakeIndex accepts only `--catalog polaris`), persisted with `polaris.persistence.type=relational-jdbc` in the registry PostgreSQL `polaris` database. The PostgreSQL schema (Polaris 1.9.1 `postgres/schema.sql`, Apache-2.0, verbatim in `quickstart/init/polaris-schema.inc`) is applied on first registry init; `polaris.persistence.auto-bootstrap-types=relational-jdbc` bootstraps the realm on startup. The fixture is not used. | `quickstart/compose.yaml`, `quickstart/init/02-polaris-schema.sql`, `quickstart/init/polaris-schema.inc`; fresh `up -d --wait` 18.6 s | 2026-12-22 |
+| QS-D2 | Quickstart bucket + Polaris catalog + role grants are bootstrapped by a one-shot `bootstrap` Compose job (pinned `AWS_CLI_IMAGE`, no permanent mc/CLI container; exits 0) that LakeIndex depends on with `service_completed_successfully`. | `quickstart/bootstrap-container.sh`; bootstrap logs show bucket created, catalog created, `CATALOG_MANAGE_CONTENT` grant ready | 2026-12-22 |
+| QS-D3 | Memory caps verified: object-store 768m/768m, catalog 512m/512m, registry 512m/512m, lakeindex 1280m/1280m (sum 3072 MiB = 3.0 GiB). Observed after restart: lakeindex 153.3 MiB / 1.25 GiB, catalog 255.1 MiB / 512 MiB, registry 24.85 MiB / 512 MiB, object-store 24.18 MiB / 768 MiB; no OOM kills. `docker info` MemTotal 4,094,013,440 B (3.81 GiB guest-visible; Colima 4 GiB configured). | `docker stats --no-stream`; `docker inspect` memory limits | 2026-12-22 |
+| QS-D4 | Host `127.0.0.1:8080` on this Mac is occupied by the local MLX server (and an SSH listener on `*:8080`), so the quickstart compose publishes `${QUICKSTART_LAKEINDEX_HTTP_PORT:-8080}:8080` (default remains 8080) and the local untracked `.env` sets `QUICKSTART_LAKEINDEX_HTTP_PORT=18080`. Verified `curl http://localhost:18080/v1/status` = HTTP 200; via the host LAN IP port 8080 also returned HTTP 200 from LakeIndex. | local `.env` override; host `lsof -nP -iTCP:8080 -sTCP:LISTEN` | 2026-12-22 |
+| QS-D5 | LakeIndex `JAVA_TOOL_OPTIONS` is set exactly as required, but the existing launcher's command-line `-Xmx3g` still overrides its `-Xmx768m` (audit Q8); the container `mem_limit: 1280m` is the effective hard cap. Phase 2 must make the image launcher honor the heap setting. | `Picked up JAVA_TOOL_OPTIONS` container log; audit Q8 `jcmd MaxHeapSize` evidence | 2026-12-22 |
 
 ## 19. Open issues
 

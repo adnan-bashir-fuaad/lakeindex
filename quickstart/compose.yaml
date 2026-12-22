@@ -1,0 +1,230 @@
+# SPDX-FileCopyrightText: 2026 Adnan Bashir
+# SPDX-License-Identifier: Apache-2.0
+
+# LakeIndex + DuckDB + Iceberg local quickstart (PLAN-quickstart Phase 1).
+#
+# Separate from the product/benchmark stack in docker-compose.yml. Run with:
+#   docker compose --env-file versions.env --env-file .env -f quickstart/compose.yaml up -d
+# Image pins and build-arg versions come from versions.env; local credentials from .env.
+# Every long-running service has service-level mem_limit and memswap_limit; the sum of
+# mem_limit is 768 + 512 + 512 + 1280 = 3072 MiB, within the 3.0 GiB service budget.
+# LakeIndex is built from the local checkout only (no registry pull or push).
+
+name: lakeindex-quickstart
+
+services:
+  object-store:
+    image: ${RUSTFS_IMAGE:?set RUSTFS_IMAGE via --env-file versions.env}
+    restart: unless-stopped
+    mem_limit: 768m
+    memswap_limit: 768m
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_OBS_LOG_DIRECTORY: /data/logs
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - object-store-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:9000/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  registry:
+    image: ${POSTGRES_IMAGE:?set POSTGRES_IMAGE via --env-file versions.env}
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=20
+    volumes:
+      - registry-data:/var/lib/postgresql/data
+    configs:
+      - source: registry-init
+        target: /docker-entrypoint-initdb.d/01-create-databases.sql
+      - source: polaris-schema-wrapper
+        target: /docker-entrypoint-initdb.d/02-polaris-schema.sql
+      - source: polaris-schema
+        target: /docker-entrypoint-initdb.d/polaris-schema.inc
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB &&
+          psql -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc "SELECT 1 FROM pg_database WHERE datname='polaris'"
+          | grep -q 1 &&
+          psql -U $$POSTGRES_USER -d polaris -tAc "SELECT to_regclass('public.version') IS NOT NULL"
+          | grep -q t
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  catalog:
+    image: ${POLARIS_IMAGE:?set POLARIS_IMAGE via --env-file versions.env}
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    depends_on:
+      registry:
+        condition: service_healthy
+      object-store:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m"
+      POLARIS_BOOTSTRAP_CREDENTIALS: "${POLARIS_REALM:-POLARIS},${POLARIS_ROOT_CLIENT_ID:?set POLARIS_ROOT_CLIENT_ID in .env},${POLARIS_ROOT_CLIENT_SECRET:?set POLARIS_ROOT_CLIENT_SECRET in .env}"
+      polaris.realm-context.realms: ${POLARIS_REALM:-POLARIS}
+      quarkus.otel.sdk.disabled: "true"
+      # Polaris is the only catalog LakeIndex supports (--catalog polaris). Persist the
+      # catalog metadata in the registry service's dedicated `polaris` database; the
+      # schema is created by quickstart/bootstrap.sh before the realm is bootstrapped.
+      polaris.persistence.type: relational-jdbc
+      polaris.persistence.auto-bootstrap-types: relational-jdbc
+      quarkus.datasource.db-kind: postgresql
+      quarkus.datasource.username: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      quarkus.datasource.password: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      quarkus.datasource.jdbc.url: "jdbc:postgresql://registry:5432/polaris?currentSchema=public"
+      quarkus.datasource.jdbc.min-size: "1"
+      quarkus.datasource.jdbc.max-size: "4"
+      AWS_REGION: ${S3_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+    ports:
+      - "8181:8181"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:8182/q/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  lakeindex:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${LAKEINDEX_VERSION:?set LAKEINDEX_VERSION via --env-file versions.env}
+        REVISION: ${LAKEINDEX_REVISION:-unknown}
+        JDK_BASE_IMAGE: ${JDK_BASE_IMAGE:?set JDK_BASE_IMAGE via --env-file versions.env}
+        JRE_BASE_IMAGE: ${JRE_BASE_IMAGE:?set JRE_BASE_IMAGE via --env-file versions.env}
+    image: lakeindex:quickstart
+    restart: unless-stopped
+    mem_limit: 1280m
+    memswap_limit: 1280m
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      catalog:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+      object-store:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx768m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m"
+      POSTGRES_HOST: registry
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      POLARIS_URL: http://catalog:8181
+      LAKEINDEX_POLARIS_REST_URI: http://catalog:8181/api/catalog
+      POLARIS_ROOT_CLIENT_ID: ${POLARIS_ROOT_CLIENT_ID:?set POLARIS_ROOT_CLIENT_ID in .env}
+      POLARIS_ROOT_CLIENT_SECRET: ${POLARIS_ROOT_CLIENT_SECRET:?set POLARIS_ROOT_CLIENT_SECRET in .env}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?set POLARIS_CATALOG in .env}
+      POLARIS_REALM: ${POLARIS_REALM:-POLARIS}
+      POLARIS_SCOPE: PRINCIPAL_ROLE:ALL
+      LAKEINDEX_S3_CREDENTIALS: vended
+      S3_HOST_ENDPOINT: http://object-store:9000
+      S3_PATH_STYLE_ACCESS: "true"
+      S3_REGION: ${S3_REGION:-us-east-1}
+      LAKEINDEX_INDEX_PREFIX: s3://${POLARIS_WAREHOUSE_BUCKET:?set POLARIS_WAREHOUSE_BUCKET in .env}/_lakeindex/indices
+      LAKEINDEX_INDEX_S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      LAKEINDEX_INDEX_S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      LAKEINDEX_LOOKUP_TOKEN: ${LAKEINDEX_LOOKUP_TOKEN:-}
+    command: ["index", "serve", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "${QUICKSTART_LAKEINDEX_HTTP_PORT:-8080}:8080"
+    healthcheck:
+      # The runtime image is a JRE without curl guarantees for future slim stages; use a
+      # bash /dev/tcp HTTP probe against the protocol v1 status endpoint instead.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /v1/status HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          IFS= read -r line <&3 &&
+          [[ "$$line" == *" 200 "* ]]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # One-shot bootstrap Compose job (not a long-running service): creates the bucket,
+  # Polaris catalog and role grants, then exits. LakeIndex waits for it to succeed.
+  # Uses the pinned AWS CLI image (curl/jq/bash) from versions.env; no permanent mc/CLI
+  # container is started by normal operation.
+  bootstrap:
+    image: ${AWS_CLI_IMAGE:?set AWS_CLI_IMAGE via --env-file versions.env}
+    restart: "no"
+    depends_on:
+      object-store:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+    environment:
+      POLARIS_URL: http://catalog:8181
+      POLARIS_ROOT_CLIENT_ID: ${POLARIS_ROOT_CLIENT_ID:?set POLARIS_ROOT_CLIENT_ID in .env}
+      POLARIS_ROOT_CLIENT_SECRET: ${POLARIS_ROOT_CLIENT_SECRET:?set POLARIS_ROOT_CLIENT_SECRET in .env}
+      POLARIS_REALM: ${POLARIS_REALM:-POLARIS}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?set POLARIS_CATALOG in .env}
+      POLARIS_WAREHOUSE_BUCKET: ${POLARIS_WAREHOUSE_BUCKET:?set POLARIS_WAREHOUSE_BUCKET in .env}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_HOST_ENDPOINT: ${QUICKSTART_S3_HOST_ENDPOINT:-http://localhost:9000}
+      S3_INTERNAL_ENDPOINT: http://object-store:9000
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+    entrypoint: ["/bin/bash", "/bootstrap.sh"]
+    configs:
+      - source: bootstrap-script
+        target: /bootstrap.sh
+
+volumes:
+  object-store-data:
+  registry-data:
+
+configs:
+  registry-init:
+    file: ./init/01-create-databases.sql
+  polaris-schema-wrapper:
+    file: ./init/02-polaris-schema.sql
+  polaris-schema:
+    file: ./init/polaris-schema.inc
+  bootstrap-script:
+    file: ./bootstrap-container.sh

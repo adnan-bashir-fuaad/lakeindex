@@ -49,6 +49,8 @@ single files). No tracked binaries, images, fonts, jars or archives.
 | `paper/data/**` (7 `.csv`, generated `numbers.tex`, `.gitkeep`) | CC-BY-4.0 | `REUSE.toml` | first-party measured benchmark data (D46); CSV files are parser inputs — no in-file headers |
 | `paper/figures/.gitkeep`, `paper/sections/.gitkeep` | `LicenseRef-LakeIndex-Paper-Draft` | `REUSE.toml` (`paper/**`) | empty placeholder files |
 | `paper/cidr-2027.cls` | `LicenseRef-CIDR-2027-CLS` | `REUSE.toml` only | third-party, verbatim, see §3.2 |
+| `quickstart/**` (compose, bootstrap script, init SQL/wrapper) | Apache-2.0 | in-file `#` / `--` SPDX header | first-party quickstart infrastructure |
+| `quickstart/init/polaris-schema.inc` | Apache-2.0 | `REUSE.toml` (ASF header kept) | third-party, verbatim, see §3.3 |
 
 Observation order rule in `REUSE.toml`: general annotations first, specific overrides last (REUSE
 spec 3.2: "exclusively the last matching table in the file is used for that Covered File").
@@ -89,7 +91,18 @@ the file acmart.dtx"); acmart is distributed under the **LaTeX Project Public Li
 (CTAN, checked 2026-12-17). Kept unmodified, never hand-edited; `LicenseRef-CIDR-2027-CLS` in
 `REUSE.toml` + `LICENSES/`.
 
-### 3.3 First-party items that might look third-party (checked, not third-party)
+### 3.3 `quickstart/init/polaris-schema.inc` — third-party, verbatim
+
+Apache Polaris 1.9.1 relational-jdbc PostgreSQL schema, extracted verbatim from the pinned
+`apache/polaris:1.9.1` image (`/deployments/lib/main/org.apache.polaris.polaris-relational-jdbc-1.9.1.jar`,
+resource `postgres/schema.sql`, SHA-256
+`b329b38ac242f47642b4d8484a8d033600007407bb65d71899bc672f35e0bb05`). Distributed under the
+Apache License 2.0; the original ASF license header is kept in the file. `REUSE.toml` maps it
+to Apache-2.0 (see `LICENSES/Apache-2.0.txt`). The first-party wrapper
+`quickstart/init/02-polaris-schema.sql` applies it to the `polaris` database on first
+initialization.
+
+### 3.4 First-party items that might look third-party (checked, not third-party)
 
 - `presentation/preamble/theme.tex` and `tikz-styles.tex`: first-party; they select standard
   Beamer themes (`\usetheme{Madrid}`, `\usecolortheme{dolphin}`) that TeX Live supplies at build
@@ -104,7 +117,7 @@ the file acmart.dtx"); acmart is distributed under the **LaTeX Project Public Li
   CSVs (first-party, CC-BY-4.0 with `paper/data/**`).
 - `.env.example`, `.gitignore`, `.scalafmt.conf`: first-party configuration.
 
-### 3.4 Shaded third-party bundles (resolved at build time, nothing vendored)
+### 3.5 Shaded third-party bundles (resolved at build time, nothing vendored)
 
 `iceberg-aws-bundle` and `hadoop-client-runtime` shade relocated third-party code inside their
 jars; they are resolved by sbt from Maven Central at build time (never committed) and remain

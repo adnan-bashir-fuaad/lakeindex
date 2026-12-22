@@ -53,6 +53,13 @@ path = "paper/cidr-2027.cls"
 SPDX-FileCopyrightText = "ACM"
 SPDX-License-Identifier = "LicenseRef-CIDR-2027-CLS"
 
+# Third-party Apache Polaris 1.9.1 relational-jdbc PostgreSQL schema, extracted verbatim
+# from the pinned apache/polaris image (postgres/schema.sql); ASF Apache-2.0 header kept.
+[[annotations]]
+path = "quickstart/init/polaris-schema.inc"
+SPDX-FileCopyrightText = "Apache Software Foundation"
+SPDX-License-Identifier = "Apache-2.0"
+
 # Agentic benchmark workload descriptor (JSON cannot carry comments).
 [[annotations]]
 path = "bench/agentic/*.json"
