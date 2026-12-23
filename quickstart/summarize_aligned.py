@@ -160,8 +160,10 @@ def render(cfg: qsconfig.QuickstartConfig) -> str:
             f"({sorted_layout['elapsed_seconds']} s; {sorted_layout['file_count']} files x "
             f"{sorted_layout['rows_per_file']} rows; delete files "
             f"{sorted_layout['delete_file_count']}).",
-            f"- Adapter host peak RSS: natural **{natural_adapter['adapter_peak_rss_mb']} MiB**, "
-            f"sorted **{sorted_adapter['adapter_peak_rss_mb']} MiB**.",
+            f"- Adapter container peak memory: natural "
+            f"**{natural_adapter['adapter_container_peak_mb']} MiB**, sorted "
+            f"**{sorted_adapter['adapter_container_peak_mb']} MiB** "
+            f"(cap {natural_adapter['adapter_container_cap_mb']} MiB).",
             f"- Paired DuckDB host peak RSS: natural **{natural_ddb['peak_rss_mb']} MiB**, "
             f"sorted **{sorted_ddb['peak_rss_mb']} MiB**.",
             f"- Sorted DuckDB container peaks: "

@@ -375,7 +375,9 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
     // Phase P / quickstart Phase 2: Spark-free image staging. The runtime classpath is the
     // control-plane modules' own runtime classpath without maintenanceSpark (and therefore
     // without Spark, iceberg-spark, Trino JDBC, Jackson Scala modules and other Spark
-    // transitive jars). The launcher keeps heap/metaspace settings in JAVA_TOOL_OPTIONS.
+    // transitive jars). The reference scan adapter is included so quickstart users never need
+    // a host JDK or sbt to run it. The launcher keeps heap/metaspace settings in
+    // JAVA_TOOL_OPTIONS.
     imageStage := {
       val log = streams.value.log
       val root = (ThisBuild / baseDirectory).value
@@ -392,6 +394,7 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
         (index / Compile / packageBin).value,
         (metadata / Compile / packageBin).value,
         (advisor / Compile / packageBin).value,
+        (adapter / Compile / packageBin).value,
         (Compile / packageBin).value
       )
       val externalJars = Seq(
@@ -422,6 +425,17 @@ lazy val controlPlane = (project in file("modules/lakeindex-control-plane"))
         )
       )
       launcher.setExecutable(true)
+      val adapterLauncher = imageRoot / "lakeindex-adapter"
+      IO.write(
+        adapterLauncher,
+        renderLauncherScript(
+          "stage",
+          ImageJvmOptions,
+          "lakeindex.adapter.AdapterMain",
+          ImageJavaToolOptionsDefault
+        )
+      )
+      adapterLauncher.setExecutable(true)
       log.info(s"Staged image runtime: ${jars.size} jars under $libDir")
       imageRoot
     }

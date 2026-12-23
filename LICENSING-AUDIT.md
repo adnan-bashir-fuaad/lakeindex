@@ -43,7 +43,7 @@ single files). No tracked binaries, images, fonts, jars or archives.
 | `infra/trino/jvm.config` | Apache-2.0 | `REUSE.toml` only | **no comment possible**: Trino's launcher passes every line as a JVM argument |
 | `bench/tpch-sf1-quick/{policy,workload}.yaml`, `{opt,seed}-tables.conf` | Apache-2.0 | in-file `#` header (after confirming the `.conf` parser skips `#` lines) | first-party benchmark configuration |
 | `bench/tpch-sf1-quick/queries/README.md` | CC-BY-4.0 | `REUSE.toml` | first-party instructions; TPC-H query text is not distributed (D48, §3.1) |
-| Repository docs: `README.md`, `ARCHITECTURE.md`, `PLAN.md`, `CLAUDE.md`, `PROMPTS.md`, `REPRODUCE.md`, `LICENSING-AUDIT.md`, `infra/README.md` | CC-BY-4.0 | `REUSE.toml` | repository documentation (D46) |
+| Repository docs: `README.md`, `README_extended.md`, `ARCHITECTURE.md`, `PLAN.md`, `CLAUDE.md`, `PROMPTS.md`, `REPRODUCE.md`, `LICENSING-AUDIT.md`, `infra/README.md` | CC-BY-4.0 | `REUSE.toml` | repository documentation (D46) |
 | `presentation/**` (20 `.tex`, 8 `.md`, `glossary-terms.txt`) | CC-BY-4.0 | `REUSE.toml` | slide sources and diagrams (D46); first-party — `theme.tex` configures standard Beamer themes, no theme code is bundled |
 | `paper/**` except `paper/data/**` and `paper/cidr-2027.cls` (manuscript `.tex`, figures, sections, `.md` working docs, `refs.bib`, `paper/smoke/**`) | `LicenseRef-LakeIndex-Paper-Draft` | `REUSE.toml` + `paper/LICENSE-NOTE.md` | draft manuscript, no license granted yet (D47) |
 | `paper/data/**` (7 `.csv`, generated `numbers.tex`, `.gitkeep`) | CC-BY-4.0 | `REUSE.toml` | first-party measured benchmark data (D46); CSV files are parser inputs — no in-file headers |

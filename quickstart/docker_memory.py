@@ -10,6 +10,7 @@ registry 512 MiB, lakeindex 1280 MiB (sum 3072 MiB).
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -45,6 +46,48 @@ _STATS_LINE = re.compile(
     r"(?P<limit_value>[0-9.]+)(?P<limit_unit>[A-Za-z]+)\s+"
     r"(?P<mem_percent>[0-9.]+)%\s+"
 )
+
+CGROUP_PEAK_PREFIX = "__CGROUP_MEMORY_PEAK_BYTES__"
+CGROUP_MAX_PREFIX = "__CGROUP_MEMORY_MAX_BYTES__"
+_CGROUP_PEAK_LINE = re.compile(rf"^{CGROUP_PEAK_PREFIX}\s+(\d+)\s*$")
+_CGROUP_MAX_LINE = re.compile(rf"^{CGROUP_MAX_PREFIX}\s+(\S+)\s*$")
+
+
+def cgroup_shell_script(command: list[str]) -> str:
+    """Wrap a container command so its cgroup v2 peak/max memory is printed to stdout."""
+    quoted = " ".join(shlex.quote(argument) for argument in command)
+    return "\n".join(
+        [
+            "set -o pipefail",
+            quoted,
+            "rc=$?",
+            "if [ -r /sys/fs/cgroup/memory.peak ]; then",
+            f"  printf '{CGROUP_PEAK_PREFIX} %s\\n' \"$(cat /sys/fs/cgroup/memory.peak)\"",
+            "fi",
+            "if [ -r /sys/fs/cgroup/memory.max ]; then",
+            f"  printf '{CGROUP_MAX_PREFIX} %s\\n' \"$(cat /sys/fs/cgroup/memory.max)\"",
+            "fi",
+            "exit $rc",
+        ]
+    )
+
+
+def parse_cgroup_lines(stdout: str) -> tuple[int | None, int | None, str | None]:
+    """Return (memory.peak bytes, memory.max bytes, memory.max text) from wrapper output."""
+    peak: int | None = None
+    maximum: int | None = None
+    maximum_text: str | None = None
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        peak_match = _CGROUP_PEAK_LINE.match(stripped)
+        if peak_match:
+            peak = int(peak_match.group(1))
+        max_match = _CGROUP_MAX_LINE.match(stripped)
+        if max_match:
+            maximum_text = max_match.group(1)
+            if maximum_text.isdigit():
+                maximum = int(maximum_text)
+    return peak, maximum, maximum_text
 
 
 def bytes_to_mib(value: int | None) -> float | None:

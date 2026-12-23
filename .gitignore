@@ -24,7 +24,7 @@ bench/results/
 # Quickstart download cache, virtualenv, generated manifests, paired results and Python bytecode.
 quickstart/.cache/
 quickstart/.venv/
-quickstart/__pycache__/
+quickstart/**/__pycache__/
 quickstart/results.json
 quickstart/results.md
 quickstart/sorted-results.json

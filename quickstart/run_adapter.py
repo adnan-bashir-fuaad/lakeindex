@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the quickstart queries through the LakeIndex reference scan adapter.
 
-This is the paper-aligned, pruning-enforced path: ``./lakeindex-adapter query``
-consumes protocol v1, reads only candidate files/row ranges through the
-Iceberg FileIO, and reports bytes fetched, rows decoded, row groups read and
-latency, alongside its own full-scan baseline over the same snapshot. The
-same reader on both sides makes the byte/row accounting comparable; the DuckDB
-baseline in ``results.md`` is a different engine and is reported separately.
+This is the paper-aligned, pruning-enforced path: the ``lakeindex-adapter``
+bundled in the quickstart Docker image consumes protocol v1, reads only
+candidate files/row ranges through the Iceberg FileIO, and reports bytes
+fetched, rows decoded, row groups read and latency, alongside its own full-scan
+baseline over the same snapshot. The same reader on both sides makes the
+byte/row accounting comparable; the DuckDB baseline in ``results.md`` is a
+different engine and is reported separately.
 
-Requires the staged adapter launcher (``sbt adapter/stage``) and a host JDK 21.
+The adapter runs inside the Compose-managed ``lakeindex`` service image; no
+host build tools are required.
 """
 
 from __future__ import annotations
@@ -18,7 +20,6 @@ import argparse
 import json
 import os
 import platform
-import resource
 import subprocess
 import sys
 import time
@@ -28,6 +29,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as qsconfig  # noqa: E402
+import docker_memory  # noqa: E402
 import iceberg_state  # noqa: E402
 import lakeindex_client  # noqa: E402
 import queries  # noqa: E402
@@ -35,8 +37,12 @@ import queries  # noqa: E402
 DEFAULT_TABLE = "nyc.taxi"
 WARMUP_RUNS = 1
 MEASURED_RUNS = 3
-HOST_HARD_LIMIT_BYTES = int(1.9 * 1024 * 1024 * 1024)
-JAVA_HOME_CANDIDATE = Path("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home")
+ADAPTER_BINARY = "/opt/lakeindex/lakeindex-adapter"
+CONTAINER_WORKDIR = "/work"
+STACK_HINT = (
+    "build and start the quickstart stack first: docker compose --env-file "
+    "versions.env --env-file .env -f quickstart/compose.yaml up -d --build --wait"
+)
 METRIC_KEYS = (
     "filesOpened",
     "rowGroupsTotal",
@@ -93,49 +99,25 @@ def build_request(case: queries.BoundQueryCase, state: iceberg_state.SnapshotSta
     )
 
 
-def adapter_paths(repo_root: Path) -> tuple[Path, Path]:
-    launcher = repo_root / "lakeindex-adapter"
-    lib_dir = repo_root / "target" / "adapter-stage" / "lib"
-    if not launcher.is_file() or not os.access(launcher, os.X_OK):
-        raise AdapterRunError(f"missing executable adapter launcher: {launcher}")
-    if not lib_dir.is_dir() or not any(lib_dir.glob("lakeindex-adapter_*.jar")):
-        raise AdapterRunError(
-            "missing staged adapter libraries under target/adapter-stage/lib; "
-            "run `JAVA_HOME=... sbt adapter/stage` from the repository root"
-        )
-    return launcher, lib_dir
+def container_request_path(cache_dir: Path, request_path: Path) -> str:
+    """Map a host cache path to the read-only ``/work`` mount inside the container."""
+    relative = request_path.resolve().relative_to(cache_dir.resolve())
+    return f"{CONTAINER_WORKDIR}/{relative.as_posix()}"
 
 
-def adapter_environment(cfg: qsconfig.QuickstartConfig) -> dict[str, str]:
-    env = dict(os.environ)
-    if not env.get("JAVA_HOME") and (JAVA_HOME_CANDIDATE / "bin" / "java").is_file():
-        env["JAVA_HOME"] = str(JAVA_HOME_CANDIDATE)
-    catalog_base = cfg.host.catalog_uri
-    if catalog_base.endswith("/api/catalog"):
-        catalog_base = catalog_base[: -len("/api/catalog")]
-    env.update(
-        {
-            "LAKEINDEX_LOOKUP_URL": cfg.host.lakeindex_url,
-            "S3_HOST_ENDPOINT": cfg.host.s3,
-            "S3_PATH_STYLE_ACCESS": "true",
-            "S3_REGION": cfg.s3_region,
-            "POLARIS_URL": catalog_base.rstrip("/"),
-            "LAKEINDEX_POLARIS_REST_URI": cfg.host.catalog_uri,
-            "POLARIS_ROOT_CLIENT_ID": cfg.credentials.polaris_client_id,
-            "POLARIS_ROOT_CLIENT_SECRET": cfg.credentials.polaris_client_secret,
-            "POLARIS_CATALOG": cfg.polaris_catalog,
-            "POLARIS_REALM": cfg.polaris_realm,
-            "LAKEINDEX_S3_CREDENTIALS": "vended",
-            "POSTGRES_USER": cfg.credentials.postgres_user,
-            "POSTGRES_PASSWORD": cfg.credentials.postgres_password,
-            "POSTGRES_DB": cfg.credentials.postgres_db,
-        }
-    )
-    if cfg.credentials.lakeindex_lookup_token:
-        env["LAKEINDEX_LOOKUP_TOKEN"] = cfg.credentials.lakeindex_lookup_token
-    else:
-        env.pop("LAKEINDEX_LOOKUP_TOKEN", None)
-    return env
+def parse_adapter_report(stdout: str) -> dict[str, Any]:
+    """Extract the adapter's JSON report from container stdout."""
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and "adapter" in parsed:
+            return parsed
+    raise AdapterRunError("adapter produced no JSON report on stdout")
 
 
 def candidate_summary(
@@ -189,49 +171,59 @@ def candidate_summary(
 
 def run_adapter_once(
     cfg: qsconfig.QuickstartConfig,
-    repo_root: Path,
-    env: dict[str, str],
     request_path: Path,
-    report_path: Path,
     timeout_seconds: int,
-) -> tuple[dict[str, Any], float]:
-    launcher, _ = adapter_paths(repo_root)
-    if report_path.exists():
-        report_path.unlink()
-    started = time.perf_counter()
-    proc = subprocess.run(
+) -> tuple[dict[str, Any], float, int, int | None, str | None]:
+    script = docker_memory.cgroup_shell_script(
         [
-            str(launcher),
+            ADAPTER_BINARY,
             "query",
             "--lookup-url",
-            cfg.host.lakeindex_url,
+            cfg.container.lakeindex_url,
             "--request",
-            str(request_path),
-            "--out",
-            str(report_path),
+            container_request_path(cfg.cache_dir, request_path),
             "--timeout-seconds",
             str(timeout_seconds),
-        ],
-        cwd=repo_root,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout_seconds + 60,
+        ]
     )
+    command = docker_memory.compose_base_command(cfg.repo_root) + [
+        "run",
+        "--rm",
+        "--no-deps",
+        "-v",
+        f"{cfg.cache_dir.resolve()}:{CONTAINER_WORKDIR}:ro",
+        "--entrypoint",
+        "/bin/bash",
+        "lakeindex",
+        "-c",
+        script,
+    ]
+    started = time.perf_counter()
+    try:
+        proc = subprocess.run(
+            command,
+            cwd=str(cfg.repo_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=timeout_seconds + 120,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise AdapterRunError(f"could not run the adapter container: {exc}") from exc
     wall_ms = round((time.perf_counter() - started) * 1000.0, 2)
     if proc.returncode != 0:
+        detail = proc.stderr.strip()[-1000:] or proc.stdout.strip()[-1000:]
         raise AdapterRunError(
-            f"adapter failed (exit {proc.returncode}) for {request_path.name}: "
-            f"{proc.stderr.strip()[-1000:]}"
+            f"adapter container failed (exit {proc.returncode}) for {request_path.name}: "
+            f"{detail}. {STACK_HINT}"
         )
-    if not report_path.exists():
-        raise AdapterRunError(f"adapter wrote no report for {request_path.name}")
-    try:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-    except ValueError as exc:
-        raise AdapterRunError(f"adapter report is not valid JSON: {report_path}") from exc
-    return report, wall_ms
+    report = parse_adapter_report(proc.stdout)
+    peak_bytes, max_bytes, max_text = docker_memory.parse_cgroup_lines(proc.stdout)
+    if peak_bytes is None:
+        raise AdapterRunError(
+            f"adapter container reported no cgroup memory.peak for {request_path.name}"
+        )
+    return report, wall_ms, peak_bytes, max_bytes, max_text
 
 
 def adapter_metrics(report: dict[str, Any], side: str) -> dict[str, Any]:
@@ -249,12 +241,6 @@ def median(values: list[float]) -> float:
     return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
-def process_peak_rss_bytes() -> int:
-    raw = int(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
-    # macOS reports bytes; Linux reports kibibytes.
-    return raw if sys.platform == "darwin" else raw * 1024
-
-
 def run_experiment(
     cfg: qsconfig.QuickstartConfig,
     *,
@@ -263,9 +249,6 @@ def run_experiment(
     timeout_seconds: int,
 ) -> dict[str, Any]:
     namespace, table_name = parse_table_identifier(table_identifier)
-    repo_root = cfg.repo_root
-    adapter_paths(repo_root)
-    env = adapter_environment(cfg)
     reader = iceberg_state.IcebergTableReader(cfg, table_identifier)
     state = reader.load_state()
     if state.delete_file_count:
@@ -275,9 +258,7 @@ def run_experiment(
         )
     bound = queries.bind_query_cases(state.schema_field_ids)
     request_dir = cfg.cache_dir / "adapter-requests"
-    report_dir = cfg.cache_dir / "adapter-reports"
     request_dir.mkdir(parents=True, exist_ok=True)
-    report_dir.mkdir(parents=True, exist_ok=True)
     safe_table = table_identifier.replace(".", "_")
 
     results: list[dict[str, Any]] = []
@@ -297,15 +278,17 @@ def run_experiment(
 
         runs: list[dict[str, Any]] = []
         for run_index in range(WARMUP_RUNS + measured_runs):
-            report_path = report_dir / f"{safe_table}_{case.query_id}_run{run_index}.json"
-            report, wall_ms = run_adapter_once(
-                cfg, repo_root, env, request_path, report_path, timeout_seconds
+            report, wall_ms, peak_bytes, max_bytes, max_text = run_adapter_once(
+                cfg, request_path, timeout_seconds
             )
             runs.append(
                 {
                     "run": "warmup" if run_index < WARMUP_RUNS else "measured",
                     "report": report,
                     "wall_ms": wall_ms,
+                    "container_peak_bytes": peak_bytes,
+                    "container_max_bytes": max_bytes,
+                    "container_max_text": max_text,
                 }
             )
             if report.get("lookupUsed") is not True:
@@ -415,14 +398,35 @@ def run_experiment(
                         "run": entry["run"],
                         "report": entry["report"],
                         "wall_ms": entry["wall_ms"],
+                        "container_peak_bytes": entry["container_peak_bytes"],
+                        "container_max_bytes": entry["container_max_bytes"],
+                        "container_max_text": entry["container_max_text"],
                     }
                     for entry in runs
                 ],
             }
         )
 
-    peak_bytes = process_peak_rss_bytes()
-    peak_within = peak_bytes <= HOST_HARD_LIMIT_BYTES
+    run_peaks = [
+        (
+            entry["container_peak_bytes"],
+            entry["container_max_bytes"],
+            entry["container_max_text"],
+        )
+        for result in results
+        for entry in result.get("runs", [])
+    ]
+    peak_bytes = max((peak for peak, _, _ in run_peaks if peak is not None), default=None)
+    numeric_maxes = [limit for _, limit, _ in run_peaks if limit is not None]
+    max_bytes = max(numeric_maxes) if numeric_maxes else None
+    max_texts = [text for _, _, text in run_peaks if text is not None]
+    max_text = max_texts[-1] if max_texts else None
+    cap_bytes = docker_memory.SERVICE_CAPS_MIB["lakeindex"] * 1024 * 1024
+    peak_within_cap = (
+        peak_bytes is not None
+        and peak_bytes <= cap_bytes
+        and (max_bytes is None or max_bytes <= cap_bytes)
+    )
     gate_checks = {
         "all_equivalent": all_equivalent,
         "all_lookups_used": all_lookup_used,
@@ -434,7 +438,7 @@ def run_experiment(
             for result in results
         ),
         "no_truncated": all(not result["truncated"] for result in results),
-        "adapter_peak_rss_within_1_9_gib": peak_within,
+        "adapter_container_peak_within_cap": peak_within_cap,
     }
     return {
         "mode": "adapter",
@@ -444,13 +448,18 @@ def run_experiment(
         "table_uuid": state.table_uuid,
         "snapshot_id": state.snapshot_id,
         "adapter": "lakeindex-reference-scan-adapter",
+        "adapter_runtime": "lakeindex quickstart Docker image (docker compose run)",
         "warmup_runs": WARMUP_RUNS,
         "measured_runs": measured_runs,
         "lookup_url": cfg.host.lakeindex_url,
         "gate_checks": gate_checks,
         "all_gates_passed": all(gate_checks.values()),
-        "adapter_peak_rss_bytes": peak_bytes,
-        "adapter_peak_rss_mb": round(peak_bytes / (1024 * 1024), 1),
+        "adapter_container_peak_bytes": peak_bytes,
+        "adapter_container_peak_mb": docker_memory.bytes_to_mib(peak_bytes),
+        "adapter_container_max_bytes": max_bytes,
+        "adapter_container_max_text": max_text,
+        "adapter_container_cap_bytes": cap_bytes,
+        "adapter_container_cap_mb": docker_memory.SERVICE_CAPS_MIB["lakeindex"],
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "machine": platform.machine(),
@@ -518,8 +527,9 @@ def render_markdown(payload: dict[str, Any]) -> str:
             "",
             "## Gate checks",
             "",
-            f"- Adapter host peak RSS: **{payload['adapter_peak_rss_mb']} MiB** "
-            f"({payload['adapter_peak_rss_bytes']} bytes; limit 1.9 GiB).",
+            f"- Adapter container peak memory: **{payload['adapter_container_peak_mb']} MiB** "
+            f"({payload['adapter_container_peak_bytes']} bytes; cap "
+            f"{payload['adapter_container_cap_mb']} MiB).",
             "",
             "| check | result |",
             "|---|---|",

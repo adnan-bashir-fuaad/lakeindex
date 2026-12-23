@@ -18,6 +18,12 @@ path = "*.md"
 SPDX-FileCopyrightText = "2026 Adnan Bashir"
 SPDX-License-Identifier = "CC-BY-4.0"
 
+# Archived plans and notes (documentation, CC-BY-4.0).
+[[annotations]]
+path = "deprecated/**"
+SPDX-FileCopyrightText = "2026 Adnan Bashir"
+SPDX-License-Identifier = "CC-BY-4.0"
+
 [[annotations]]
 path = "infra/README.md"
 SPDX-FileCopyrightText = "2026 Adnan Bashir"

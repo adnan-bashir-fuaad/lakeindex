@@ -179,8 +179,8 @@ order (recorded in the results summary).
   PVLDB v20 requires the link at initial submission, CIDR 2028 call pending):
   `https://TODO-artifact-link.invalid/lakeindex-artifact`.
 - Artifact license: Apache-2.0 for first-party code, build files, scripts and configuration;
-  see `README.md` "License" for the full map (CC-BY-4.0 documentation/data and the `paper/`
-  draft note). The machine-readable map is `REUSE.toml`.
+  see `README_extended.md` "License" for the full map (CC-BY-4.0 documentation/data and the
+  `paper/` draft note). The machine-readable map is `REUSE.toml`.
 
 ## Cleanup
 

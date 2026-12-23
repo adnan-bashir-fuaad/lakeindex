@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -37,8 +36,6 @@ BUILD_LINE = re.compile(
     r"failed=(?P<failed>\d+) artifacts=(?P<artifacts>\d+) "
     r"bytes_read=(?P<bytes_read>\d+)"
 )
-PEAK_LINE = re.compile(r"^__CGROUP_MEMORY_PEAK_BYTES__\s+(\d+)\s*$")
-MAX_LINE = re.compile(r"^__CGROUP_MEMORY_MAX_BYTES__\s+(\S+)\s*$")
 
 
 def resolve_fields(state: iceberg_state.SnapshotState) -> dict[str, Any]:
@@ -109,22 +106,6 @@ def parse_build_output(stdout: str) -> dict[str, Any] | None:
     }
 
 
-def parse_cgroup_lines(stdout: str) -> tuple[int | None, int | None, str | None]:
-    peak: int | None = None
-    maximum: int | None = None
-    maximum_text: str | None = None
-    for line in stdout.splitlines():
-        peak_match = PEAK_LINE.match(line.strip())
-        if peak_match:
-            peak = int(peak_match.group(1))
-        max_match = MAX_LINE.match(line.strip())
-        if max_match:
-            maximum_text = max_match.group(1)
-            if maximum_text.isdigit():
-                maximum = int(maximum_text)
-    return peak, maximum, maximum_text
-
-
 def run_compose(cfg: qsconfig.QuickstartConfig, extra: list[str]) -> subprocess.CompletedProcess[str]:
     command = docker_memory.compose_base_command(cfg.repo_root) + extra
     proc = subprocess.run(
@@ -141,24 +122,8 @@ def run_compose(cfg: qsconfig.QuickstartConfig, extra: list[str]) -> subprocess.
     return proc
 
 
-def build_shell_script(
-    build_args: list[str],
-) -> str:
-    quoted = " ".join(shlex.quote(argument) for argument in build_args)
-    return "\n".join(
-        [
-            "set -o pipefail",
-            f"/opt/lakeindex/lakeindex {quoted}",
-            "rc=$?",
-            "if [ -r /sys/fs/cgroup/memory.peak ]; then",
-            "  printf '__CGROUP_MEMORY_PEAK_BYTES__ %s\\n' \"$(cat /sys/fs/cgroup/memory.peak)\"",
-            "fi",
-            "if [ -r /sys/fs/cgroup/memory.max ]; then",
-            "  printf '__CGROUP_MEMORY_MAX_BYTES__ %s\\n' \"$(cat /sys/fs/cgroup/memory.max)\"",
-            "fi",
-            "exit $rc",
-        ]
-    )
+def build_shell_script(build_args: list[str]) -> str:
+    return docker_memory.cgroup_shell_script(["/opt/lakeindex/lakeindex", *build_args])
 
 
 def verify_status(
@@ -369,7 +334,7 @@ def build_indexes(
         sys.stderr.write(build_proc.stdout)
         sys.stderr.write(build_proc.stderr)
         raise SystemExit("could not parse index build output")
-    peak_bytes, max_bytes, max_text = parse_cgroup_lines(build_proc.stdout)
+    peak_bytes, max_bytes, max_text = docker_memory.parse_cgroup_lines(build_proc.stdout)
     if build_parsed["files_failed"] != 0:
         raise SystemExit(f"index build reported failed files: {build_parsed}")
 

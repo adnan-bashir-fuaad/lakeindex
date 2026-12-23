@@ -54,18 +54,18 @@ this natural layout only the time-window queries prune files (4/12), and plannin
 total latency slower than baseline — no speedup is claimed. `run_queries.py --mode both` exits
 non-zero if any digest, no-false-negative or memory gate fails.
 
-## Sample output (verified clean-checkout run on this machine, trimmed)
+## Sample output (verified run on this machine, trimmed)
 
 ```text
 loader: OK: 12 files, 6000000 rows, snapshot 3550866403801187512, peak RSS 1501.6 MiB, 76.9 s
 build:  considered=12 indexed=12 skipped=0 failed=0 artifacts=372 bytes_read=6282907 elapsed_s=2.939
 query                                      cand   base ms   plan ms   exec ms  total ms  speedup  match  peak MiB
-q1_pu_location_eq                        12/12      169.69     23.13    161.66    184.14    0.921    yes     233.0
-q2_trip_distance_range                   12/12      200.77     29.59    195.40    225.46    0.890    yes     211.6
-q3_pickup_hour_window                    4/12       35.51     27.96     30.90     59.21    0.600    yes     177.3
-q4_pickup_hour_distance_conjunction      4/12       35.85     48.57     32.49     81.06    0.442    yes     174.9
-q5_control_trip_distance_nonnegative     12/12       75.01     19.83     75.73     95.48    0.786    yes     397.8
-peak_rss_mb=397.8 docker_mem_peak_mb={'object-store': 187.4, 'catalog': 368.0, 'registry': 80.3, 'lakeindex': 312.9} memory_gate_passed=True
+q1_pu_location_eq                        12/12      160.85     13.92    160.72    176.47    0.911    yes     231.1
+q2_trip_distance_range                   12/12      188.74     18.62    183.77    202.30    0.933    yes     208.5
+q3_pickup_hour_window                    4/12       33.35     20.68     31.57     52.51    0.635    yes     176.8
+q4_pickup_hour_distance_conjunction      4/12       33.51     33.41     33.36     66.77    0.502    yes     174.8
+q5_control_trip_distance_nonnegative     12/12       73.56     13.50     70.90     85.67    0.859    yes     398.6
+peak_rss_mb=398.6 docker_mem_peak_mb={'object-store': 140.4, 'catalog': 368.9, 'registry': 45.2, 'lakeindex': 337.6} memory_gate_passed=True
 all gate checks passed
 results: /Users/adnan/Develop/lakeindex/quickstart/results.json
 report: /Users/adnan/Develop/lakeindex/quickstart/results.md
@@ -94,13 +94,14 @@ Hard ceiling **6 GB** total live memory; target **≤ 5.5 GB**.
   `docker-compose.yml` assumes 12 GiB and is mutually exclusive with this quickstart.
 - Service caps are `mem_limit` and `memswap_limit` per service in [compose.yaml](compose.yaml);
   rebalance within the 3 GB sum, never raise it.
-- Measured on this machine: paired query host peak 397.8 MiB (388.9 MiB earlier run); full 6M
-  loader 1501.6 MiB on clean checkout (1259.5 MiB first run, 1163.9 MiB warm repeat); container
-  peaks during the paired run: object-store 187.4, catalog 368.0, registry 80.3, lakeindex
-  312.9 MiB (caps 768/512/512/1280). Optional aligned experiment peaks: sorted-layout writer
-  1779.6 MiB host RSS (above the 1.5 GB host budget, within 6 GB total), reference adapter
-  710.9 MiB natural / 717.4 MiB sorted, sorted DuckDB run 395.5 MiB host and containers within
-  caps (object-store 343.0, catalog 387.4, registry 82.1, lakeindex 376.2 MiB).
+- Measured on this machine: paired query host peak 398.6 MiB (397.8/388.9 MiB earlier runs);
+  full 6M loader 1501.6 MiB on clean checkout (1259.5 MiB first run, 1163.9 MiB warm repeat);
+  container peaks during the paired run: object-store 140.4, catalog 368.9, registry 45.2,
+  lakeindex 337.6 MiB (caps 768/512/512/1280). Optional aligned experiment peaks: sorted-layout
+  writer 1779.6 MiB host RSS (above the 1.5 GB host budget, within 6 GB total), reference
+  adapter container peak 451.7 MiB natural / 451.2 MiB sorted (cap 1280 MiB), sorted DuckDB
+  run 398.4 MiB host and containers within caps (object-store 140.9, catalog 370.1, registry
+  45.3, lakeindex 355.5 MiB).
 - **Coexistence with a local llama.cpp model (~9.8 GB, Q2_K_XL):** 4 GB Docker + 1.5 GB host
   DuckDB + 9.8 GB model ≈ **15.3 GB**, leaving ~8.7 GB for macOS and Claude Code on a 24 GB
   machine. If you raise llama.cpp context/KV cache, lower the Docker VM or the DuckDB limit;
@@ -152,10 +153,11 @@ Hard ceiling **6 GB** total live memory; target **≤ 5.5 GB**.
 
 The default run measures file-level hints into DuckDB and gives the honest negative result. For
 the paper's positive byte/row path, enforce LakeIndex candidate reads with the reference adapter
-and/or add a separately sorted table (full steps and results: [`../QUICKSTART.md`](../QUICKSTART.md)):
+bundled in the `lakeindex:quickstart` image and/or add a separately sorted table (full steps and
+results: [`../QUICKSTART.md`](../QUICKSTART.md)). The adapter runs through the Compose-managed
+`lakeindex` image, so no host build tools are needed:
 
 ```bash
-sbt adapter/stage                       # host JDK 21 + sbt; one-time, adapter is optional
 quickstart/.venv/bin/python quickstart/run_adapter.py
 quickstart/.venv/bin/python quickstart/create_sorted_layout.py
 quickstart/.venv/bin/python quickstart/build_indexes.py --table nyc.taxi_sorted \
@@ -170,8 +172,9 @@ quickstart/.venv/bin/python quickstart/summarize_aligned.py
 The sorted table (`nyc.taxi_sorted`, sorted by `tpep_pickup_datetime`) leaves the natural
 `nyc.taxi` untouched. Adapter and DuckDB gates pass; results are written to
 `adapter-results.{json,md}`, `sorted-adapter-results.{json,md}`, `sorted-results.{json,md}` and
-`aligned-results.md` (gitignored). No sorted-layout speedup is claimed for the default file-level
-DuckDB path; sorting helps DuckDB's own baseline too.
+`aligned-results.md` (gitignored). Adapter totals and container peaks: 451.7 MiB (natural) and
+451.2 MiB (sorted) against the 1280 MiB cap. No sorted-layout speedup is claimed for the default
+file-level DuckDB path; sorting helps DuckDB's own baseline too.
 
 ## Teardown and caveats
 

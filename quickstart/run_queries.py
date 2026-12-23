@@ -1326,7 +1326,7 @@ def run_both(cfg: qsconfig.QuickstartConfig, out_json: Path, out_md: Path) -> in
     return 0 if all(gate_checks.values()) else 1
 
 
-def _configure_table(table_identifier: str) -> None:
+def configure_table(table_identifier: str) -> None:
     global TABLE_IDENTIFIER, TABLE_REF
     namespace, dot, name = table_identifier.partition(".")
     if not dot or not namespace.strip() or not name.strip() or "." in name:
@@ -1373,7 +1373,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    _configure_table(args.table)
+    configure_table(args.table)
     cfg = qsconfig.from_env()
     if args.worker_query_id is not None:
         if args.mode == "baseline":
